@@ -2,7 +2,7 @@
 //! 插件双向分形路由协议
 //!
 //! 定义了统一的消息载荷模型 (PluginPayload) 和对称的消息容器 (PluginMessage)。
-//! 支持 JSON 数据与长连接会话。
+//! 支持 JSON 数据与长连接智能体。
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

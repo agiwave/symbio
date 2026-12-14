@@ -52,7 +52,7 @@ use symbio_plugin_api::vocab;
 /// 正是「不认识这一格的插件读不出账」。
 const EVENT_MEMORY_CALIBRATED: &str = "memory.calibrated";
 
-/// 一个会话的事实**值**（生产侧由 `AgentStore::snapshot` 交回）。
+/// 一个智能体的事实**值**（生产侧由 `AgentStore::snapshot` 交回）。
 fn facts_of(wal: &Path) -> Option<Vec<Event>> {
     if !wal.is_file() {
         return None;
@@ -87,10 +87,10 @@ fn read_path(
     )
 }
 
-/// 单会话读数：`storage_root` 固定成 WAL 所在目录本身。
+/// 单智能体读数：`storage_root` 固定成 WAL 所在目录本身。
 ///
-/// 于是每个用例都只有一个会话 ⇒ 聚合列读到的就是「一个 WAL」的形状，可与
-/// per-agent 各列对照。多会话判据另建目录、不走这个窄口。
+/// 于是每个用例都只有一个智能体 ⇒ 聚合列读到的就是「一个 WAL」的形状，可与
+/// per-agent 各列对照。多智能体判据另建目录、不走这个窄口。
 ///
 /// 为什么包一层而不是给 21 处调用都加参数：测试要盯的是**各列口径**，
 /// 聚合列的扫描范围由它自己那条判据钉。两件事混在一个入口上，改聚合范围
@@ -183,14 +183,14 @@ fn drop_line(wal: &Path, event_id: &str) {
 //
 // ## 为什么单独一组用例
 //
-// 其余各列的口径是「一个会话、一份切片、一套投影」；聚合列的口径是「**实例下所有
-// 会话**、多份切片、合并后再出数」。它多出来的自由度正是它独有的失效形态：
-// 少扫一个会话、把 archive 扫进来、一个坏 WAL 拖垮整列——三条都**不报错**，
+// 其余各列的口径是「一个智能体、一份切片、一套投影」；聚合列的口径是「**实例下所有
+// 智能体**、多份切片、合并后再出数」。它多出来的自由度正是它独有的失效形态：
+// 少扫一个智能体、把 archive 扫进来、一个坏 WAL 拖垮整列——三条都**不报错**，
 // 只是数字悄悄不对（样本少几个、目录多几个）。
 
-/// 造一个有 N 个会话的实例根，每个会话一格 final（同档位 `deep`）。
+/// 造一个有 N 个智能体的实例根，每个智能体一格 final（同档位 `deep`）。
 ///
-/// 返回 `(实例根, 各会话的 WAL 路径)`。**会话目录 = 存储根的直接子目录**
+/// 返回 `(实例根, 各智能体的 WAL 路径)`。**智能体目录 = 存储根的直接子目录**
 /// （`paths::agent_dir` 的形状），故意按真布局造——判据要盯的正是
 /// 「扫描范围对不对」，用假布局就照不出范围错。
 fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
@@ -200,10 +200,10 @@ fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
     let mut wals = Vec::new();
     for i in 0..n {
         let dir = root.join(format!("agent-{i}"));
-        std::fs::create_dir_all(&dir).expect("会话目录");
+        std::fs::create_dir_all(&dir).expect("智能体目录");
         let wal = dir.join(super::super::paths::V2_WAL_FILE);
         let store = EventWalStore::open(&wal).expect("WAL");
-        // 每个会话一轮：final 实测各不相同 ⇒ 合并后样本数与分位数都可判
+        // 每个智能体一轮：final 实测各不相同 ⇒ 合并后样本数与分位数都可判
         let u = store
             .append(
                 Event::pending(
@@ -235,7 +235,7 @@ fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
     (root, wals)
 }
 
-/// **正向**：三个会话 ⇒ `wals = 3`、逐档两列的形状恒在。
+/// **正向**：三个智能体 ⇒ `wals = 3`、逐档两列的形状恒在。
 ///
 /// 这条是实例级聚合列的**范围**判据——它红的方式有两种，都是静默的：扫不到（`wals` 少）、
 /// 扫错范围（`wals` 多）。两者都不抛错，所以必须有一个断言直接盯数字。
@@ -258,9 +258,9 @@ fn fleet_aggregates_every_agent_in_the_instance() {
 
     assert_eq!(
         got.fleet["wals"], 3,
-        "实例下三个会话的 WAL 全部读进来（少一个就是静默漏扫）"
+        "实例下三个智能体的 WAL 全部读进来（少一个就是静默漏扫）"
     );
-    assert_eq!(got.fleet["agents"], 3, "目录里有 WAL 的会话数");
+    assert_eq!(got.fleet["agents"], 3, "目录里有 WAL 的智能体数");
     assert!(
         got.fleet.get("by_tier").is_none(),
         "owner 不在 ⇒ 落点整条缺席（空表会让「装配里没有 owner」长得像「这一格本来就是空的」）"
@@ -278,7 +278,7 @@ fn fleet_aggregates_every_agent_in_the_instance() {
 #[test]
 fn fleet_scan_does_not_descend_into_agent_subdirectories() {
     let (root, wals) = seed_instance("shallow", 1);
-    // 会话子目录里再放一个同名文件（形如 `<root>/agent-0/tool_archives/v2-events.wal`）
+    // 智能体子目录里再放一个同名文件（形如 `<root>/agent-0/tool_archives/v2-events.wal`）
     let nested = wals[0].parent().unwrap().join("tool_archives");
     std::fs::create_dir_all(&nested).expect("子目录");
     std::fs::copy(&wals[0], nested.join(super::super::paths::V2_WAL_FILE)).expect("放假 WAL");
@@ -306,7 +306,7 @@ fn fleet_scan_does_not_descend_into_agent_subdirectories() {
 #[test]
 fn fleet_survives_a_agent_whose_wal_cannot_be_opened() {
     let (root, wals) = seed_instance("torn", 2);
-    // 把第二个会话的 WAL 换成一个**目录**：路径存在但不是文件 ⇒ 不算事实源。
+    // 把第二个智能体的 WAL 换成一个**目录**：路径存在但不是文件 ⇒ 不算事实源。
     let _ = std::fs::remove_file(&wals[1]);
     std::fs::create_dir_all(&wals[1]).expect("把 WAL 换成目录");
 
@@ -333,7 +333,7 @@ fn fleet_survives_a_agent_whose_wal_cannot_be_opened() {
 fn fleet_aggregates_the_snapshots_it_is_given() {
     let (root, _wals) = seed_instance("values", 2);
     let facts = fleet_of(&root);
-    assert_eq!(facts.len(), 2, "存储层深遍交回两个会话的值");
+    assert_eq!(facts.len(), 2, "存储层深遍交回两个智能体的值");
 
     let ctx = symbio_plugin_api::reports::ReportCtx {
         principal: symbio_platform::sdk::authz::PRINCIPAL_MAIN,
@@ -571,7 +571,7 @@ fn panel_matches_the_columns_it_describes() {
     assert_eq!(
         panel.subtitle.as_deref(),
         Some(crate::identity::agent_adr("s1").as_str()),
-        "副标题带会话地址"
+        "副标题带智能体地址"
     );
 
     // ① 时延段：一行对应一个档位，值与列逐字对上
@@ -669,7 +669,7 @@ fn panel_matches_the_columns_it_describes() {
         "seed 不产承诺"
     );
     assert_eq!(
-        cm_row.value, "本会话没有委托",
+        cm_row.value, "本智能体没有委托",
         "零条要说人话，不显示「0 条 · 违约 0 条」"
     );
     assert_eq!(
@@ -798,7 +798,7 @@ fn a_warn_row_appears_when_the_invariants_are_broken() {
     assert!(got.panel.has_warn(), "`has_warn()` 必须为真");
 }
 
-/// 没有事实源 ⇒ 「在不在」那一行变成需留意（用户一眼看见「这个会话还没跑过」）。
+/// 没有事实源 ⇒ 「在不在」那一行变成需留意（用户一眼看见「这个智能体还没跑过」）。
 #[test]
 fn a_missing_wal_is_a_warn_row_not_a_silent_zero() {
     let dir = std::env::temp_dir().join(format!("symbio-stats-nowal-{}", std::process::id()));
@@ -1101,7 +1101,7 @@ fn a_non_owner_reads_nothing_at_all() {
     }
 }
 
-/// ② 的判据：读侧闸传的是**内容侧**的可见域——本会话记忆载荷里记了
+/// ② 的判据：读侧闸传的是**内容侧**的可见域——本智能体记忆载荷里记了
 /// `shared`（人的认知可供借用，SC-010 判据 3）⇒ 矩阵内主体（`agent:main`）
 /// 读得到他人共享内容；矩阵外主体（`agent:ghost`）照旧空切片。
 ///

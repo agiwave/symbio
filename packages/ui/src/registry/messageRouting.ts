@@ -70,7 +70,7 @@ import { createRendererRegistry } from './factory'
 // 前缀 id（`typingIdOf`），永不与后端 id 相撞。
 //
 // **只认根级骨架，不认挂在父节点下的子骨架**：后者有它自己的在途信号（「运行中 / 秒数」），
-// 给它挂「生成中」占位是错位的呈现；「等 LLM 吐出第一个节点」这个语义只属于会话流的根
+// 给它挂「生成中」占位是错位的呈现；「等 LLM 吐出第一个节点」这个语义只属于智能体流的根
 // ——与 `SkeletonNode` 既有的等待态判据同一 scope。全程只按形状（形态 + 有无父）判定，
 // 不引入任何「一整轮」的业务概念。
 
@@ -81,7 +81,7 @@ export function typingIdOf(hostId: string): string {
 
 /** 该节点是否是 typing 的宿主——正在 streaming 的**根级骨架**（`skeleton` 且无父节点）。 */
 export function isTypingHost(node: ChatNode): boolean {
-  // 骨架格同时容纳会话流的根与挂在父节点下的子骨架：后者有它自己的「运行中 / 秒数」信号，
+  // 骨架格同时容纳智能体流的根与挂在父节点下的子骨架：后者有它自己的「运行中 / 秒数」信号，
   // 不该再挂「生成中」占位。用「无父」把两者分开——纯形状判据，不读 style_tag、不认业务名。
   return (
     isStreamingStatus(node.status) &&
@@ -192,7 +192,7 @@ export const getMessageRenderer = renderers.get
  * 解析节点该由哪个组件渲染（**前端选择渲染形态的唯一入口**）。
  *
  * 未登记的渲染器一律回落到 `fallback`——这样「后端先行上线了新 `type`、
- * 前端还是旧版」不会把会话流渲染成空白。`fallback` 本身也没登记时返回
+ * 前端还是旧版」不会把智能体流渲染成空白。`fallback` 本身也没登记时返回
  * `undefined`，由视图层决定如何兜底（正常构建下不会发生）。
  */
 export function resolveMessageRenderer(f: MessageFacets): Component | undefined {

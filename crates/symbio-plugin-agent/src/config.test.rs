@@ -1,4 +1,4 @@
-//! `agent/config.rs` 的单元测试 —— 会话基底开关与建树策略。
+//! `agent/config.rs` 的单元测试 —— 智能体基底开关与建树策略。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 //!
@@ -9,7 +9,7 @@
 //!
 //! `conation_enabled` /
 //! `skill_compile_enabled` / `task_cap` 的出厂值 迁到各自能力插件，
-//! 由那里的 `config.test.rs` 钉住（`conation` / `skill` / `task` 各一条）。本文件只钉**仍归会话基底**的那几格：
+//! 由那里的 `config.test.rs` 钉住（`conation` / `skill` / `task` 各一条）。本文件只钉**仍归智能体基底**的那几格：
 //! 建树策略——它们的实现体还在本插件里，翻默认值仍会改变用户可见行为。
 //! 记忆闸门已 归 `memory` 插件，由那里的 `config.test.rs` 钉住。
 
@@ -24,8 +24,8 @@ fn marked_scope_root(node: &ChatNode) -> Option<&str> {
 }
 
 /// 建树策略出厂 = `grouped`（保持今天行为）：`flat` 才改组树，故默认档必须与
-/// 「本开关引入之前」逐字一致。这条默认值一旦翻转，每个存量会话的节点树都从
-/// 「本轮挂响应骨架下」变成「铺平到会话根」，属必须钉住的出厂决定。
+/// 「本开关引入之前」逐字一致。这条默认值一旦翻转，每个存量智能体的节点树都从
+/// 「本轮挂响应骨架下」变成「铺平到智能体根」，属必须钉住的出厂决定。
 #[test]
 fn presentation_tree_defaults_to_grouped_and_parses_known_values() {
     let c = AgentConfig::default();
@@ -162,7 +162,7 @@ fn flatten_whole_tree_grouped_is_noop() {
 
 /// flat 折叠**不拆子智能体**：转播桥把子智能体顶层节点无条件挂到父工具卡下，那个
 /// 转发来的 `Skeleton{run}` 仍 `is_run()`，但它的父是一张工具卡——必须跳过，否则
-/// 子智能体的孙节点会被错误升到会话根、拆散嵌套树。
+/// 子智能体的孙节点会被错误升到智能体根、拆散嵌套树。
 #[test]
 fn flatten_whole_tree_skips_run_skeleton_nested_in_tool_card() {
     let subrun = ChatNode {
@@ -186,13 +186,13 @@ fn flatten_whole_tree_skips_run_skeleton_nested_in_tool_card() {
     assert_eq!(
         tree[2].parent_id.as_deref(),
         Some("tool-1"),
-        "夹在工具卡内的子会话骨架不折叠"
+        "夹在工具卡内的子智能体骨架不折叠"
     );
     // 其孙节点保持嵌套，绝不升根。
     assert_eq!(
         tree[3].parent_id.as_deref(),
         Some("subrun-1"),
-        "子会话孙节点不被错误升根"
+        "子智能体孙节点不被错误升根"
     );
     assert_eq!(marked_scope_root(&tree[3]), None);
 }

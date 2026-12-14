@@ -3,13 +3,13 @@
  * ChatComposer —— **装配与透传**的单测
  *
  * 本组件存在的理由是：输入区（`ChatInputArea + ChatOptionBar`）此前在
- * `Agent.vue`（草稿态）与 `ModelChatPanel.vue`（会话态）各装配一遍，
+ * `Agent.vue`（草稿态）与 `ModelChatPanel.vue`（智能体态）各装配一遍，
  * 「输入区由什么组成」有两个答案。收成一处后，这里钉住三件事：
  *
  * 1. **两件都在** —— 装配不会悄悄少一件（选项行是「输入区」的一部分，不是可选配件）；
  * 2. **`agentAdr` 原样透传，且草稿态必须是 `undefined`** —— 选项行按「有没有
  *    agentAdr」决定「选择写后端」还是「缓冲待创建」。透传成**空串**会让它
- *    误以为有会话（空串是合法 prop 值），从而把草稿选择丢掉；
+ *    误以为有智能体（空串是合法 prop 值），从而把草稿选择丢掉；
  * 3. **定义 / 值 / 条件作用域原样透传** —— 定义随节点下发，本组件**不回读**；
  *    少透传一样，选项栏就会退回「全按定义缺省值显示」的静默降级；
  * 4. **暴露面只经一个 ref** —— `resetHeight` / `getDraftMetadata` 分别委派给
@@ -65,7 +65,7 @@ describe('ChatComposer：装配', () => {
     expect(optionBar(w).exists()).toBe(true)
   })
 
-  // 读数不再分散在输入区：上下文水位与用量都在会话的状态页（通用读数渲染器）。
+  // 读数不再分散在输入区：上下文水位与用量都在智能体的状态页（通用读数渲染器）。
   // 这里钉的是「输入区只剩输入框 + 选项行」，避免又有人把一格读数挂回来。
   it('输入区不渲染读数条（水位归状态页）', () => {
     const w = mount(ChatComposer)
@@ -79,11 +79,11 @@ describe('ChatComposer：agentAdr 两种模式', () => {
   it('草稿态（不传 agentAdr）⇒ 选项行拿到 undefined，而不是空串', () => {
     const w = mount(ChatComposer)
     expect(optionBar(w).props('agentAdr')).toBeUndefined()
-    // 空串是合法 prop 值 ⇒ 选项行会当成「某个会话」⇒ 草稿选择不再缓冲。挡住它。
+    // 空串是合法 prop 值 ⇒ 选项行会当成「某个智能体」⇒ 草稿选择不再缓冲。挡住它。
     expect(optionBar(w).attributes('data-agent')).toBeUndefined()
   })
 
-  it('会话态 ⇒ agentAdr 原样透传给选项行', () => {
+  it('智能体态 ⇒ agentAdr 原样透传给选项行', () => {
     const w = mount(ChatComposer, { props: { agentAdr: 's9' } })
     expect(optionBar(w).props('agentAdr')).toBe('s9')
     expect(optionBar(w).attributes('data-agent')).toBe('s9')

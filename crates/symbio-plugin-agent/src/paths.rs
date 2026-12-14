@@ -1,34 +1,34 @@
-//! Agent 插件的路径派生 —— 会话寻址的**双向映射入口**。
+//! Agent 插件的路径派生 —— 智能体寻址的**双向映射入口**。
 //!
-//! Agent 插件内所有"落盘到会话目录"的组件（存储后端、L0 工具结果守卫、
+//! Agent 插件内所有"落盘到智能体目录"的组件（存储后端、L0 工具结果守卫、
 //! L3 transcript 转存）都必须经由本模块拼路径，禁止各自
 //! 重复实现 `safe_id` 或手工重建 `<本插件目录>` 前缀：
 //!
 //! - [`safe_id`]：agent_id → 安全目录名。**规则本身不在本模块**——它是
 //!   宿主层 [`symbio_providers::vdfs_safe_segment`]（所有 VDFS
-//!   资源条目共用的那一版，含 `.` / `..` 与控制字符防护），本模块只是会话侧的
+//!   资源条目共用的那一版，含 `.` / `..` 与控制字符防护），本模块只是智能体侧的
 //!   入口。历史教训：同一替换逻辑曾在 store/file.rs、tools/tool_result_guard.rs、
 //!   chat_loop.rs、chat_agent.rs 各写一份，行为漂移风险高；收敛到插件内唯一
 //!   之后仍与宿主层并存的第二版，故再上一台阶。
-//! - [`agent_dir`]：会话目录。
+//! - [`agent_dir`]：智能体目录。
 //!   **根由调用方给**（装配态即本插件自己的目录，由父插件经 `PLUGIN_DIR` 告知）——
 //!   本模块只做「id → 目录名」这一段，不认识任何全局布局。
-//! - [`agent_id_from_new_path`]：**反向**的那一段——VDFS 写地址 → 会话 id
+//! - [`agent_id_from_new_path`]：**反向**的那一段——VDFS 写地址 → 智能体 id
 //!   （具名新建时「地址末段即身份」，写挂载根这种无名目标交 provider 生成）。
 //!   它与上面的「id → 目录名」是同一套寻址规则的两个方向，故同处一模块；
 //!   原先住在 `plugin/nodes.rs` 的路径模型里（见该模块头），归位理由是
-//!   消费方在**领域层**（会话的写语义要按地址定 id），而领域层不引用汇编层。
+//!   消费方在**领域层**（智能体的写语义要按地址定 id），而领域层不引用汇编层。
 
 /// v2 事实源文件名（per-agent 的事件 WAL）。
 ///
-/// **写方（会话的 `EventWalStore`）与读方（`stats` 读数口）共用这一个拼法**——
+/// **写方（智能体的 `EventWalStore`）与读方（`stats` 读数口）共用这一个拼法**——
 /// 文件名是事实源的身份，两处各写一份字面量就等于两份事实源。
 pub(crate) const V2_WAL_FILE: &str = "v2-events.wal";
 
-/// 会话内固定子目录名：L3 压缩前完整历史 transcript 转存。
+/// 智能体内固定子目录名：L3 压缩前完整历史 transcript 转存。
 pub const TRANSCRIPTS_SUBDIR: &str = "transcripts";
 
-/// 父会话目录内安放**子智能体**的固定子目录名（机制约定，见
+/// 父智能体目录内安放**子智能体**的固定子目录名（机制约定，见
 /// `store` 模块头「子智能体嵌套存储」）：
 /// `<根>/<safe(父)>/agents/<safe(子)>/`。
 ///
@@ -41,19 +41,19 @@ pub const SUB_AGENTS_SUBDIR: &str = "agents";
 ///
 /// agent_id 会直接成为文件系统目录名，必须替换路径分隔符（`/`、`\`）
 /// 与 Windows 盘符冒号（`:`），防止路径穿越与非法目录名。规则与 VDFS 资源
-/// 条目共用一份（见模块头），因此同一 id 在会话目录与资源目录下的映射不会分叉。
+/// 条目共用一份（见模块头），因此同一 id 在智能体目录与资源目录下的映射不会分叉。
 pub(crate) fn safe_id(agent_id: &str) -> String {
     symbio_providers::vdfs_safe_segment(agent_id)
 }
 
-/// 会话目录：`<智能体存储根>/<safe_id>/`
+/// 智能体目录：`<智能体存储根>/<safe_id>/`
 ///
 /// `root` = 智能体存储根（本插件自己的目录）。
 pub(crate) fn agent_dir(root: &std::path::Path, agent_id: &str) -> std::path::PathBuf {
     root.join(safe_id(agent_id))
 }
 
-/// **全会话事实源**的路径枚举（含嵌套子智能体，任意深度）——部署级读侧的遍历入口。
+/// **全智能体事实源**的路径枚举（含嵌套子智能体，任意深度）——部署级读侧的遍历入口。
 ///
 /// ## 为什么需要它（三个读方同一个坑）
 ///
@@ -62,11 +62,11 @@ pub(crate) fn agent_dir(root: &std::path::Path, agent_id: &str) -> std::path::Pa
 /// （`<根>/<aid>/v2-events.wal`）的读方会**整棵子树都看不见**：
 ///
 /// - 淘汰闸的覆盖层（`tool_executor/elimination.rs`）：裁决落在子智能体的 WAL 里
-///   ⇒ 「换个**子智能体**就能绕开淘汰」——与它要消灭的「换个会话」同形；
-/// - stats 的实例聚合（`stats.rs::fleet_reading`）：文档写着「**所有**会话」，
+///   ⇒ 「换个**子智能体**就能绕开淘汰」——与它要消灭的「换个智能体」同形；
+/// - stats 的实例聚合（`stats.rs::fleet_reading`）：文档写着「**所有**智能体」，
 ///   实现只数顶层 ⇒ 文档在说假话；
 /// - （记忆召回是第三个同形扫描，**已裁决为刻意一层**——范围跟着信息增量走：
-///   子智能体事实经工具结果回流、shared 记忆与父会话重复、判断记忆本不出会话，
+///   子智能体事实经工具结果回流、shared 记忆与父智能体重复、判断记忆本不出智能体，
 ///   深遍的边际信息量 ≈ 0 且会把预算名额让给分形树。理由与判据见
 ///   `memory_events::recall_view` 的「扫描范围」节与
 ///   。）
@@ -94,7 +94,7 @@ pub(crate) fn agent_wals_deep(root: &std::path::Path) -> Vec<std::path::PathBuf>
             if wal.is_file() {
                 out.push(wal);
             }
-            // 无论本层有没有 WAL 都继续下探：会话目录与子智能体容器是两件事
+            // 无论本层有没有 WAL 都继续下探：智能体目录与子智能体容器是两件事
             // （顶层目录带 WAL，它的 `agents/` 里还有带 WAL 的子目录）。
             walk(&path.join(SUB_AGENTS_SUBDIR), out);
         }
@@ -104,7 +104,7 @@ pub(crate) fn agent_wals_deep(root: &std::path::Path) -> Vec<std::path::PathBuf>
     out
 }
 
-/// 具名新建时，**地址末段即会话 id**；写在挂载根（无名目标）返回 `None`。
+/// 具名新建时，**地址末段即智能体 id**；写在挂载根（无名目标）返回 `None`。
 ///
 /// 「**有名字**时 id 来自地址（使用方给），**没名字**时 id 由 provider 生成」是
 /// VDFS 的**通用**规则，两处规范同义：`providers/vdfs_service/entry.rs::id_of`
@@ -113,7 +113,7 @@ pub(crate) fn agent_wals_deep(root: &std::path::Path) -> Vec<std::path::PathBuf>
 ///
 /// ## 为什么不剥 `.agent` 后缀
 ///
-/// 会话寻址里扩展名**从来不是**地址的一部分，也**从来不被剥除**：
+/// 智能体寻址里扩展名**从来不是**地址的一部分，也**从来不被剥除**：
 /// `Agent(id)` 直接把末段当 id 用（`parse_agent_path` → `agent_of`）。
 /// 只在这里剥会造出「同一个 id 有两种写法、其中一种只在新建时成立」的怪状态，
 /// 比不剥更糟。

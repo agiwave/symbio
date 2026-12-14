@@ -1,4 +1,4 @@
-//! 会话的终止写方：一个 scope 算完的判据在这里，不在环里。
+//! 智能体的终止写方：一个 scope 算完的判据在这里，不在环里。
 //!
 //! 判据两件：**已落终答**（`chat.assistant.final`）∧ **宿主报告无未还债**
 //! （`TerminationView::exhausted`，即本次驱动 `NoDebt`）。写方只看投影，不读环的
@@ -27,7 +27,7 @@ use crate::declarations::EVENT_AGENT_TERMINATED;
 /// 终答事实名（由 `loop` 的词汇表拥有；这里只按名字读）。
 const EVENT_FINAL: &str = symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL;
 
-/// 会话的簿记写方：谓词成立就落 `agent.terminated`。
+/// 智能体的簿记写方：谓词成立就落 `agent.terminated`。
 pub(crate) struct AgentTermination;
 
 impl TerminationWriter for AgentTermination {
@@ -48,7 +48,7 @@ impl TerminationWriter for AgentTermination {
             entity: Entity::Scope,
             verb: Verb::Closed,
             payload: serde_json::json!({ "root_id": root_id, "reason": reason }),
-            // 溯源由写口补（本会话最近一条事实）——与通用世界写口同一条口径。
+            // 溯源由写口补（本智能体最近一条事实）——与通用世界写口同一条口径。
             produced_by: None,
         }]
     }

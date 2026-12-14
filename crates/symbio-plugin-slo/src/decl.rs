@@ -4,7 +4,7 @@
 //! |---|---|---|---|
 //! | [`SLO_LATENCY`] | 成功轮的实测时延，按档位 | 每档的样本与三个分位数 | 样本并集后重排，再取分位数 |
 //! | [`SLO_FALLBACK`] | 兜底率，按档位 | 每档的分子分母与率 | 分子分母相加，率由同一条算式重算 |
-//! | [`SLO_SPAN`] | 时域跨度 | 这一片的跨度 | 收 `events ≥ 2` 的会话，取中位数 |
+//! | [`SLO_SPAN`] | 时域跨度 | 这一片的跨度 | 收 `events ≥ 2` 的智能体，取中位数 |
 //!
 //! ## 为什么三列同一个包
 //!
@@ -14,9 +14,9 @@
 //!
 //! ## 为什么折叠交两半
 //!
-//! 读方要两个基数上的同一个口径：**这一片**的分位数（单会话列）与 **N 片**的分位数
+//! 读方要两个基数上的同一个口径：**这一片**的分位数（单智能体列）与 **N 片**的分位数
 //! （实例级聚合）。`eval` 交前者、`agg` 交后者，两半都由本包交、同经冻结声明表被调用。
-//! 少了 `agg`，跨会话合并只能在读方再折一遍——那是同一件事的第二份口径，而分位数的
+//! 少了 `agg`，跨智能体合并只能在读方再折一遍——那是同一件事的第二份口径，而分位数的
 //! 取法一旦分成两处，「P99 是什么」就有两个答案。
 //!
 use std::collections::BTreeMap;
@@ -122,7 +122,7 @@ fn percentile(samples: &[u64], p: u64) -> u64 {
 
 /// 每档一行：`{ tier, sample_ms, p50, p95, p99 }`（按档名字典序，逐字节确定）。
 ///
-/// `sample_ms` 是**升序样本本身**，不是计数：分位数只能从样本重算，跨会话合并（[`latency_merged`]）
+/// `sample_ms` 是**升序样本本身**，不是计数：分位数只能从样本重算，跨智能体合并（[`latency_merged`]）
 /// 要的正是它。读方要「几个样本」就取它的长度——视图不替读方决定呈现口径。
 fn latency_rows(by_tier: BTreeMap<String, Vec<u64>>) -> Vec<Value> {
     by_tier
@@ -177,7 +177,7 @@ fn latency(events: &[Event], now: i64) -> Value {
 ///
 /// 升序是 [`percentile`] 的前提，不是巧合；输入里没有的档位不出现在结果里（不造空账）。
 /// 分位数只能从**样本**重算——把各片的 p50/p95/p99 再平均一次得到的不是分位数，
-/// 那正是「同一件事两份口径」在跨会话这一侧的形态。
+/// 那正是「同一件事两份口径」在跨智能体这一侧的形态。
 fn latency_merged(parts: &[Value]) -> Value {
     let mut by_tier: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     for part in parts {
@@ -304,12 +304,12 @@ fn span(events: &[Event], now: i64) -> Value {
     })
 }
 
-/// 时域跨度（N 片）：各会话跨度取中位数。
+/// 时域跨度（N 片）：各智能体跨度取中位数。
 ///
-/// **一个事件的会话不进中位数**：0 / 1 事件的会话跨度恒为 0，进分母会把中位数系统性
+/// **一个事件的智能体不进中位数**：0 / 1 事件的智能体跨度恒为 0，进分母会把中位数系统性
 /// 往下拉——那不是「任务更快」，是「还没有任务」被读成了「零时长任务」。
 ///
-/// 无样本 ⇒ `median_ms: null`（**有据的空**，不是 0——「实例里没有会话」与「会话时长
+/// 无样本 ⇒ `median_ms: null`（**有据的空**，不是 0——「实例里没有智能体」与「智能体时长
 /// 0ms」是两件事，给 0 就读混了）。
 fn span_merged(parts: &[Value]) -> Value {
     let mut spans: Vec<u64> = parts
@@ -354,7 +354,7 @@ fn tier_of<'a>(view: &'a Value, tier: &str) -> &'a Value {
 /// 出口的时延逐档行：`{ tier, samples, p50, p95, p99 }`。
 ///
 /// `samples` 是**样本数**，owner 交的是样本本身（`sample_ms`）——取长度是排版，不是重算：
-/// 三个分位数由 owner 从同一批样本取。出口不放样本数组：实例级几十个会话的原始时延在
+/// 三个分位数由 owner 从同一批样本取。出口不放样本数组：实例级几十个智能体的原始时延在
 /// 出口里没有读者，却会让这一列随实例规模线性膨胀。
 fn latency_exit_rows(latency: &Value) -> Vec<Value> {
     let Some(rows) = latency.get("by_tier").and_then(Value::as_array) else {
@@ -403,7 +403,7 @@ symbio_plugin_api::submit_reports!([ReportDecl {
     panel: None,
 }]);
 
-/// 单会话的逐档行：两列按 `tier` 的并集，缺哪列的那一格按 `0` 交。
+/// 单智能体的逐档行：两列按 `tier` 的并集，缺哪列的那一格按 `0` 交。
 ///
 /// 并集而不是交集：只开轮没收束的档位（时延列无样本）与只有兜底样本的档位都要在表里
 /// 出现——漏掉一档等于把「这一档没有数」报成「这一档不存在」。
@@ -451,7 +451,7 @@ fn tiers_fleet(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
 }
 
 // 报表登记：`agent/stats` 的 `span` 顶层键与 `fleet.axes.span` 落点。
-// 单会话交视图原样；实例级交 `agg` 之后的值——两处都不在本插件之外再排版。
+// 单智能体交视图原样；实例级交 `agg` 之后的值——两处都不在本插件之外再排版。
 symbio_plugin_api::submit_reports!([ReportDecl {
     owner: "slo",
     slot: "span",
@@ -463,9 +463,9 @@ symbio_plugin_api::submit_reports!([ReportDecl {
     panel: None,
 }]);
 
-/// 单会话跨度：视图原样交出；读不出来（读方以 `Null` 占位）时交空读数。
+/// 单智能体跨度：视图原样交出；读不出来（读方以 `Null` 占位）时交空读数。
 ///
-/// 空读数是 `{events: 0, span_ms: 0}`——「这一列今天读不出来」与「会话里没有事件」
+/// 空读数是 `{events: 0, span_ms: 0}`——「这一列今天读不出来」与「智能体里没有事件」
 /// 在出口上都长这样，区别由 `capability_views` 的可诊断缺席承担。
 fn span_report(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
     match views.first() {

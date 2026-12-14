@@ -35,7 +35,7 @@ const PROMOTE_DEBT: &str = "conation.promote";
 /// 目标长度上界（字节）：过宽的目标 = 不可评估的意图。
 ///
 /// 它是**策略参数**，住 owner：迁移前它以 `ConationPolicy::default()` 的字面量躺在
-/// 会话里，读方替能力包记着一条它自己的规则。
+/// 智能体里，读方替能力包记着一条它自己的规则。
 pub(crate) const MAX_GOAL_LEN: usize = 200;
 
 /// 本包申报的债表：升格 / 重开。
@@ -91,7 +91,7 @@ pub(crate) fn authorized() -> bool {
 
 /// 本轮 `agent.config` 的 `conation_enabled`；没有 config 或缺键 ⇒ 关。
 ///
-/// 取**最近一份** config：它由本轮开轮时写，因此读到的是本轮开关。 的会话
+/// 取**最近一份** config：它由本轮开轮时写，因此读到的是本轮开关。 的智能体
 /// 读点发生在开轮前（读上一轮 config），口径差异见。
 fn enabled(facts: &DebtFacts) -> bool {
     facts

@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T6 MCP 工具 JSON-RPC 错误：错误结果回灌 LLM，会话照常收敛（auto 模式）。
+// T6 MCP 工具 JSON-RPC 错误：错误结果回灌 LLM，智能体照常收敛（auto 模式）。
 import { join } from 'node:path';
 import {
   agentAdr, modelAdr, E2E_ROOT,
@@ -21,7 +21,7 @@ import {
   msgTypeOf,
 } from '../helpers.mjs';
 
-export default defineCase('T6 MCP 工具报错：错误结果回灌 LLM，会话照常收敛（auto 模式）', async () => {
+export default defineCase('T6 MCP 工具报错：错误结果回灌 LLM，智能体照常收敛（auto 模式）', async () => {
   const llm = await new MockLlm([
     {
       id: 'call-add',

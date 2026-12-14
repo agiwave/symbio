@@ -1,6 +1,6 @@
 //! 任务清单工具 —— 工具端口执行体（本插件唯一的 LLM 可见工具）
 //!
-//! 以会话（主体地址）为作用域维护一份结构化任务清单，
+//! 以智能体（主体地址）为作用域维护一份结构化任务清单，
 //! 帮助 Agent 跟踪复杂多步任务的进度。纯内存状态，不落盘：**持久真相是
 //! `task.*` 事实**，由本插件的 [`crate::task::TaskTable`] 从观察到的声明转写。
 //!
@@ -22,7 +22,7 @@ use tokio::sync::{OnceCell, RwLock};
 /// 因此名字住 [`crate::task`]，不再经 `plugin-api` 的共享词汇转手。
 use crate::task::TASK_TABLE_BEHAVIOR;
 
-/// 会话级任务清单存储：智能体地址 -> 任务数组
+/// 智能体级任务清单存储：智能体地址 -> 任务数组
 static TODO_STORE: OnceCell<RwLock<HashMap<String, Vec<Value>>>> = OnceCell::const_new();
 
 async fn todo_store() -> &'static RwLock<HashMap<String, Vec<Value>>> {
@@ -143,7 +143,7 @@ impl TodoWriteTool {
         CapabilityMeta {
             name: "todo_write".to_string(),
             description:
-                "管理结构化任务清单，用于跟踪复杂多步任务进度。todos 整体替换清单；merge=true 时按 id 合并。以会话为作用域。"
+                "管理结构化任务清单，用于跟踪复杂多步任务进度。todos 整体替换清单；merge=true 时按 id 合并。以智能体为作用域。"
                     .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -186,7 +186,7 @@ impl TodoWriteTool {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
         let wd = ctx.get(WORKDIR).unwrap_or_default();
-        // 会话即智能体：**智能体地址**就是这棵待办列表的键——整串地址当不透明键用，
+        // 智能体即智能体：**智能体地址**就是这棵待办列表的键——整串地址当不透明键用，
         // 不从中截 id（那是 agent 域的内部规则），也不另取一份裸 id。
         let key = symbio_plugin_api::agent_home_of(ctx.as_ref())
             .map(|home| home.addr().to_string())

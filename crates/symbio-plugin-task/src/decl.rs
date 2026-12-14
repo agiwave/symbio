@@ -111,7 +111,7 @@ pub(crate) const VIEWS: &[ViewDecl] = &[
         evidence: &[],
         cost: COST,
         eval: crate::readyset::readyset_value,
-        // 没有跨会话合并的那一半：就绪集是**当前**候选集，把两个会话的候选集并起来不是
+        // 没有跨智能体合并的那一半：就绪集是**当前**候选集，把两个智能体的候选集并起来不是
         // 任何一个读数的口径（与 `memory.live` 同一族判断）。
         agg: None,
     },
@@ -175,7 +175,7 @@ symbio_plugin_api::submit_declarations!(OWNER, submitted_declarations);
 
 // 就绪集列的报表登记：视图是 `task.readyset`，出口是 `{ ready, cap }`。
 //
-// 没有 `fleet`：就绪集是**当前**候选集，把两个会话的候选集并起来不是任何一个读数的
+// 没有 `fleet`：就绪集是**当前**候选集，把两个智能体的候选集并起来不是任何一个读数的
 // 口径（与 `memory.live` 同一族判断，见 [`VIEWS`] 的 `agg`）。
 symbio_plugin_api::submit_reports!([
     ReportDecl {

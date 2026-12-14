@@ -169,7 +169,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     );
     const detailRef = assistantMember?.work_ref;
     assert(detailRef?.endsWith('/work.stream'), '成员工作流应指向群聊扩展数据');
-    assert(!detailRef.includes('/agent/'), '工作流不得依赖旧会话地址');
+    assert(!detailRef.includes('/agent/'), '工作流不得依赖旧智能体地址');
     const streamItems = dataOf(await cli.actionInvoke(detailRef, 'vdfs.read', { parts: ['children'] }), '读取工作消息流').children?.items ?? [];
     assert(streamItems.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
     const workMessages = streamItems.filter((entry) => entry.ext === 'message');

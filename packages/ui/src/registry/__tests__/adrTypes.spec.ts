@@ -41,7 +41,7 @@ describe('resolveAdrRenderer', () => {
   it('按扩展名分发到机制级渲染器', () => {
     expect(resolveAdrRenderer(node({ name: 'local', ext: 'form' }))).toBe('form')
     expect(resolveAdrRenderer(node({ name: 'abc', ext: 'agent' }))).toBe('agent')
-    // 群聊房间与单人会话同一形态：工作区资源，不是表单（`form` 只留给新建草稿）
+    // 群聊房间与单人智能体同一形态：工作区资源，不是表单（`form` 只留给新建草稿）
     expect(resolveAdrRenderer(node({ name: 'r1', ext: 'room' }))).toBe('room')
     // 智能体条目：与 room 同一形态的工作区（点开一个智能体 = 跟它说话）
     expect(resolveAdrRenderer(node({ name: 'a1', ext: 'agent' }))).toBe('agent')

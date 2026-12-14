@@ -383,7 +383,7 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
     assert!(root_node.is_dir());
 }
 
-/// 挂载点直接从 `PluginMeta.icon` 发射，也必须经统一规范化；非法值不占 `plugin_icon`。
+/// 挂载点直接从 `PluginMeta.icon` 发射，也必须经统一规范化；非法值不占 `icon`。
 #[tokio::test]
 async fn mount_nodes_only_emit_normalized_meta_icons() {
     let mut map: IndexMap<String, Arc<dyn Plugin>> = IndexMap::new();
@@ -412,14 +412,11 @@ async fn mount_nodes_only_emit_normalized_meta_icons() {
     );
     let safe = items.iter().find(|it| it.node.name == "safe").unwrap();
     assert_eq!(
-        safe.node
-            .attributes
-            .get("plugin_icon")
-            .and_then(|v| v.as_str()),
+        safe.node.attributes.get("icon").and_then(|v| v.as_str()),
         Some(r#"<circle cx="12" cy="12" r="10"/>"#)
     );
     let unsafe_node = items.iter().find(|it| it.node.name == "unsafe").unwrap();
-    assert!(!unsafe_node.node.attributes.contains_key("plugin_icon"));
+    assert!(!unsafe_node.node.attributes.contains_key("icon"));
 }
 
 /// 隐藏属性：`meta.hidden` 的子目录不出现在列表里，但**照常可寻址**
@@ -1113,7 +1110,7 @@ async fn missing_action_is_rejected() {
 // ==================== 嵌套装配：多段注册名 ====================
 //
 // 子智能体子树里的 provider 经 子智能体插件的作用域代理（SubAgentVisitor）
-// 以 **多段名** 注册进系统容器：`agent/<会话名>/<name>`。这里的测试
+// 以 **多段名** 注册进系统容器：`agent/<智能体名>/<name>`。这里的测试
 // 用合成多段名模拟该形态，钉住三件事：可寻址（resolve 最长前缀）、
 // 派发期父地址 = 完整挂载点、根清单的呈现形态。
 

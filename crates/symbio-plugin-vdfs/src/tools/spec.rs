@@ -227,7 +227,7 @@ pub static SPECS: &[ToolSpec] = &[
                 } else {
                     let mut content = super::content_of(&args)?;
                     // `create` 是 write 契约的写意图位（目标不存在时怎么办）。具名资源
-                    // 的就地创建语义由 provider 自持（如 agent 的会话创建）。
+                    // 的就地创建语义由 provider 自持（如 agent 的智能体创建）。
                     if create {
                         content = content.with_create();
                     }

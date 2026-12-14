@@ -7,7 +7,7 @@ fn relay_marker_does_not_change_the_business_envelope() {
         "type": "bus_event",
         "data": {
             "kind": "vdfs",
-            "session": null,
+            "agent": null,
             "data": { "path": "agent/child" }
         }
     }));

@@ -15,9 +15,9 @@ import './_selfrun.mjs';
 // | 系统完整运行 | 停用侧照常跑完普通轮次，窗口之后还能再跑一轮（不是在等一个坏掉的系统） |
 // | 触发确实到过点 | 同窗的启用侧真的把提示词落进了转写——否则「停用侧没有」可能只是还没到点 |
 //
-// ## 为什么两侧必须**同时**跑、同一个会话 id
+// ## 为什么两侧必须**同时**跑、同一个智能体 id
 //
-// 调度器的相位由会话 id 的确定性哈希决定（`phase_ms`，0–30s），tick 是 15s。两个会话
+// 调度器的相位由智能体 id 的确定性哈希决定（`phase_ms`，0–30s），tick 是 15s。两个智能体
 // 各用各的 id 时，「停用侧没触发」与「停用侧的相位恰好还没到」在读数上无法区分。
 // 同一 id + 同时起步 ⇒ 两侧的到点时刻相同 ⇒ 一侧触发过之后，另一侧的窗口必然已经过去。
 // 停用侧因此不需要猜一个超时，而是等「启用侧实测的触发时刻 + 一个 tick」。
@@ -45,7 +45,7 @@ import {
 import { agentAdr, modelAdr, trimAddr } from '../helpers.mjs';
 
 /**
- * 两侧同用一个会话 id：相位（抖动）因此相同，触发时刻才可对照。
+ * 两侧同用一个智能体 id：相位（抖动）因此相同，触发时刻才可对照。
  *
  * ## 结尾那个 `-2` 不是笔误
  *
@@ -112,7 +112,7 @@ async function bootSide(label, { heartbeatEnabled }) {
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    // 中立会话 id：REPL 自己那一轮的 `updated_at` 会抹掉被测会话的空闲基线。
+    // 中立智能体 id：REPL 自己那一轮的 `updated_at` 会抹掉被测智能体的空闲基线。
     agentAdr: agentAdr(`e2e-t90-live-${label}`),
     modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort,
@@ -130,7 +130,7 @@ async function bootSide(label, { heartbeatEnabled }) {
     llm,
     cli,
     hd,
-    /** 建会话时就带上心跳配置：停用侧也**有**这份数据，缺的是执行它的插件。 */
+    /** 建智能体时就带上心跳配置：停用侧也**有**这份数据，缺的是执行它的插件。 */
     async createAgent() {
       const addr = `${await root()}/agent/${AID}`;
       const created = await cli.actionInvoke(
@@ -149,7 +149,7 @@ async function bootSide(label, { heartbeatEnabled }) {
             },
           },
         }) } });
-      assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建智能体（${JSON.stringify(created.body)?.slice(0, 300)}）`);
       return addr;
     },
     async say(addr, text) {
@@ -224,7 +224,7 @@ export default defineCase(
         disabled.cli.waitGatewayReady(20_000, 'T90 停用侧'),
       ]);
 
-      // ── 建会话（两侧都带同一份心跳配置），各跑一轮普通对话 ─────────────
+      // ── 建智能体（两侧都带同一份心跳配置），各跑一轮普通对话 ─────────────
       const addrOn = await enabled.createAgent();
       const addrOff = await disabled.createAgent();
       await Promise.all([enabled.say(addrOn, MSG), disabled.say(addrOff, MSG)]);
@@ -308,7 +308,7 @@ export default defineCase(
       const stat = await disabled.cli.actionInvoke(addrOff, 'vdfs.read', { parts: ['node'] });
       const hb = stat.body?.data?.node?.metadata?.heartbeat;
       assertEq(stat.status, 200, `vdfs.read 自述面应受理（${JSON.stringify(stat.body)?.slice(0, 200)}）`);
-      assertEq(hb?.prompt, PROMPT, '停用侧会话里的心跳配置必须在（缺的只是执行它的插件）');
+      assertEq(hb?.prompt, PROMPT, '停用侧智能体里的心跳配置必须在（缺的只是执行它的插件）');
       assertEq(hb?.enabled, true, '停用侧的心跳配置必须是启用态（否则「没触发」另有原因）');
     } finally {
       enabled.stop();

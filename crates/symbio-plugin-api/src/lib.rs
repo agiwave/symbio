@@ -1,7 +1,7 @@
 //! 插件 API —— **扩展层插件的唯一宿主依赖**。
 //!
 //! 本 crate 只做两件事：拥有插件间共享的端口与词汇，以及把 `symbio-platform` 四模块中
-//! 扩展层真正需要的条目逐条转出。门面不是第二实现层，也不转发插件类型或会话状态。
+//! 扩展层真正需要的条目逐条转出。门面不是第二实现层，也不转发插件类型或智能体状态。
 //!
 //! 平台四模块同住一个 crate：`kernel`（封闭语法与冻结原语）、`contract`（稳定 ABI 与纯
 //! codec）、`sdk`（宿主机制）、`deploy`（生成装配事实）。门面按这四模块计件，白名单只许
@@ -11,7 +11,7 @@
 //! 装配 crate。控制面按影响类可直接依赖平台，但仍不得依赖兄弟插件或装配 crate。
 //!
 //! 声明收集与冻结住在平台 SDK；
-//! 地址方案与插件动作的边界见 `docs/003-design/061-VAP规范.md`。
+//! 地址方案与插件动作的边界见 `docs/003-design/009-资源树规范.md`。
 //! 动作定义按资源域归 owner，共享拼写才进词汇层。跨插件事件词汇的回落表由本 crate 的生成物持有。收集在
 //! 链接期发生，因此插件之间仍保持零编译依赖。
 pub mod debt;
@@ -143,7 +143,7 @@ pub use symbio_platform::contract::event_bus::{
     EVENT_BUS_KIND_VDFS, EVENT_BUS_RESYNC_MARKER_TYPE,
 };
 pub use symbio_platform::kernel::capability::failure_kind;
-#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, AgentHome, AGENT_KEY}; // 会话作用域一键：地址 + 两个视图；线上地址字段（agent_adr）消费方直取 platform
+#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, AgentHome, AGENT_KEY}; // 智能体作用域一键：地址 + 两个视图；线上地址字段（agent_adr）消费方直取 platform
 pub use symbio_platform::sdk::capability::{
     capability_announce_config_snapshot, capability_announce_configurable,
     capability_configurables, capability_prompts, capability_report_error, capability_take_errors,

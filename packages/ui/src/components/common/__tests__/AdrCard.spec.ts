@@ -104,9 +104,9 @@ describe('AdrCard — 状态点与图标', () => {
 
 describe('AdrCard — 文本与标签', () => {
   it('标题渲染且作 aria-label（读屏读的是卡片名）', () => {
-    const w = mountCard({ title: '会话 abc' })
-    expect(w.find('.title-text').text()).toBe('会话 abc')
-    expect(w.attributes('aria-label')).toBe('会话 abc')
+    const w = mountCard({ title: '智能体 abc' })
+    expect(w.find('.title-text').text()).toBe('智能体 abc')
+    expect(w.attributes('aria-label')).toBe('智能体 abc')
   })
 
   it('副标题可选：给了才渲染 .card-preview', () => {

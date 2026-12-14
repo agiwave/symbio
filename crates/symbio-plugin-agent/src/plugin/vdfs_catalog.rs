@@ -1,12 +1,12 @@
-//! 智能体地址面的**目录域**：根清单、单个会话条目、记忆、子智能体、工作目录。
+//! 智能体地址面的**目录域**：根清单、单个智能体条目、记忆、子智能体、工作目录。
 //!
 //! 从 `vdfs_provider` 分出来的判据是「这一段错了谁会红」：本文件出错，红的是
-//! **目录与清单那几面**（前端列不出会话、子智能体下不去、工作目录读不到、
+//! **目录与清单那几面**（前端列不出智能体、子智能体下不去、工作目录读不到、
 //! 记忆格空了），而不是转写内容，也不是路由本身。域内怎么读写由这里自己决定，
 //! 「路径 → 域」的映射只在 `vdfs_provider` 那一处。
 //!
 //! 与 `vdfs_provider` 的分工是形状上的：那边只回答「这个地址归哪个域」，
-//! 这边回答「这个域对这个请求给出什么值」——值一律转发既有会话能力，不新造协议。
+//! 这边回答「这个域对这个请求给出什么值」——值一律转发既有智能体能力，不新造协议。
 
 use super::actions;
 use super::vdfs_provider::{VdfsOp, VdfsReply};
@@ -26,7 +26,7 @@ mod tests;
 
 /// 请求正文 → 收件箱消息的 `content`（`MessageContent`）。
 ///
-/// 图片按**上传字节**进来，落成 `data:` URL 的 `ContentPart`——与前端会话面板
+/// 图片按**上传字节**进来，落成 `data:` URL 的 `ContentPart`——与前端智能体面板
 /// 今天在节点里塞的形状一致，因此渲染侧一行不改（消息本体由
 /// `vdfs_inbox::inbox_message` 铸：id、身份、状态都不在这里）。
 pub(super) fn inbox_content(
@@ -52,7 +52,7 @@ pub(super) fn inbox_content(
     cm::MessageContent::Parts(parts)
 }
 
-/// 会话根可转发到内部消息域的动作闭集。消息 id 是消息主键，不是智能体地址。
+/// 智能体根可转发到内部消息域的动作闭集。消息 id 是消息主键，不是智能体地址。
 fn is_message_targeted_action(action: &str) -> bool {
     matches!(
         action,
@@ -82,7 +82,7 @@ fn take_message_target(
         Some(Value::Null) | None => serde_json::Map::new(),
         Some(_) => {
             return Err(VdfsError::invalid(format!(
-                "{action} 的会话根请求必须是 JSON 对象"
+                "{action} 的智能体根请求必须是 JSON 对象"
             )))
         }
     };
@@ -103,23 +103,23 @@ fn take_message_target(
 }
 
 impl AgentPlugin {
-    /// 智能体目录里 `AGENTS.md` 的绝对路径（会话不存在 / 无目录 ⇒ NotFound）。
+    /// 智能体目录里 `AGENTS.md` 的绝对路径（智能体不存在 / 无目录 ⇒ NotFound）。
     async fn agent_instructions_path(&self, id: &str) -> VdfsResult<std::path::PathBuf> {
         let dir = self
             .get_store()
             .await
             .map_err(plugin_error_as_vdfs)?
             .agent_dir(id)
-            .ok_or_else(|| VdfsError::not_found(format!("会话 {id} 没有数据目录")))?;
+            .ok_or_else(|| VdfsError::not_found(format!("智能体 {id} 没有数据目录")))?;
         Ok(dir.join(super::instructions::INSTRUCTION_FILE_NAME))
     }
 
-    /// 会话的**定义页**（`<id>/definition`）：通用表单改名称与系统提示词。
+    /// 智能体的**定义页**（`<id>/definition`）：通用表单改名称与系统提示词。
     ///
     /// 前端不认识「重命名」：字段由节点 `schema` 声明，值由 `vdfs.read` 给出，
     /// 保存就是一次普通 `vdfs.write`。两格落点不同：
     ///
-    /// - `title` ⇒ 会话 metadata（经 `agent_upsert`，写口由它守，只有管理界面能改）；
+    /// - `title` ⇒ 智能体 metadata（经 `agent_upsert`，写口由它守，只有管理界面能改）；
     /// - `system_prompt` ⇒ **智能体目录的 `AGENTS.md`**（`{agentdir}/AGENTS.md`），
     ///   不是 metadata。开轮时 [`super::instructions`] 按 **工作区 > 智能体 > 插件**
     ///   回落读这份文件注入人格——三级一个文件、至多一段（见 `plugin/instructions.rs`）。
@@ -188,9 +188,9 @@ impl AgentPlugin {
         }
     }
 
-    /// 会话的**状态页**（`<id>/status`）：上下文水位与用量都从同一份读数出。
+    /// 智能体的**状态页**（`<id>/status`）：上下文水位与用量都从同一份读数出。
     ///
-    /// 面板由后端现算成 `ReadingPanel` 方言，前端只排版；会话头上那格用量
+    /// 面板由后端现算成 `ReadingPanel` 方言，前端只排版；智能体头上那格用量
     /// 因此可以从工作区撤下来，不再有两个渲染点。
     pub(super) async fn status_at(
         &self,
@@ -245,11 +245,11 @@ impl AgentPlugin {
         match req {
             VdfsOp::List => {
                 let (limit, before) = window_params(ctx);
-                // 清单里**只有会话**——配置文件是文档，它进设置菜单走的是
+                // 清单里**只有智能体**——配置文件是文档，它进设置菜单走的是
                 // CONFIGURABLE_VISITOR 那条通道，不该在智能体清单里再出现一次
                 // （否则列表底部会多一个「设置」项）。
                 //
-                // **本清单即工作区清单**：只列活跃会话，同一工作区只留最近一条
+                // **本清单即工作区清单**：只列活跃智能体，同一工作区只留最近一条
                 // 过滤在截页**之前**做，
                 // 否则被折叠掉的条目会占掉一页的名额，用户看到的页长与游标就对不上；
                 // 因此这里取全量、投影、再按游标截页。
@@ -271,7 +271,7 @@ impl AgentPlugin {
                     .skip(start)
                     .take(limit.map(|n| n as usize).unwrap_or(usize::MAX))
                     .collect();
-                // 选项定义与「是哪个会话」无关 ⇒ 一次算好，清单里逐项复用
+                // 选项定义与「是哪个智能体」无关 ⇒ 一次算好，清单里逐项复用
                 let schema = self.agent_schema().await;
                 let nodes = self.nodes_of_agents(&agents, &schema).await;
                 Ok(VdfsReply::list(nodes))
@@ -279,14 +279,14 @@ impl AgentPlugin {
             VdfsOp::Stat => {
                 // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填。
                 //
-                // 根的自述里带着「可新建类型」：根下可新建「会话」，类型定义带**选项
+                // 根的自述里带着「可新建类型」：根下可新建「智能体」，类型定义带**选项
                 // schema**（运行期汇流，见 [`Self::agent_schema`]）。它是本插件自述中
                 // 唯一动态的部分，因此随**根节点自述**一起给出（容器合成挂载点节点时
                 // 向本 provider 发一次 `Stat("")` 取走 `new_type`），而不是 trait 上的
                 // 另一个方法——。
                 //
                 // ⚠️ 代价要认：`agent_schema()` 会做一次全项目广播（options 收集，
-                // 含 agent 目录扫描），因此**列 / stat 智能体挂载根**比 stat 某个会话贵。
+                // 含 agent 目录扫描），因此**列 / stat 智能体挂载根**比 stat 某个智能体贵。
                 // 这与从前相同（容器合成根节点时就要取这份自述），只是取法统一了。
                 Ok(VdfsReply::Stat(
                     VdfsNode::dir("", "智能体", VdfsAccess::LIST).with_new_type(Some(
@@ -298,26 +298,26 @@ impl AgentPlugin {
             }
             VdfsOp::Read => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
             VdfsOp::Write { content } => {
-                // 挂载根 = 「新建一个会话，名字由 provider 生成」。
+                // 挂载根 = 「新建一个智能体，名字由 provider 生成」。
                 //
                 // 写目录自身没有可覆盖的目标，因此 `create` 是唯一合法意图
                 // （见 `VdfsOp::Write` 的两种目标形态）；缺它即报错，
                 // 不静默落成「一次无意义的写」。
                 if !content.create {
                     return Err(VdfsError::invalid(
-                        "写会话挂载根需要 create 意图：目录自身没有可覆盖的目标",
+                        "写智能体挂载根需要 create 意图：目录自身没有可覆盖的目标",
                     ));
                 }
                 self.agent_upsert(ctx, path, &content).await
             }
-            VdfsOp::Delete => Err(VdfsError::Forbidden("会话挂载根不可删除".to_string())),
+            VdfsOp::Delete => Err(VdfsError::Forbidden("智能体挂载根不可删除".to_string())),
             _ => Err(VdfsError::NotImplemented),
         }
     }
 
     /// 参与方集合（`participants`）：本插件根的**只读投影**。
     ///
-    /// 它不是一个会话，也不进根清单：读者按地址直接取子项面。投影规则
+    /// 它不是一个智能体，也不进根清单：读者按地址直接取子项面。投影规则
     /// （只列顶层、跳过归档、停用的不列）只在 [`crate::group::participants`]。
     pub(super) async fn participants_at(
         &self,
@@ -340,13 +340,13 @@ impl AgentPlugin {
             }
             VdfsOp::Read => Err(VdfsError::invalid("参与方集合没有正文，读它的子项")),
             VdfsOp::Write { .. } | VdfsOp::Delete => Err(VdfsError::Forbidden(
-                "群聊参与方由会话清单投影，不能直接改写".to_string(),
+                "群聊参与方由智能体清单投影，不能直接改写".to_string(),
             )),
             VdfsOp::Action { .. } => Err(VdfsError::NotImplemented),
         }
     }
 
-    /// 会话本体（`<id>`）：清单里是**叶子**，被当目录访问时是**智能体内部**视图。
+    /// 智能体本体（`<id>`）：清单里是**叶子**，被当目录访问时是**智能体内部**视图。
     pub(super) async fn agent_at(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -356,7 +356,7 @@ impl AgentPlugin {
     ) -> VdfsResult<VdfsReply> {
         match req {
             VdfsOp::List => {
-                // 智能体内部：三个虚拟子目录（会话存在性校验由 `agent_of` 承担）
+                // 智能体内部：三个虚拟子目录（智能体存在性校验由 `agent_of` 承担）
                 let agent = self.agent_of(id).await?;
                 Ok(VdfsReply::list(internal_dirs(
                     id,
@@ -375,7 +375,7 @@ impl AgentPlugin {
                 // 智能体内部不支持新建 / 建目录。
                 // 只有访问位按**目录视图**回答：stat 的结果被分发层当作「当前目录
                 // 节点」，它需要 `l` 才能列出内部结构、给出新建入口。读写位照实
-                // 保留——它是「这个会话还能不能继续对话」的唯一表达（前端据此决定
+                // 保留——它是「这个智能体还能不能继续对话」的唯一表达（前端据此决定
                 // 是否给输入框），归档备份在这里就是只读。
                 let writable = !is_packed(&agent.metadata);
                 let mut n = agent_node(&AgentSummary::of(&agent), &self.runtime_of(id).await);
@@ -402,12 +402,12 @@ impl AgentPlugin {
                     &agent, live, &events, id, mode,
                 )?))
             }
-            // 会话本身（`path` 即会话 id —— 具名新建时它就是**身份**，见
+            // 智能体本身（`path` 即智能体 id —— 具名新建时它就是**身份**，见
             // `agent_upsert` 的 `create` 分支；`id` 由地址末段给出，不再由
             // provider 另生成一个）
             VdfsOp::Write { content } => self.agent_upsert(ctx, path, &content).await,
             VdfsOp::Delete => {
-                // 存在性校验：删除不存在的会话应报 NotFound 而非静默成功
+                // 存在性校验：删除不存在的智能体应报 NotFound 而非静默成功
                 self.agent_of(id).await?;
                 self.delete_agent_internal(id)
                     .await
@@ -465,7 +465,7 @@ impl AgentPlugin {
                     message: if ok {
                         "已中止在途一轮".to_string()
                     } else {
-                        "会话没有在途轮次".to_string()
+                        "智能体没有在途轮次".to_string()
                     },
                     data: None,
                 }))
@@ -558,7 +558,7 @@ impl AgentPlugin {
         }
     }
 
-    /// 子智能体本体（`<id>/sub/<sub>`）：独立会话，有自己的 id 与活跃状态。
+    /// 子智能体本体（`<id>/sub/<sub>`）：独立智能体，有自己的 id 与活跃状态。
     pub(super) async fn sub_agent_at(
         &self,
         path: &str,
@@ -579,7 +579,7 @@ impl AgentPlugin {
             }
             VdfsOp::Read => {
                 let agent = self.sub_agent_of(id, sub).await?;
-                // 子智能体是**独立会话**（有自己的 id 与活跃状态），因此叠加的是它
+                // 子智能体是**独立智能体**（有自己的 id 与活跃状态），因此叠加的是它
                 // 自己的在途缓冲，而不是父智能体的——父智能体的在途消息不属于它。
                 let live = self.live_messages_of(&agent.id).await;
                 let mode = self.config.read().await.presentation_tree();
@@ -606,7 +606,7 @@ impl AgentPlugin {
         }
     }
 
-    /// 会话工作目录（`<id>/workdir[/rel]`）：目录树与文件读写。
+    /// 智能体工作目录（`<id>/workdir[/rel]`）：目录树与文件读写。
     pub(super) async fn workdir_at(
         &self,
         path: &str,
@@ -617,7 +617,7 @@ impl AgentPlugin {
         match req {
             VdfsOp::List => {
                 let workdir = self.workdir_of(id).await?;
-                // 目录树场景的实时监听（按会话 id 引用计数）
+                // 目录树场景的实时监听（按智能体 id 引用计数）
                 self.workdir_watches.ensure_watch(&workdir, id);
                 super::super::workdir::list_children(&workdir, Some(rel))
                     .await
@@ -685,7 +685,7 @@ impl AgentPlugin {
     /// `<根>/agent/<aid>/tool_archives/<file>`（根名由 vdfs 插件静态声明、经运行期
     /// 数据取得）。组合 VDFS 剥掉虚拟前缀后按 `<aid>/tool_archives/<file>` 路由到
     /// 这里——本方法必须读到**与写入端同一份物理文件**，否则占位符取回会落空。
-    /// 会话私有数据的存储 owner 是本插件
+    /// 智能体私有数据的存储 owner 是本插件
     /// （`agent_dir` 由本插件的 `AgentStore` 寻址），读段因此收在这里。
     ///
     /// ## 路径安全
@@ -701,14 +701,14 @@ impl AgentPlugin {
         rel: &str,
         req: VdfsOp,
     ) -> VdfsResult<VdfsReply> {
-        // 存在性校验：会话不存在时报 NotFound，而不是把空目录当空存档
+        // 存在性校验：智能体不存在时报 NotFound，而不是把空目录当空存档
         self.agent_of(id).await?;
         let agent_dir = self
             .get_store()
             .await
             .map_err(plugin_error_as_vdfs)?
             .agent_dir(id)
-            .ok_or_else(|| VdfsError::not_found(format!("会话 {id} 没有数据目录")))?;
+            .ok_or_else(|| VdfsError::not_found(format!("智能体 {id} 没有数据目录")))?;
         let root = agent_dir.join("tool_archives");
         let root = root.to_string_lossy();
 

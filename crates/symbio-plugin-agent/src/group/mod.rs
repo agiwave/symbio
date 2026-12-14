@@ -1,6 +1,6 @@
-//! 群聊参与：每个 Agent（= 一份会话）都是可邀请到群聊的成员。
+//! 群聊参与：每个 Agent（= 一份智能体）都是可邀请到群聊的成员。
 //!
-//! 群聊插件只认「成员描述符」与 VDFS `send` 接口；本模块把 Agent 会话投影成
+//! 群聊插件只认「成员描述符」与 VDFS `send` 接口；本模块把 Agent 智能体投影成
 //! 成员，并把房间里的新消息**投递**给成员：空闲时作为本轮输入处理，正在处理时
 //! 插入当前轮次。回复通过 `post_message` 工具发出；发言者身份由运行时注入。
 
@@ -70,18 +70,18 @@ pub struct Principal {
     pub title: String,
 }
 
-/// 一个可参与群聊的 Agent：会话即成员，定义从会话元数据读。
+/// 一个可参与群聊的 Agent：智能体即成员，定义从智能体元数据读。
 #[derive(Debug, Clone)]
 pub(crate) struct GroupAgent {
     pub id: String,
-    /// 本轮执行使用的授权主体地址（会话 metadata；与聊天成员地址分开）。
+    /// 本轮执行使用的授权主体地址（智能体 metadata；与聊天成员地址分开）。
     pub principal_adr: String,
     pub name: String,
     pub description: String,
     pub instructions: String,
     pub enabled: bool,
     pub auto_reply: bool,
-    /// 会话自己的工作目录；创建新成员时沿用，而不是读取调度请求的共享上下文。
+    /// 智能体自己的工作目录；创建新成员时沿用，而不是读取调度请求的共享上下文。
     pub workdir: Option<String>,
 }
 
@@ -97,7 +97,7 @@ impl GroupAgent {
         let principal_adr = symbio_plugin_api::principal::Principal::try_from_adr(principal_adr)
             .ok_or_else(|| {
                 format!(
-                    "会话 {} 的 metadata.principal_adr 不是完整 VAP 主体地址",
+                    "智能体 {} 的 metadata.principal_adr 不是完整 VAP 主体地址",
                     summary.id
                 )
             })?
@@ -110,7 +110,7 @@ impl GroupAgent {
             // 只认 metadata.description：这个字段流进成员/候选清单并写进房间
             // 成员条目，界面把它渲染成成员副标题。`summary.summary` 是「聊到哪
             // 了」的预览（最新回复首行，归智能体列表用），混进来会让候选列表
-            // 显示成员说过的话，还把别的会话的片段泄漏进群聊。
+            // 显示成员说过的话，还把别的智能体的片段泄漏进群聊。
             description: meta
                 .get("description")
                 .and_then(Value::as_str)
@@ -419,7 +419,7 @@ pub(crate) struct GroupRuntime {
 
 /// 本插件在群聊里的成员清单（`<来源>/participants` 只读集合）。
 ///
-/// 每个顶层 Agent 会话都是一名可邀请成员；子 Agent 不直接出现在群聊成员表里，
+/// 每个顶层 Agent 智能体都是一名可邀请成员；子 Agent 不直接出现在群聊成员表里，
 /// 它们由父 Agent 通过 `agent_run` 委托。
 pub(crate) async fn participants(
     plugin: &AgentPlugin,
@@ -958,12 +958,12 @@ fn build_prompt(
          按顺序一次派一件事给最合适的成员，收到回执再派下一步；卡住或需要决策时告诉人，不要自己重复同一件事。\
          人明确要求多个角色（例如开发者、测试员）时，先逐项核对角色是否都已落实：邀请或创建任何成员之前先用 vdfs_read 读本房间地址，\
          看 members（现有成员）与 participants（可加入候选，后端已排除现有成员）。候选中有职责匹配的已有智能体就优先邀请：\
-         用 vdfs_write 向 {room_adr}/members 写入正文 {{\"principal_adr\":\"<候选地址>\"}}；确实缺少该角色时才用 vdfs_write 新建会话（路径以新会话名结尾、create=true，\
+         用 vdfs_write 向 {room_adr}/members 写入正文 {{\"principal_adr\":\"<候选地址>\"}}；确实缺少该角色时才用 vdfs_write 新建智能体（路径以新智能体名结尾、create=true，\
          正文写 title 与 metadata（description / instructions）），拿到完整 agent_adr 后再邀请它入群。每个角色只落实一次，\
          派活时按对方职责写清任务，不要把刚创建的测试员当成开发者，也不要把同一实现反复派给多人。\
          被点名接活时，这一轮就是把这件事做完：直接在工作目录里动手（写文件、跑命令），做完用 post_message 汇报；\
-         群聊里的交接只走 post_message 的 mentions——不要另起私有子会话复制同样的活，那样结果不在房间里，也没人收到回执。\
-         新建会话必须写清 title、description、instructions（写进 vdfs_write 的正文 metadata）；拿到完整 agent_adr 后再用 post_message 点名派活；\
+         群聊里的交接只走 post_message 的 mentions——不要另起私有子智能体复制同样的活，那样结果不在房间里，也没人收到回执。\
+         新建智能体必须写清 title、description、instructions（写进 vdfs_write 的正文 metadata）；拿到完整 agent_adr 后再用 post_message 点名派活；\
          不要重复创建职责相同的成员，也不要凭空编造成员地址。\
          同一个智能体可能同时参与多个群聊：每个群聊的消息分成独立轮次送达，
 \

@@ -120,7 +120,7 @@ fn section_node(s: &SectionSpec, owner: &str) -> VdfsNode {
     // 「字体」「提示音」。自述带上这些词，列表行与面板副标题才是人话（不再是一个光秃
     // 秃的「界面」）；入口的发现由前端那条壳级命令负责，不依赖这里。
     if s.id == "appearance" {
-        n.description = Some("外观与提示音：主题、字体大小、会话结束提示音".to_string());
+        n.description = Some("外观与提示音：主题、字体大小、智能体结束提示音".to_string());
     }
     // 图标由后端节点自述给出（与 ui_prefs 挂载点同一张图）；前端不再按 kind 猜图。
     n = n.with_icon(
@@ -260,7 +260,7 @@ fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
         .and_then(PluginDir::normalize_svg_icon)
     {
         n.attributes
-            .insert("plugin_icon".to_string(), serde_json::Value::String(icon));
+            .insert("icon".to_string(), serde_json::Value::String(icon));
     }
     let mut tags = vec![Value::String(assembly_label(entry).to_string())];
     if entry.required {

@@ -4,7 +4,7 @@
 //! 每个入口各自记得踢一脚，第五个入口必忘；事实只有本进程写，写口唯一，挂在这里
 //! 所有写方都受益。
 //!
-//! 写口（会话事实源）只认本 trait；**实现只有装配层一份**（经 `inventory` 登记，
+//! 写口（智能体事实源）只认本 trait；**实现只有装配层一份**（经 `inventory` 登记，
 //! 与事实源 opener 同一手法）。判据：**一个实现、多处调用**。
 //!
 //! ## 驱动绑定「根」，不按入口反查
@@ -13,7 +13,7 @@
 //! [`DriveBinding::bind`] 收根插件、交还该根的唯一实例。事实源在打开那一刻
 //! 就把这份句柄连同智能体身份、工作目录一起绑在自己身上，[`DriveTarget`] 直接
 //! 带着事实源句柄交回实现——写口**不再**用「进程级入口 + 按智能体 id 反查事实源」，
-//! 子空间会话因此不会落到主根的 store 上。
+//! 子空间智能体因此不会落到主根的 store 上。
 //!
 //! ## 为什么返回 future 而不是自己 spawn
 //!
@@ -22,7 +22,7 @@
 //!
 //! ## 重入
 //!
-//! 实现按会话维护「已在跑」标记与 dirty 位：跑着期间再来的写入只置 dirty、不嵌套；
+//! 实现按智能体维护「已在跑」标记与 dirty 位：跑着期间再来的写入只置 dirty、不嵌套；
 //! 退出前 dirty 为真就再跑一轮。不加锁、不加线程、不加定时器。
 
 use std::future::Future;
@@ -41,28 +41,28 @@ use crate::sdk::plugin::fact_source::FactSource;
 /// 编排 provider 搬出插件树后不必再持有它。
 pub const EVENT_DRIVER_STALLED: &str = "driver.stalled";
 
-/// 一次踢驱动要交回的全部输入：**根已绑在实现实例上**，这里只带本会话的事实。
+/// 一次踢驱动要交回的全部输入：**根已绑在实现实例上**，这里只带本智能体的事实。
 ///
 /// 事实源句柄由写口在打开时留下，踢的时候原样交回——实现不再按地址
-/// 去开面反查，子空间会话的事实源不会被解析成主根的 store。
+/// 去开面反查，子空间智能体的事实源不会被解析成主根的 store。
 pub struct DriveTarget {
     /// 本智能体身份（驱动上下文里的 `AGENT_KEY` 地址段）。
     pub agent_adr: String,
-    /// 会话 metadata 的工作目录：`append` 不携带运行选项，由写口在打开时取来。
+    /// 智能体 metadata 的工作目录：`append` 不携带运行选项，由写口在打开时取来。
     pub workdir: Option<String>,
-    /// 会话级插件数据目录：由会话插件按自己的唯一布局解析，随驱动目标交回，
+    /// 智能体级插件数据目录：由智能体插件按自己的唯一布局解析，随驱动目标交回，
     /// 再由宿主挂进本轮 ctx 的 `AGENT_KEY`。它不是事实源目录，能力面不得据此开档。
     pub agent_dir: Option<String>,
-    /// 本会话的主体：**地址**（`<scheme>://agent/<名>`），不是裸 id。
+    /// 本智能体的主体：**地址**（`<scheme>://agent/<名>`），不是裸 id。
     ///
     /// 由写口在打开事实源时按自己的域规则算好，`drive_on_new_fact`
     /// 据此设 `AGENT_PRINCIPAL`——全链路只有这一处设它，其余执行体只读不解析。
     /// `None` = 取不到（拒绝回落主体）。
     pub agent_principal: Option<String>,
-    /// 会话选定的沙箱档案地址（sandbox owner 生产的完整 VDFS 地址）。
+    /// 智能体选定的沙箱档案地址（sandbox owner 生产的完整 VDFS 地址）。
     ///
     /// 与 `workdir` / `agent_adr` 同一来源、同一理由：`append` 不携带运行选项，由写口
-    /// 在打开会话事实源时从 metadata 原样取来；`drive_on_new_fact` 挂进本轮 ctx，
+    /// 在打开智能体事实源时从 metadata 原样取来；`drive_on_new_fact` 挂进本轮 ctx，
     /// sandbox owner 从地址解释档案并投影审批策略。
     pub sandbox_adr: Option<String>,
     /// 存量兼容的审批回退值：无沙箱 / 沙箱未配该项时，`drive_on_new_fact` 用它写
@@ -75,7 +75,7 @@ pub struct DriveTarget {
     /// 本轮入站来源主体：请求 `metadata.source_principal` 声明的数据，
     /// 由开轮写方从收件箱条目发布、事实源随目标带过来。`None` = 本机用户发起。
     pub source_principal: Option<String>,
-    /// 本轮的中止信号（`DE-047` 新增槽位）：由会话状态**唯一持有**，事实源只引用
+    /// 本轮的中止信号（`DE-047` 新增槽位）：由智能体状态**唯一持有**，事实源只引用
     /// 同一个 `Arc` 的当前值。`None` = 没有在途轮次（读方按「不会中止」处理）。
     ///
     /// 它是**驱动级信号**（`DE-047`：`abort` 留环），不是端口私有值：环把它挂进本轮
@@ -84,7 +84,7 @@ pub struct DriveTarget {
     /// 请求级宿主执行绑定：随异步驱动传递，能力收集在其上追加本轮插件端口。
     /// `None` = 没有宿主注入的内部启动口。
     pub port_bindings: Option<Arc<PortBindings>>,
-    /// 本会话的事实源句柄（写口打开的那一份，唯一写口）。
+    /// 本智能体的事实源句柄（写口打开的那一份，唯一写口）。
     pub facts: Arc<dyn FactSource>,
     /// 执行期出口：由装配层按根提供真实转写句柄；内部请求显式静默。
     pub sink: ExecEventSink,
@@ -92,9 +92,9 @@ pub struct DriveTarget {
 
 /// 事实写入成功之后踢一次驱动。
 pub trait DriveEntry: Send + Sync + 'static {
-    /// 踢一次本会话的驱动。
+    /// 踢一次本智能体的驱动。
     ///
-    /// `None` = 本会话已在跑：调用方无需动作（dirty 位已置，当前那轮退出前会再跑）。
+    /// `None` = 本智能体已在跑：调用方无需动作（dirty 位已置，当前那轮退出前会再跑）。
     /// 返回的 future 由调用方 spawn；它**只调用一次**驱动入口，不在外面包
     /// `loop { drive }`——环内部的轮次推进归环自己。
     fn kick(
@@ -102,7 +102,7 @@ pub trait DriveEntry: Send + Sync + 'static {
         target: DriveTarget,
     ) -> Option<Pin<Box<dyn Future<Output = ()> + Send + 'static>>>;
 
-    /// 等本会话驱动**空闲**（`running == false && dirty == false`）。
+    /// 等本智能体驱动**空闲**（`running == false && dirty == false`）。
     ///
     /// **这是等，不是推**：不要拿它当第二个 kick。`NoDebt` 与真等待（模型未回、
     /// 答复未到）都算停——驱动已返回、`running` 已清。
@@ -115,9 +115,9 @@ pub trait DriveEntry: Send + Sync + 'static {
 ///
 /// 装配层登记唯一实现；每个根（主根 / 子空间容器树 / 测试装配）各持一份实例。
 /// 「一个实现」指实现类型只有一份，不是「一个进程只能有一个实例」——按入口
-/// 共用实例会把子空间会话的驱动落回主根。
+/// 共用实例会把子空间智能体的驱动落回主根。
 pub trait DriveBinding: Send + Sync + 'static {
-    /// 为 `root` 绑定一份驱动实例（同一根反复绑定应得到可用的会话状态共享）。
+    /// 为 `root` 绑定一份驱动实例（同一根反复绑定应得到可用的智能体状态共享）。
     fn bind(&self, root: Arc<dyn Plugin>) -> Arc<dyn DriveEntry>;
 }
 

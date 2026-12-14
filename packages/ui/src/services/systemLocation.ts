@@ -10,7 +10,7 @@
  * - remote：另一台 Server 的 HTTP/WS 地址，Bearer token 只放 Authorization 请求头。
  *
  * 远端不可达只记录 `locationError`，绝不回退任何不存在的原生通道。
- * homedir 是 Symbio 配置根，workdir 是会话工作区，两者不互换。
+ * homedir 是 Symbio 配置根，workdir 是智能体工作区，两者不互换。
  */
 
 import { ref, type Ref } from 'vue'
@@ -30,7 +30,7 @@ export interface FrontendConnectionModel {
 /** 系统目录类型（持久化取值：本机目录 / 远端服务）。 */
 export type SystemLocationKind = 'local' | 'remote'
 
-/** 系统目录描述。localPath 始终是目标后端的 homedir，不是会话 workdir。 */
+/** 系统目录描述。localPath 始终是目标后端的 homedir，不是智能体 workdir。 */
 export interface SystemLocation {
   /** 连接目标类型 */
   kind: SystemLocationKind

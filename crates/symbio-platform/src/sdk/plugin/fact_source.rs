@@ -30,7 +30,7 @@ pub type Principal = String;
 /// 事实（= 内核信封 `Event`）：读面交出的就是入库后的完整事实。
 pub type Fact = crate::kernel::event::Event;
 
-/// 事实源：一个会话域的事实读写入口。
+/// 事实源：一个智能体域的事实读写入口。
 ///
 /// 四个方法，多一个都不许。需要第四条以外的形状时先报「缺什么 + 为什么现有
 /// 参数表达不了」，不在实现里顺手加。
@@ -38,7 +38,7 @@ pub trait FactSource: Send + Sync + 'static {
     /// 落一条草稿；返回分配到的 `seq`。
     fn append(&self, actor: Principal, draft: FactDraft) -> Result<u64, String>;
 
-    /// 本会话的全部事实（按号序）。
+    /// 本智能体的全部事实（按号序）。
     fn facts(&self) -> Vec<Fact>;
 
     /// 从序号 `from_seq` 起的完整史（含被取代的前缀）。
@@ -48,7 +48,7 @@ pub trait FactSource: Send + Sync + 'static {
     fn head(&self) -> u64;
 }
 
-/// 事实源开面：装配层调用一次，拿到该会话的唯一句柄。
+/// 事实源开面：装配层调用一次，拿到该智能体的唯一句柄。
 pub trait FactSourceOpener: Send + Sync + 'static {
     /// 为智能体地址打开事实源。
     fn open(&self, agent_adr: &str) -> Result<Arc<dyn FactSource>, String>;

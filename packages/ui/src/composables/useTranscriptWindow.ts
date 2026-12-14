@@ -1,14 +1,14 @@
 /**
- * 会话流的**渲染窗口** —— 首屏只铺最近若干条根节点，更早的按需展开。
+ * 智能体流的**渲染窗口** —— 首屏只铺最近若干条根节点，更早的按需展开。
  *
  * ## 它要解决的到底是什么
  *
- * 转写的读入口是整份会话文档（`vdfs.read` 一次拿全），一次 `hydrateTranscript`
+ * 转写的读入口是整份智能体文档（`vdfs.read` 一次拿全），一次 `hydrateTranscript`
  * 就把全部历史装进 store。这条链路本身是对的（权威副本在存储，增量由 VDFS 变更
  * 收敛），代价落在**渲染**：`messageTree` 有多少根节点就铺多少个 `MessageNode`，
- * 而每个节点下面还挂着工具骨架、思考、正文的整棵子树。几千条历史的会话打开时
+ * 而每个节点下面还挂着工具骨架、思考、正文的整棵子树。几千条历史的智能体打开时
  * 付的是「一次性建几千棵子树 + 一次性排版」，这个成本与用户当下要看的东西无关——
- * 他打开会话想看的是**最后几轮**。
+ * 他打开智能体想看的是**最后几轮**。
  *
  * 本 composable 因此只管一件事：**这一帧交出去哪些根节点**。消息的内容、顺序、
  * 树结构一律不碰（那些在 `useChatConnection`），store 也不碰（不复制第二份转写）。
@@ -44,7 +44,7 @@ export interface TranscriptWindow {
   renderedRoots: ComputedRef<ChatNode[]>
   /** 还没铺出来的条数（= 窗口起点索引；0 表示已经到顶） */
   hiddenCount: ComputedRef<number>
-  /** 当前铺出来的条数（按会话记忆的就是它，见 `stores/agentUiState`） */
+  /** 当前铺出来的条数（按智能体记忆的就是它，见 `stores/agentUiState`） */
   renderedCount: ComputedRef<number>
   /**
    * 往前再铺一批。
@@ -57,7 +57,7 @@ export interface TranscriptWindow {
 
 /**
  * @param roots 全部根节点（`useChatConnection.messageTree`，只读）
- * @param initialRendered 首屏条数；按会话还原时传回上次的记录，缺省用
+ * @param initialRendered 首屏条数；按智能体还原时传回上次的记录，缺省用
  *   `TRANSCRIPT_WINDOW_INITIAL`
  */
 export function useTranscriptWindow(

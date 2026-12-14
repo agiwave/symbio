@@ -272,7 +272,7 @@ fn a_snapshot_replaces_the_superseded_prefix() {
 ///
 /// 少了这一步，每次压缩之后对话网格里就多一条重复的用户发言，而 `rebuild` 那边只认
 /// 一条（它的 `at` 先被快照播种）——两个出口对同一段历史给两种读法，正是本仓反复栽的
-/// **静默**分叉。这条判据由 e2e 的真实会话负载抓出来（`e2e/cases/t47-real-agent-soak.mjs`）。
+/// **静默**分叉。这条判据由 e2e 的真实智能体负载抓出来（`e2e/cases/t47-real-agent-soak.mjs`）。
 #[test]
 fn the_user_turn_a_snapshot_carries_is_not_emitted_twice() {
     let events = vec![

@@ -5,7 +5,7 @@ import './_selfrun.mjs';
 //
 // 接入判据：一轮用户发言 →
 // 记忆入事实源；**下一轮起**请求视图置顶注入记忆段；活记忆到 4 条 ⇒ 巩固；
-// **新会话首轮**也能召回到别的会话的记忆（跨会话）。
+// **新智能体首轮**也能召回到别的智能体的记忆（跨智能体）。
 //
 // 每轮还编一条**判断**记忆（智能体收束正文，tag=判断）——注入段从此
 // 一问一答成对出现，判据按标签分开数（见 `A_ANSWERS`）。
@@ -30,16 +30,16 @@ import './_selfrun.mjs';
 //   的问题——置尾会把「最后一条 user 消息」换成记忆，mock 场景匹配与轮次窗口都会
 //   读错；进系统提示词又撞上「唯一真源 = 注册段」的纪律（`crates/symbio-plugin-agent/README.md`）。
 //
-// ## 跨会话召回怎么判（本用例的落点）
+// ## 跨智能体召回怎么判（本用例的落点）
 //
-// B 会话首轮的两面各自独立取证：**请求包**的注入段里带着 A 写下的那些记忆原句
+// B 智能体首轮的两面各自独立取证：**请求包**的注入段里带着 A 写下的那些记忆原句
 // （读的是真实请求体，不是用例写死的字符串），**B 的首轮回答**里也含那些原句
 // （转写经读出口读回）。两面合起来 = 「B 看得见 A 的记忆，且说出来了」。
 // 相应批次
 // 起召回按内容侧可见域收放：可见的只有 A 的**经验**（shared）；A 的**判断**
-// （thread_private）不再跨会话可见——判断侧的巩固事实改从 A 的事实源直接核。
+// （thread_private）不再跨智能体可见——判断侧的巩固事实改从 A 的事实源直接核。
 //
-// ## 为什么 A 会话要跑 5 轮
+// ## 为什么 A 智能体要跑 5 轮
 //
 // 4 条**互不相同**的记忆才凑得出巩固门槛，中间那 1 轮把 T1 的原话再说一遍：它是
 // 「同文去重」的反例轮。轮序即断言序：编码 → 注入 → 去重 → 凑齐 → 巩固。
@@ -62,24 +62,24 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** A / B 两个会话共用一个 homedir ⇒ 共用一个智能体存储根，跨会话扫才扫得到。 */
+/** A / B 两个智能体共用一个 homedir ⇒ 共用一个智能体存储根，跨智能体扫才扫得到。 */
 const SID_A = 'e2e-t29-a';
 const SID_B = 'e2e-t29-b';
 
 /** 注入段抬头（与 `memory_events.rs::RECALL_SECTION_HEAD` 同一常量口径） */
 const HEAD = '【长期记忆】';
 
-/** A 会话的四句互不相同的发言 + 一次重复 + B 会话的一句。 */
+/** A 智能体的四句互不相同的发言 + 一次重复 + B 智能体的一句。 */
 const T_COFFEE = '我喜欢喝不加糖的咖啡';
 const T_MEET = '每周三下午不开会';
 const T_REPORT = '周四要发周报摘要';
 const T_WATER = '喝水要喝温的';
 const T_HELLO = '你好，今天天气如何';
 
-/** B 会话首轮的答话：把跨会话召回得到的四句原话都说出来（对话内容面的召回判据）。 */
+/** B 智能体首轮的答话：把跨智能体召回得到的四句原话都说出来（对话内容面的召回判据）。 */
 const B_ANSWER = `你好。我都记得：${T_COFFEE}；${T_MEET}；${T_REPORT}；${T_WATER}。`;
 
-/** A 会话各轮的答话（mock 场景的 content）——批量召回落地后它们也是记忆：
+/** A 智能体各轮的答话（mock 场景的 content）——批量召回落地后它们也是记忆：
  *  智能体收束正文按 tag=判断 编码（与用户发言的经验记忆一文一答成对）。 */
 const A_ANSWERS = [
   '好的，记住了。',
@@ -144,7 +144,7 @@ function memoryLines(req) {
 }
 
 export default defineCase(
-  'T29 记忆三段：编码 → 置顶注入请求视图 → 跨会话召回（请求包 + 对话内容两面）',
+  'T29 记忆三段：编码 → 置顶注入请求视图 → 跨智能体召回（请求包 + 对话内容两面）',
   async () => {
     // 场景按**最后一条 user 消息**匹配（`mock-llm.mjs` 的规则）——记忆段置顶在
     // 开头，正因如此它不会把匹配读歪；末条兜底保证任何一轮都有收束。
@@ -197,7 +197,7 @@ export default defineCase(
       // 轮 4 / 轮 5：第 4 条到齐 ⇒ 巩固（合并最早两条）
       await turn(T_REPORT, SID_A);
       await turn(T_WATER, SID_A);
-      // B 会话首轮：跨会话召回（读的全是 A 写下的记忆）
+      // B 智能体首轮：跨智能体召回（读的全是 A 写下的记忆）
       await turn(T_HELLO, SID_B);
 
       // ── 请求回读：记忆段真的进了发给大模型的包，且不落库 ──────────────────
@@ -284,7 +284,7 @@ export default defineCase(
       );
 
       // ── 巩固（第 4 条到齐 ⇒ 合并最早两条）────────────────────────────────
-      // B 会话首轮的注入段：合并产物带着两条原句、被并掉的两条不再单独成行；
+      // B 智能体首轮的注入段：合并产物带着两条原句、被并掉的两条不再单独成行；
       // 另两条（周报 / 温水）原样在段里。「摘技能 / 清空整段」这类退化都会在这里红。
       const bHead = recallMessage(reqs[5]);
       assert(
@@ -298,14 +298,14 @@ export default defineCase(
       // （实测 3 条记忆 + 6 行能力目录 = 9）。记忆段照旧三条，只是它不独占一条消息。
       const memSection = recallSectionText(reqs[5]);
       const lines = memSection.split('\n').filter((l) => l.startsWith('- '));
-      // 3 行经验（合并 + 周报 + 温水）——shared 的跨会话召回（写方取值，
+      // 3 行经验（合并 + 周报 + 温水）——shared 的跨智能体召回（写方取值，
       // `agent:main` 是矩阵内主体）。
       assertEq(
         lines.filter((l) => [T_COFFEE, T_MEET, T_REPORT, T_WATER].some((t) => l.includes(t))).length,
         3,
-        `跨会话召回三行经验（合并 + 周报 + 温水），实际: ${memSection}`,
+        `跨智能体召回三行经验（合并 + 周报 + 温水），实际: ${memSection}`,
       );
-      // **判断记忆不出会话**（相应批次）：
+      // **判断记忆不出智能体**（相应批次）：
       // A 的答话是 thread_private（判断的生产写方取值），B 的召回段一条都不该有——
       // 巩固产物随源记忆的可见域走（合并产物继承源）。判断侧的巩固事实
       // 改从 A 的事实源直接核（见下），注入段这个通道已按可见域收窄。
@@ -313,7 +313,7 @@ export default defineCase(
       assertEq(
         answersLeaked.length,
         0,
-        `判断记忆不得跨会话可见（泄漏了: ${JSON.stringify(answersLeaked)}，实际: ${memSection}）`,
+        `判断记忆不得跨智能体可见（泄漏了: ${JSON.stringify(answersLeaked)}，实际: ${memSection}）`,
       );
       assert(memSection.includes(T_WATER), `活记忆在段内（实际: ${memSection}）`);
       assert(memSection.includes(T_REPORT), `活记忆在段内（实际: ${memSection}）`);
@@ -322,7 +322,7 @@ export default defineCase(
         `经验的合并产物带两条源的原句（保真度 1 的落点，实际: ${section}）`,
       );
 
-      // ── 跨会话召回的**对话内容面**：B 的首轮回答里含 A 写下的四句原话 ──────
+      // ── 跨智能体召回的**对话内容面**：B 的首轮回答里含 A 写下的四句原话 ──────
       // （转写经生产读出口读回，与前端加载历史同一出口。回答的原句与请求包注入段
       // 的原句是两面：注入段取自真实请求体，回答取自转写，互不为证。）
       const api = await startReadbackCli({
@@ -338,11 +338,11 @@ export default defineCase(
         // 取**有正文**的助手节点：Turn 根也是 `role = assistant`（组合节点，无正文），
         // `find` 按角色取会先撞上它。答案正文挂在 Turn 之下的 text 子节点上。
         const bAnswer = msgsB.find((m) => msgRoleOf(m) === 'assistant' && textOf(m).trim().length > 0);
-        assert(bAnswer, 'B 会话应有一条带正文的助手回答');
+        assert(bAnswer, 'B 智能体应有一条带正文的助手回答');
         for (const original of [T_COFFEE, T_MEET, T_REPORT, T_WATER]) {
           assert(
             textOf(bAnswer).includes(original),
-            `B 的首轮回答应含 A 的记忆原句「${original}」（跨会话召回的对话面，实际: ${textOf(bAnswer)}）`,
+            `B 的首轮回答应含 A 的记忆原句「${original}」（跨智能体召回的对话面，实际: ${textOf(bAnswer)}）`,
           );
         }
 
@@ -350,7 +350,7 @@ export default defineCase(
         const msgsA = await readAgentMessages(api, SID_A);
         assert(
           !msgsA.some((m) => textOf(m).includes(HEAD)),
-          '记忆段不得写进会话转写（请求级、与 nudge 同一机制）',
+          '记忆段不得写进智能体转写（请求级、与 nudge 同一机制）',
         );
         assertTranscriptInvariants(msgsA, 'T29(A)');
       } finally {

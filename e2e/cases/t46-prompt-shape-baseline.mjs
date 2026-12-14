@@ -51,7 +51,7 @@ import {
 } from '../helpers.mjs';
 import { extractObservations, extractShape } from '../../scripts/audits/prompt-shape-audit.mjs';
 
-/** 会话 id 固定：它出现在 prompt 的记忆地址里，随机 id 会让基线每次都不一致 */
+/** 智能体 id 固定：它出现在 prompt 的记忆地址里，随机 id 会让基线每次都不一致 */
 const AID = 'e2e-t46';
 /** 基线场景名（写进基线文件，也是判据的一部分——换场景不得顶替旧基线） */
 const SCENARIO = 'full-主线装配-工具轮-对话面关闭';

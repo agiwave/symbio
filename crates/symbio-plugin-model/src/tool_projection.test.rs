@@ -67,7 +67,7 @@ fn wire_projection_is_not_injective_so_projection_must_reject_collisions() {
 
 #[test]
 fn real_name_shapes_have_stable_wire_forms() {
-    // 出方向是唯一的一次换算：四类真实名字形状的别名必须稳定（存量会话兼容）。
+    // 出方向是唯一的一次换算：四类真实名字形状的别名必须稳定（存量智能体兼容）。
     for (canonical, wire) in [
         ("vdfs_read", "vdfs_read"),
         ("shell", "shell"),

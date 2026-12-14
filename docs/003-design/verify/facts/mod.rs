@@ -907,7 +907,7 @@ pub const STAGE_CLAIMS: &[StageClaim] = &[
     },
     StageClaim {
         id: "S05",
-        name: "长会话与断点恢复",
+        name: "长运行智能体与断点恢复",
         claimed_new_keys: 1,
         claimed_param_changes: 3,
     },
@@ -1021,7 +1021,7 @@ pub const STAGE_DOCS: &[StageDoc] = &[
     },
     StageDoc {
         id: "S05",
-        file: "035-长会话与断点恢复.md",
+        file: "035-长运行智能体与断点恢复.md",
         assigns: &[
             ("event.entity", "thread"),
             ("projection", "checkpoint"),

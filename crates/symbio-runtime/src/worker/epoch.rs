@@ -19,7 +19,7 @@ struct EpochRecord {
 }
 
 pub struct EpochRegistry {
-    /// 智能体地址（运行时的会话键，epoch 记录用它标识归属）。
+    /// 智能体地址（运行时的智能体键，epoch 记录用它标识归属）。
     agent_addr: String,
     agent_dir: PathBuf,
 }
@@ -31,7 +31,7 @@ impl EpochRegistry {
     ) -> Result<Self, WorkerError> {
         let agent_addr = agent_addr.into();
         if agent_addr.trim().is_empty() {
-            return Err(WorkerError::Invalid("epoch 注册缺少会话地址".to_string()));
+            return Err(WorkerError::Invalid("epoch 注册缺少智能体地址".to_string()));
         }
         Ok(Self {
             agent_addr,
@@ -84,7 +84,7 @@ impl EpochRegistry {
         match self.current_unlocked()? {
             Some(current) => worker.validate(&current),
             None => Err(WorkerError::Invalid(
-                "会话尚未分配 worker epoch".to_string(),
+                "智能体尚未分配 worker epoch".to_string(),
             )),
         }
     }
@@ -108,7 +108,7 @@ impl EpochRegistry {
         if record.worker.agent_addr() != self.agent_addr {
             return Err(WorkerError::Corrupt {
                 path,
-                message: "epoch 记录属于另一个会话".to_string(),
+                message: "epoch 记录属于另一个智能体".to_string(),
             });
         }
         Ok(Some(record.worker))

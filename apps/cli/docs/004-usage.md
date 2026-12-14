@@ -81,7 +81,7 @@ printf '用一句话说明什么是插件系统。' | ../../target/debug/symbio-
 ../../target/debug/symbio-cli.exe --homedir ~/.symbio
 ```
 
-终端不支持 TTY、或想用脚本喂多轮输入来自动化验证会话时，用 `--repl` 强制进入 REPL：
+终端不支持 TTY、或想用脚本喂多轮输入来自动化验证智能体时，用 `--repl` 强制进入 REPL：
 
 ```bash
 printf '第一轮\n/model-adr\n/exit\n' | ../../target/debug/symbio-cli.exe --repl
@@ -93,9 +93,9 @@ printf '第一轮\n/model-adr\n/exit\n' | ../../target/debug/symbio-cli.exe --re
 ../../target/debug/symbio-cli.exe --homedir ~/.symbio --heartbeat
 ```
 
-驻留进程，为本 homedir 下**所有启用了心跳的会话**按各自配置触发空闲心跳（空闲 N 秒自动注入
+驻留进程，为本 homedir 下**所有启用了心跳的智能体**按各自配置触发空闲心跳（空闲 N 秒自动注入
 心跳提示词驱动一轮工作），并把工作/空闲/错误状态渲染到 stderr。与 `-m`、`--repl` 互斥。
-机制细节见 [会话心跳机制（heartbeat）](../../../crates/symbio-plugin-heartbeat/src/docs/113-heartbeat-mechanism.md "DE-113-heartbeat-mechanism")。
+机制细节见 [智能体心跳机制（heartbeat）](../../../crates/symbio-plugin-heartbeat/src/docs/113-heartbeat-mechanism.md "DE-113-heartbeat-mechanism")。
 
 ### ⑤ 浏览器 Server（`serve`）
 
@@ -131,12 +131,12 @@ Origin 必须精确匹配且不能使用通配符。接入与生命周期边界�
 | 命令 | 作用 |
 | --- | --- |
 | `/help` | 命令列表 |
-| `/new` | 新建会话（生成新会话 id） |
-| `/agent-adr <完整 agent_adr>` | 切换/续接会话（无参数则显示当前） |
+| `/new` | 新建智能体（生成新智能体 id） |
+| `/agent-adr <完整 agent_adr>` | 切换/续接智能体（无参数则显示当前） |
 | `/model-adr <完整 model_adr>` | 切换模型配置（`default` = 清除显式选择；无参数则显示当前） |
 | `/principal-adr <完整 principal_adr>` | 设置发言主体 |
 | `/workdir <路径>` | 切换工作目录（无参数则显示当前） |
-| `/stats` | 查看当前会话读数（后端下发的面板描述） |
+| `/stats` | 查看当前智能体读数（后端下发的面板描述） |
 | `/transport` | 查看本机传输指标（路由调用 / 错误、下行帧 / 坏帧、resync、等待超时；只在本端计数） |
 | `/exit` / `/quit` / `/q` | 退出（Ctrl+D 亦可） |
 
@@ -177,7 +177,7 @@ Origin 必须精确匹配且不能使用通配符。接入与生命周期边界�
 ## 已知边界
 
 - **不做工具审批交互**：默认 `--mode auto`，遇需审批的工具不挂起。
-- **不做消息树持久渲染**：终端只做流式增量输出；历史回看用 `--agent-adr <完整 agent_adr>` 续接会话（上下文由后端从
+- **不做消息树持久渲染**：终端只做流式增量输出；历史回看用 `--agent-adr <完整 agent_adr>` 续接智能体（上下文由后端从
  存储加载），而非在本进程重放整棵树。
 - **插件树全量启动**：`gateway` 会尝试监听 `127.0.0.1:9231`、`telegram` 会读自己的配置。与正在运行的
- 另一个 CLI serve 实例并存时，gateway 端口冲突只在 stderr 记一条错误，不影响会话。
+ 另一个 CLI serve 实例并存时，gateway 端口冲突只在 stderr 记一条错误，不影响智能体。

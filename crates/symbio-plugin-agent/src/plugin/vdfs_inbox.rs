@@ -1,8 +1,8 @@
-//! 智能体地址面的**收件箱域**：`<根>/agent/<id>/inbox`（运行中会话的在途事件）。
+//! 智能体地址面的**收件箱域**：`<根>/agent/<id>/inbox`（运行中智能体的在途事件）。
 //!
 //! 从 `vdfs_provider` 分出来的判据是「这一段错了谁会红」：本文件出错，红的是
 //! **正在跑的这一轮看得见什么**——补充没进箱、中止没被接住、Expand 骨架读空。
-//! 它与转写域的区别是生命周期：收件箱是**运行态小状态机**的读数（会话一停就清空），
+//! 它与转写域的区别是生命周期：收件箱是**运行态小状态机**的读数（智能体一停就清空），
 //! 转写是事实源的渲染；把两者混在一处，最先被碰坏的是「停了还在不在」这条判据。
 //!
 //! 写面只有一条：`message.post`（[`AgentPlugin::post_inbox`]）。`vdfs.write` 到同一
@@ -107,8 +107,8 @@ impl AgentPlugin {
                     } else {
                         Err(VdfsError::not_found(format!(
                             "收件箱里没有待消费条目 {iid}\
-                             （已出队的那条已是会话里的消息，中止请走 \
-                             action(会话地址, \"{abort}\")）：{path}",
+                             （已出队的那条已是智能体里的消息，中止请走 \
+                             action(智能体地址, \"{abort}\")）：{path}",
                             abort = actions::ABORT
                         )))
                     }
@@ -118,7 +118,7 @@ impl AgentPlugin {
                     clear = actions::CLEAR,
                 ))),
             },
-            // 收件箱的 `clear`：**只取消还没被消费的**。已出队的那条已经是会话里的
+            // 收件箱的 `clear`：**只取消还没被消费的**。已出队的那条已经是智能体里的
             // 消息，中止它走 `action(<智能体地址>, "abort")`（与删除条目同款分界）。
             VdfsOp::Action { action, .. } if iid.is_none() && action == actions::CLEAR => {
                 self.agent_of(id).await?;
@@ -136,7 +136,7 @@ impl AgentPlugin {
     /// 投递（`message.post` @ 智能体地址）：把一条消息交给收件箱。
     ///
     /// 这是收件箱**唯一的**写入入口。回执 `id` 是条目自己的名字：写目录自身时由
-    /// provider 生成，调用方只能从回执得知它落成了什么（与新建会话回执返回生成的
+    /// provider 生成，调用方只能从回执得知它落成了什么（与新建智能体回执返回生成的
     /// id 同一手法）；写具名条目时那个名字本来就是调用方给的。
     ///
     /// `trigger` 是**控制面声明**，来自信封 metadata（`EVENT_TRIGGER_META_KEY`），
@@ -160,8 +160,8 @@ impl AgentPlugin {
 
     /// 入队 + 开轮：收件箱写面的**全部后果**。
     ///
-    /// 存在性校验先行：会话不在，就没有"它的收件箱"可写。返回的那份 `Agent` 在
-    /// **触发声明**那条路上要用（自主轮的运行参数按会话自己的 metadata 推导）。
+    /// 存在性校验先行：智能体不在，就没有"它的收件箱"可写。返回的那份 `Agent` 在
+    /// **触发声明**那条路上要用（自主轮的运行参数按智能体自己的 metadata 推导）。
     ///
     /// 写体声明了 `meta.trigger` ⇒ 这条写入在说「这是一次自主触发」，于是它**先落
     /// 事实才准入队**：存储所有者的写窗口纪律住在 `transcript/autonomous.rs`，识别
@@ -194,9 +194,9 @@ impl AgentPlugin {
                 })?,
             None => {
                 // 工作目录取自**请求上下文**（与 `message.post` 入队时同一来源）：
-                // 它是 `start_turn` 回退链的**第一档**（ctx > 会话 metadata > 报错），
-                // 丢了它就只能靠会话 metadata——而「会话还没绑过 workdir」正是新建
-                // 会话那一刻的常态。
+                // 它是 `start_turn` 回退链的**第一档**（ctx > 智能体 metadata > 报错），
+                // 丢了它就只能靠智能体 metadata——而「智能体还没绑过 workdir」正是新建
+                // 智能体那一刻的常态。
                 let workdir = ctx.get(symbio_plugin_api::WORKDIR);
                 // 来源主体：同取**请求上下文**（线上入口 =
                 // `metadata.source_principal`）。随条目寄存进 `params`，消费时经
@@ -230,7 +230,7 @@ impl AgentPlugin {
         // 少这一下则那一轮永远不开（事实链里只有触发、没有 `user.message`）。
         // 开轮单元的固定形状：`user.message` → `agent.config`（溯源指前者）。
         {
-            // 事实源按**收件箱的会话 id** 取，不按调用方上下文取：
+            // 事实源按**收件箱的智能体 id** 取，不按调用方上下文取：
             // `agent_run` 写的是子智能体的 inbox，而调用方上下文里的
             // `FACT_SOURCE` 是**外层**的。用上下文那一份会把子智能体的
             // `user.message` / `agent.config` 落进外层 WAL——子智能体
@@ -239,8 +239,8 @@ impl AgentPlugin {
                 .fact_source_with_bindings(id, ctx.get(symbio_plugin_api::port::PORT_BINDINGS))
                 .await
                 .map_err(|e| VdfsError::Internal(format!("开轮取事实源失败: {e}")))?;
-            // 能力收集与开轮都按**这条消息的会话**算：fork 出独立上下文，
-            // 把会话键与事实源重挂到子智能体（子插件的能力可见域据此计算）。
+            // 能力收集与开轮都按**这条消息的智能体**算：fork 出独立上下文，
+            // 把智能体键与事实源重挂到子智能体（子插件的能力可见域据此计算）。
             let inbox_ctx = ctx.fork();
             if let Some(home) = self.scoped_home(ctx, id).await {
                 inbox_ctx.set(symbio_plugin_api::AGENT_KEY, home);

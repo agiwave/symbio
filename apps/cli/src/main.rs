@@ -139,14 +139,14 @@ async fn main() -> ExitCode {
 ///
 /// 心跳机制完全在后端闭环：配置存 `Agent.metadata.heartbeat`，调度循环随插件树构建
 /// 启动（15s 经地址面读一次智能体清单，判空闲后向收件箱写一轮）。本进程只需保持
-/// 存活，调度器就会按各会话的空闲节奏自动触发心跳对话；消费无人值守轮次的
+/// 存活，调度器就会按各智能体的空闲节奏自动触发心跳对话；消费无人值守轮次的
 /// 活动即可，Ctrl+C 退出。
 ///
 /// ## 为什么不需要「开闸」
 ///
-/// 心跳可能落在**任何一个**已登记心跳的会话上，而守护进程在启动期不知道将来
-/// 会有哪些。`vdfs` 频道订阅是**全会话广播**（归属由信封的 `path` 给出），
-/// 一次订阅天然覆盖全部会话。
+/// 心跳可能落在**任何一个**已登记心跳的智能体上，而守护进程在启动期不知道将来
+/// 会有哪些。`vdfs` 频道订阅是**全智能体广播**（归属由信封的 `path` 给出），
+/// 一次订阅天然覆盖全部智能体。
 ///
 /// 判据仍然是智能体节点的运行态：`status` 离开 `working` 即为本轮结束，
 /// 结局从 `attributes` 读（`error` = 失败，`outcome == aborted` = 中止）。
@@ -159,7 +159,7 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
             client.workdir
         );
         eprintln!(
-            "  会话 {} · Provider {}",
+            "  智能体 {} · Provider {}",
             client.agent_adr,
             client.provider_label()
         );
@@ -169,10 +169,10 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
 
     // 智能体运行态走 `vdfs` 频道：落点 = 智能体节点自身 `<根>/agent/<aid>`，
     // `data` = 全量节点视图（与 stat 同源构造）；缺失 ⇒ 回读 stat 分辨。
-    // 归属从 `path` 剥出——订阅一次覆盖所有会话，切会话不必重连。
-    // 守护模式要观察**全部**会话，故 `scope = None`（不按会话过滤）。
+    // 归属从 `path` 剥出——订阅一次覆盖所有智能体，切智能体不必重连。
+    // 守护模式要观察**全部**智能体，故 `scope = None`（不按智能体过滤）。
     //
-    // 各会话上一次见到的运行态：只在**迁移**上报。运行态帧也可能因告警等原因
+    // 各智能体上一次见到的运行态：只在**迁移**上报。运行态帧也可能因告警等原因
     // 重复下发同一份视图，逐帧报会把一次心跳刷成十几行。
     let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();
 
@@ -242,7 +242,7 @@ async fn run_once(
     };
 
     renderer.notice(&format!(
-        "会话 {} · Provider {} · 工作目录 {}",
+        "智能体 {} · Provider {} · 工作目录 {}",
         client.agent_adr,
         client.provider_label(),
         client.workdir
@@ -272,7 +272,7 @@ async fn run_once(
     }
 }
 
-/// 交互式 REPL：多轮对话，内置少量会话级命令。
+/// 交互式 REPL：多轮对话，内置少量智能体级命令。
 async fn run_repl(client: &mut SymbioClient, args: &args::Args) -> ExitCode {
     let mut renderer = Renderer::new(args.quiet, args.verbose, &args.mode);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -285,7 +285,7 @@ async fn run_repl(client: &mut SymbioClient, args: &args::Args) -> ExitCode {
             client.workdir
         );
         eprintln!(
-            "  会话 {} · Provider {}",
+            "  智能体 {} · Provider {}",
             client.agent_adr,
             client.provider_label()
         );
@@ -341,22 +341,22 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
         "exit" | "quit" | "q" => Ok(false),
         "help" | "h" | "?" => {
             eprintln!(
-                "命令:\n  /new                          新建会话\n  /agent-adr [完整 agent_adr]    查看或切换/续接会话\n  /model-adr [完整 model_adr]    查看或切换模型（default = 系统默认）\n  /principal-adr [完整地址]      查看或切换发言主体\n  /workdir [路径]               查看或切换工作目录\n  /stats                        查看当前会话读数\n  /transport                    查看本机传输指标（路由/帧/resync/超时，仅进程内）\n  /exit | /quit                 退出"
+                "命令:\n  /new                          新建智能体\n  /agent-adr [完整 agent_adr]    查看或切换/续接智能体\n  /model-adr [完整 model_adr]    查看或切换模型（default = 系统默认）\n  /principal-adr [完整地址]      查看或切换发言主体\n  /workdir [路径]               查看或切换工作目录\n  /stats                        查看当前智能体读数\n  /transport                    查看本机传输指标（路由/帧/resync/超时，仅进程内）\n  /exit | /quit                 退出"
             );
             Ok(true)
         }
         "new" => {
             client.switch_agent(String::new()).await?;
-            eprintln!("→ 新会话 {}", client.agent_adr);
+            eprintln!("→ 新智能体 {}", client.agent_adr);
             Ok(true)
         }
         "agent-adr" => {
             if arg.is_empty() {
-                eprintln!("当前会话 {}", client.agent_adr);
+                eprintln!("当前智能体 {}", client.agent_adr);
                 return Ok(true);
             }
             client.switch_agent(arg.to_string()).await?;
-            eprintln!("→ 已切换会话 {}", client.agent_adr);
+            eprintln!("→ 已切换智能体 {}", client.agent_adr);
             Ok(true)
         }
         "model-adr" => {
@@ -401,7 +401,7 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
                     .join(path)
             };
             client.workdir = abs.to_string_lossy().to_string();
-            // 工作目录属于会话元数据，改完立即落库（下一个请求才会带上新值）
+            // 工作目录属于智能体元数据，改完立即落库（下一个请求才会带上新值）
             client.ensure_agent().await?;
             eprintln!("→ 工作目录 {}", client.workdir);
             Ok(true)

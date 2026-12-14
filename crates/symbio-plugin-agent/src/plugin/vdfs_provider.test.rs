@@ -119,7 +119,7 @@ async fn wait_agent_idle(p: &AgentPlugin, id: &str) {
         }
         tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     }
-    panic!("会话 {id} 的恢复轮未收束");
+    panic!("智能体 {id} 的恢复轮未收束");
 }
 
 #[tokio::test]
@@ -136,7 +136,7 @@ async fn resume_after_worker_restart_republishes_source_principal() {
         symbio_plugin_api::PluginDir::at(dir.path(), "agent"),
     ));
     let mut agent = p.agent_of(&id).await.unwrap();
-    // 会话即智能体：主体就是自己的 id。
+    // 智能体即智能体：主体就是自己的 id。
     agent.metadata["principal_adr"] = json!(crate::identity::agent_adr("resume-after-restart"));
     p.save_agent(&agent).await.unwrap();
     p.restore_agent_identity(&id).await.unwrap();
@@ -401,9 +401,9 @@ async fn vdfs_self_description_has_no_mount() {
     // 使 `<根>` 左栏与详情恒等
     assert_eq!(meta.order, 1);
     assert_eq!(meta.root_access.flags(), "l");
-    assert!(!meta.root_access.traverse, "会话是叶子，不参与树遍历");
+    assert!(!meta.root_access.traverse, "智能体是叶子，不参与树遍历");
 
-    // 根下可新建「会话」——类型即「新建」入口的唯一依据。
+    // 根下可新建「智能体」——类型即「新建」入口的唯一依据。
     // 它不在同步的 `PluginMeta` 上（schema 需运行期汇流），由 provider 在
     // **根节点自己的自述**里现场给（`Stat("")`——与更深层节点同一条通道，
     // 见 `VdfsNode::new_type`）。
@@ -412,15 +412,15 @@ async fn vdfs_self_description_has_no_mount() {
         .unwrap()
         .into_stat()
         .expect("根节点自述");
-    let t = root.new_type.expect("根下可新建会话");
+    let t = root.new_type.expect("根下可新建智能体");
     assert_eq!(t.ext, EXT_AGENT);
     assert_eq!(t.title, "智能体");
     // 草稿节点与落成后走**同一个渲染器**（`ext = agent`，不是通用表单），
-    // 故不声明 `node_ext`：新建会话直接进智能体详情页
+    // 故不声明 `node_ext`：新建智能体直接进智能体详情页
     assert!(t.node_ext.is_none());
 
-    // 新建会话是**草稿态**：会话还不存在，没有节点可挂 `schema`，故定义挂在**类型**上
-    // ——选项行在会话创建前就要完整渲染（草稿选择随 `create` 一次写入 metadata）。
+    // 新建智能体是**草稿态**：智能体还不存在，没有节点可挂 `schema`，故定义挂在**类型**上
+    // ——选项行在智能体创建前就要完整渲染（草稿选择随 `create` 一次写入 metadata）。
     // 本 fixture 未装配容器 ⇒ 收集不到任何贡献方 ⇒ 字段表为空；但定义本身**不缺席**
     // （缺席会让前端把「草稿态」误当成「没有选项」）。
     let schema = t.schema.as_ref().expect("新建类型必须带选项定义");
@@ -433,7 +433,7 @@ fn unique_id(tag: &str) -> String {
     tag.to_owned()
 }
 
-/// 不存在的会话：list / stat 一律 NotFound（不做静默降级）
+/// 不存在的智能体：list / stat 一律 NotFound（不做静默降级）
 #[tokio::test]
 async fn vdfs_list_unknown_agent_is_not_found() {
     let (_dir, p) = fixture();
@@ -460,7 +460,7 @@ async fn vdfs_stat_agent_is_dir_view_with_list_shape() {
         .into_stat()
         .unwrap();
     assert_eq!(n.name, id);
-    // 目录视图的访问位照实携带读写位：它是「这个会话还能不能继续对话」的唯一
+    // 目录视图的访问位照实携带读写位：它是「这个智能体还能不能继续对话」的唯一
     // 表达（前端据此给不给输入框）；`l` 表示可以列出内部结构。
     assert_eq!(n.access.flags(), "rwl", "目录视图：可列，且如实声明可写");
     assert!(n.is_dir(), "被当目录访问时的视图");
@@ -494,7 +494,7 @@ async fn notify_change_publishes_without_subscribers() {
 
 /// 配置文件是 `ext = form` 的可写文档，**但它不在智能体清单里**。
 ///
-/// 「清单 = 业务列表」：`<根>/agent` 下应当只有会话。配置文件进设置菜单走
+/// 「清单 = 业务列表」：`<根>/agent` 下应当只有智能体。配置文件进设置菜单走
 /// 的是 CONFIGURABLE_VISITOR 那条通道（`capability_announce_configurable`），不靠清单并列
 /// ——否则列表底部会多出一个「设置」项。可达性不受影响：`stat` / `read` 照常。
 #[tokio::test]
@@ -520,10 +520,10 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
         .unwrap();
     assert!(
         !items.iter().any(|it| it.node.name == PLUGIN_FILE),
-        "会话清单里只应有会话，配置文件不该出现"
+        "智能体清单里只应有智能体，配置文件不该出现"
     );
 
-    // 配置文件不是会话 id：按文件读，不按会话解析
+    // 配置文件不是智能体 id：按文件读，不按智能体解析
     assert_eq!(
         vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, STAT)
             .await
@@ -553,7 +553,7 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
 /// 智能体清单里的每一项都带**选项定义**（`schema`）——前端零额外请求即可渲染选项栏
 /// （旧形态要一次 `options/list`）。
 ///
-/// 定义与「是哪个会话」无关（值走 `attributes.metadata`），故清单里逐项挂的是
+/// 定义与「是哪个智能体」无关（值走 `attributes.metadata`），故清单里逐项挂的是
 /// **同一份**；设计文档 §7 已量化这份重复（~2 KB/项）并接受它，换来的正是
 /// 「清单一次取全」。
 #[tokio::test]
@@ -583,9 +583,9 @@ async fn agent_list_carries_the_option_definition() {
     let node = items
         .iter()
         .find(|it| it.node.name == id)
-        .expect("清单里有这个会话");
+        .expect("清单里有这个智能体");
 
-    let schema = node.node.schema.as_ref().expect("会话节点必须带选项定义");
+    let schema = node.node.schema.as_ref().expect("智能体节点必须带选项定义");
     assert_eq!(schema["binding"], serde_json::json!("option"));
     assert_eq!(
         schema["title_fallback"],
@@ -619,7 +619,7 @@ async fn agent_list_carries_the_option_definition() {
     let node = items
         .iter()
         .find(|it| it.node.name == id)
-        .expect("会话还在");
+        .expect("智能体还在");
     assert_eq!(
         node.node.attributes["metadata"]["risk_level"],
         serde_json::json!("high"),
@@ -631,12 +631,12 @@ async fn agent_list_carries_the_option_definition() {
 //
 // 「**有名字**时 id 来自地址（使用方给），**没名字**时 id 由 provider 生成」是
 // VDFS 的通用规则（`vdfs_service::entry::id_of` 的注释、写入动作
-// 的「两种目标形态」表）。会话不按名字生 id——
+// 的「两种目标形态」表）。智能体不按名字生 id——
 // 把名字只当标题。2026-09-23 对齐，下面三例把三条契约钉住。
 
-/// 具名新建：**就地创建**，地址末段即会话 id。
+/// 具名新建：**就地创建**，地址末段即智能体 id。
 ///
-/// 这是 CLI 的「客户端指定会话 id」得以走 `vdfs.write` 的全部依据
+/// 这是 CLI 的「客户端指定智能体 id」得以走 `vdfs.write` 的全部依据
 /// （旧 `agent/update` 路由唯一的独有能力）。
 #[tokio::test]
 async fn named_create_uses_the_address_as_the_agent_id() {
@@ -712,7 +712,7 @@ async fn participants_collection_projects_live_agents_and_is_read_only() {
 }
 
 /// 工具面创建（`TOOL_VDFS_WRITE`）只收角色字段：沙箱 / 模型等姿态键是提权，
-/// 必须被拒且不留会话；角色字段则照常落，启用 / 自动回复 / 工作目录由属主补齐。
+/// 必须被拒且不留智能体；角色字段则照常落，启用 / 自动回复 / 工作目录由属主补齐。
 #[tokio::test]
 async fn tool_face_create_accepts_role_fields_only() {
     let (_dir, p) = fixture();
@@ -900,16 +900,16 @@ async fn named_create_on_an_existing_agent_merges_instead_of_duplicating() {
             .unwrap()
             .len(),
         1,
-        "不该造出第二个会话"
+        "不该造出第二个智能体"
     );
 }
 
-/// **创建即登记**：未部署的 agent 身份在会话诞生的那一刻拿到会话面
-/// 缺省行；删除会话时登记随之回收（同寿）。
+/// **创建即登记**：未部署的 agent 身份在智能体诞生的那一刻拿到主智能体行
+/// 缺省行；删除智能体时登记随之回收（同寿）。
 ///
 /// 判据落在**生产路径**上（VDFS `write` 的 create 分支 → `agent_upsert`），
 /// 而不是直接调用 `authz::bind_*`：后者只能证明绑定面本身会写会删，证明不了
-/// 「会话创建真的登记了」。
+/// 「智能体创建真的登记了」。
 #[tokio::test]
 async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_it() {
     let (_dir, p) = fixture();
@@ -934,7 +934,7 @@ async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_i
     let principal = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/t182-agent");
     assert!(
         symbio_plugin_api::production_matrix().can_reply(&principal),
-        "创建即登记：未部署身份拿到会话面缺省行"
+        "创建即登记：未部署身份拿到主智能体缺省行"
     );
 
     p.delete_agent_internal(aid).await.unwrap();
@@ -942,7 +942,7 @@ async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_i
         symbio_plugin_api::production_matrix()
             .grants_of(&principal)
             .is_empty(),
-        "会话删除 ⇒ 登记行随之回收"
+        "智能体删除 ⇒ 登记行随之回收"
     );
 }
 
@@ -1449,10 +1449,10 @@ async fn config_mutation_requires_a_trusted_manager() {
     }
 }
 
-// ==================== 会话记忆地址已迁出 ====================
+// ==================== 智能体记忆地址已迁出 ====================
 
 /// 旧地址 `<根>/agent/<id>/MEMORY.md` 不再由 agent 插件服务：
-/// 会话记忆归 memory 插件，地址是 `<根>/memory/AGENT.md`。
+/// 智能体记忆归 memory 插件，地址是 `<根>/memory/AGENT.md`。
 #[tokio::test]
 async fn legacy_agent_memory_address_is_retired() {
     let (_dir, p) = fixture();
@@ -1474,11 +1474,11 @@ async fn legacy_agent_memory_address_is_retired() {
     .is_err());
 }
 
-// ==================== 会话 id 形状 ====================
+// ==================== 智能体 id 形状 ====================
 
-/// 新建会话的 id 是**短 GUID**（8 位十六进制）。
+/// 新建智能体的 id 是**短 GUID**（8 位十六进制）。
 ///
-/// 会话 id 直接出现在用户视野里——它是 VDFS 目录名（`.symbio/agent/<id>`），
+/// 智能体 id 直接出现在用户视野里——它是 VDFS 目录名（`.symbio/agent/<id>`），
 /// 列表与地址栏都要读。此前是 36 字符带连字符的完整 UUID，与项目既有的两处
 /// 短 id 约定（`turn::llm_short_id` / `vdfs_service::entry::auto_id`）不一致。
 ///
@@ -1505,17 +1505,17 @@ async fn new_agent_id_is_a_short_guid() {
     );
     assert!(!id.contains('-'), "短 GUID 不带连字符，实得 {id:?}");
 
-    // 生成后确实落了盘：能按这个 id 读回会话
+    // 生成后确实落了盘：能按这个 id 读回智能体
     assert!(
         p.get_store().await.unwrap().agent_dir(&id).is_some(),
-        "新会话目录应按 id 建出"
+        "新智能体目录应按 id 建出"
     );
 }
 
 /// 连续新建不会撞 id（碰撞即新建失败，属于用户可见错误）。
 ///
-/// 每条都落在**不同工作区**：同一工作区的匿名新建会复用既有会话（一工作区一
-/// 活跃会话），那是另一条语义，不是 id 生成器的能力。
+/// 每条都落在**不同工作区**：同一工作区的匿名新建会复用既有智能体（一工作区一
+/// 活跃智能体），那是另一条语义，不是 id 生成器的能力。
 #[tokio::test]
 async fn new_agent_ids_are_distinct() {
     let (_dir, p) = fixture();
@@ -1553,7 +1553,7 @@ async fn new_agent_ids_are_distinct() {
 // | 改写某条 | `write(<id>/message/<mid>)` | 该消息一条变更（**不带**载荷 ⇒ 消费端回读） |
 // | 删该条及其后 | `action(<id>/message/<mid>, "truncate")` | 被删的各一条移除帧 + 回执带被删 id |
 //
-// 「清空历史」（`action(<id>/message, "clear")`）不设第三条：它与「删除会话」
+// 「清空历史」（`action(<id>/message, "clear")`）不设第三条：它与「删除智能体」
 // 在用户眼里是同一件事的两种做法（都让这一屏变空），留着只会让人在两条重叠的
 // 路径之间犹豫，因此整体下线——转写区段上只剩 `truncate` 这一个集合动词。
 //
@@ -1565,7 +1565,7 @@ async fn new_agent_ids_are_distinct() {
 // `create` 意图（新增消息 = 发言，入口只有聊天协议）、`delete`（逐节点语义，
 // 表达不了这种集合操作）。
 
-/// 造一个带 N 条消息的会话：id 为 `m0..mN`、`seq` 单调（顺序的唯一权威锚点）。
+/// 造一个带 N 条消息的智能体：id 为 `m0..mN`、`seq` 单调（顺序的唯一权威锚点）。
 ///
 /// 切主后消息正文的真源是**事实源**，缓存只留元数据：
 /// 先种一条开场事件（给 `message.added` 立溯源锚——空切片上变更事实按口径
@@ -1598,7 +1598,7 @@ async fn seed_nodes(p: &AgentPlugin, id: &str, nodes: Vec<cm::ChatNode>) {
     p.save_agent(&s).await.unwrap();
     let store = p.get_store().await.unwrap();
     let Some(dir) = store.agent_dir(id) else {
-        panic!("会话目录未建出（save_agent 应已创建）");
+        panic!("智能体目录未建出（save_agent 应已创建）");
     };
     {
         use symbio_platform::kernel::store::Store as _;
@@ -1633,7 +1633,7 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
         .await
         .unwrap()
         .agent_dir(&id)
-        .expect("会话目录")
+        .expect("智能体目录")
         .join(crate::paths::V2_WAL_FILE);
     let before = std::fs::read(&wal).expect("读取事实源");
 
@@ -1691,7 +1691,7 @@ async fn seed_resumable_tool(p: &AgentPlugin, id: &str) {
         .await
         .unwrap()
         .agent_dir(id)
-        .expect("会话目录");
+        .expect("智能体目录");
     let fs = crate::store::EventWalStore::open(dir.join(crate::paths::V2_WAL_FILE))
         .expect("打开事实源失败");
     let user_seq = fs
@@ -1769,7 +1769,7 @@ async fn seed_branch_fact(p: &AgentPlugin, id: &str, of: &str, into: &str) {
         .await
         .unwrap()
         .agent_dir(id)
-        .expect("会话目录");
+        .expect("智能体目录");
     let fs = crate::store::EventWalStore::open(dir.join(crate::paths::V2_WAL_FILE))
         .expect("打开事实源失败");
     let anchor = fs
@@ -1800,7 +1800,7 @@ async fn fact_kinds(p: &AgentPlugin, id: &str) -> Vec<String> {
         .await
         .unwrap()
         .agent_dir(id)
-        .expect("会话目录");
+        .expect("智能体目录");
     crate::store::EventWalStore::open_readonly(dir.join(crate::paths::V2_WAL_FILE))
         .expect("只读打开事实源失败")
         .range(Seq::new(0))
@@ -1932,7 +1932,7 @@ async fn switch_branch_rejects_anything_that_is_not_a_sibling() {
     seed_branch_fact(&p, &id, "m1", "m2").await;
 
     for (mid, to, why) in [
-        ("m1", "m3", "同会话但不同组（后一轮不是这一问的另一支）"),
+        ("m1", "m3", "同智能体但不同组（后一轮不是这一问的另一支）"),
         ("m1", "nope", "组里从来没有过的 id"),
         ("m0", "m1", "无分支标注的消息：它没有并列的候选"),
         ("m1", "", "to 为空串（读作这个字段没记）"),
@@ -2249,7 +2249,7 @@ async fn expand_skeleton_rejects_malformed_params() {
 // ==================== 工具结果存档读段 ====================
 
 /// 写入端（`tool` 的 L0 守卫）把超限全文写进 `AGENT_KEY` 根下的
-/// `tool_archives/<file>`——其根就是本会话的 `agent_dir`。占位符印出的取回地址
+/// `tool_archives/<file>`——其根就是本智能体的 `agent_dir`。占位符印出的取回地址
 /// 经组合 VDFS 剥前缀后按 `<aid>/tool_archives/<file>` 路由到这里。本测试模拟写入
 /// 落点，验证智能体地址面能读到**同一份物理文件**（取回链路不落空）。
 #[tokio::test]
@@ -2265,7 +2265,7 @@ async fn tool_archives_read_back_via_agent_address() {
         .await
         .unwrap()
         .agent_dir(id)
-        .expect("会话目录应已建出");
+        .expect("智能体目录应已建出");
     let archive_dir = agent_dir.join("tool_archives");
     tokio::fs::create_dir_all(&archive_dir).await.unwrap();
     let file = "tool_1700000000123_9100_ab12cd34.txt";
@@ -2336,7 +2336,7 @@ const STAT: Req = Req::Stat;
 const READ: Req = Req::Read;
 const DEL: Req = Req::Delete { recursive: false };
 
-/// 造一个带 workdir 的会话。
+/// 造一个带 workdir 的智能体。
 async fn seed(p: &AgentPlugin, id: &str, workdir: &str) -> Agent {
     let mut s = Agent::new(id);
     s.metadata = serde_json::json!({
@@ -2413,12 +2413,12 @@ async fn root_list_lists_every_agent() {
 }
 
 /// 只读由**访问位**表达，不由任何业务字段表达：
-/// 活跃会话可写、归档备份 / 子智能体只读——前端因此不需要认识 `packed`。
+/// 活跃智能体可写、归档备份 / 子智能体只读——前端因此不需要认识 `packed`。
 #[tokio::test]
 async fn readonly_is_expressed_by_access_flags() {
     let (_dir, p) = fixture();
 
-    // 活跃会话：可读可写（且作为「目录视图」可列，stat 结果被分发层当 cwd）
+    // 活跃智能体：可读可写（且作为「目录视图」可列，stat 结果被分发层当 cwd）
     seed(&p, "live", "/ws/a").await;
     let live = vdfs_dispatch(&p, &vctx(), "live", STAT)
         .await
@@ -2444,7 +2444,7 @@ async fn readonly_is_expressed_by_access_flags() {
 async fn sub_agent_nodes_are_readonly() {
     let (_dir, p) = fixture();
     seed(&p, "parent", "/ws/a").await;
-    // 子智能体是独立会话文件 + `parent_agent_id` 归属（与 workdir 无关）
+    // 子智能体是独立智能体文件 + `parent_agent_id` 归属（与 workdir 无关）
     let mut sub = Agent::new("kid");
     sub.metadata =
         serde_json::json!({ "parent_agent_adr": symbio_platform::vap_addr!("agent/parent") });
@@ -2467,7 +2467,7 @@ async fn sub_agent_nodes_are_readonly() {
     assert!(!listed[0].node.access.write, "子智能体清单项同样只读");
 }
 
-// ==================== 会话自身的定义页 / 状态页 ====================
+// ==================== 智能体自身的定义页 / 状态页 ====================
 
 /// 定义页是普通 `form` 叶子：字段由 schema 声明，读回当前名称与系统提示词，
 /// 写回就是改名 / 改提示词。前端只走通用表单机制，不认识这条业务路径。
@@ -2526,7 +2526,7 @@ async fn agent_definition_is_a_generic_form_that_renames() {
         .into_read()
         .unwrap();
     let values: serde_json::Value = serde_json::from_str(read.text.as_deref().unwrap()).unwrap();
-    assert_eq!(values["title"], "新名字", "改名必须落到会话自己的标题");
+    assert_eq!(values["title"], "新名字", "改名必须落到智能体自己的标题");
     assert_eq!(
         values["system_prompt"], "你是助手小Q。",
         "提示词必须落回智能体目录的 AGENTS.md"

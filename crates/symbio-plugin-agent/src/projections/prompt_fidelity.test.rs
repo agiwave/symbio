@@ -394,7 +394,7 @@ fn a_compacted_history_is_complete_after_the_snapshot() {
 ///
 /// 少了这一步，复核会对同一条发言主张两次：第一次用掉请求包里那一条，第二次找不到
 /// 「还没被用掉」的匹配，于是每次压缩之后每轮都报一次「网格→prompt 丢事实」——而
-/// prompt 一个字都不缺。这条恒假警报由 e2e 的真实会话负载暴露
+/// prompt 一个字都不缺。这条恒假警报由 e2e 的真实智能体负载暴露
 /// （`e2e/cases/t47-real-agent-soak.mjs`），它与 `transcript` 的换基边界去重是**同一条**
 /// 纪律的两个出口。
 #[test]
@@ -443,7 +443,7 @@ fn a_snapshot_entry_missing_from_the_prompt_is_reported() {
 // ── 分支的读法：未选中支**按设计**不在请求包里 ──────────────────
 //
 // 判据与投影必须认同一份折法（`branch::unselected_roots`）。这一节钉的是判据那一侧：
-// 它若自己算一遍读法，重试过的会话就会每次请求报一串「丢事实」——恒红的守卫与没有
+// 它若自己算一遍读法，重试过的智能体就会每次请求报一串「丢事实」——恒红的守卫与没有
 // 守卫等价；而它若跟着投影一起松掉，「旧支泄漏进请求包」就没人看着了。
 
 /// 一条 `scope.branch`：`into` 那一支接管读法。
@@ -467,7 +467,7 @@ fn branch_events() -> Vec<Event> {
     ]
 }
 
-/// 重试过的会话：判据必须**绿**（旧支不在请求包是读法，不是丢事实）。
+/// 重试过的智能体：判据必须**绿**（旧支不在请求包是读法，不是丢事实）。
 #[test]
 fn a_replaced_branch_does_not_make_the_judge_red() {
     let events = branch_events();

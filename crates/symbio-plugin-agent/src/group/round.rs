@@ -54,7 +54,7 @@ impl SymbioKey for ChatRoomAdrKey {
 
 pub(crate) const CHAT_ROOM_ADR: ChatRoomAdrKey = ChatRoomAdrKey;
 
-/// 当前群聊轮次的成员地址（完整会话 VAP，只用于 chat 房间身份）。
+/// 当前群聊轮次的成员地址（完整智能体 VAP，只用于 chat 房间身份）。
 pub(crate) struct ChatMemberAdrKey;
 
 impl SymbioKey for ChatMemberAdrKey {
@@ -110,7 +110,7 @@ struct WorkWriter {
 /// 两个落点、同一份执行体：
 /// - **群聊**：房间的 `participant_data/<成员>/work.stream`，经 VDFS 路由写（房间是
 ///   另一个插件的目录，它才有权写进去）；
-/// - **对话**：智能体自己的会话存储（`chat_agent` 的 WAL），直接落盘并广播变更——不走 VDFS 写，
+/// - **对话**：智能体自己的智能体存储（`chat_agent` 的 WAL），直接落盘并广播变更——不走 VDFS 写，
 ///   因为那个地址对外只读：能写它的人就能伪造「智能体说过的话」。
 ///
 /// 抽象放在这里而不是给 `WorkWriter` 加分支：执行体不该知道「这轮属于谁」，
@@ -333,7 +333,7 @@ pub struct RoundInput {
     /// 作用域标识：群聊 room_adr / 对话的智能体 id。用于幂等键与主体持有者。
     pub scope: String,
     pub agent_id: String,
-    /// 授权主体地址（会话 metadata.principal_adr，缺省主智能体）。
+    /// 授权主体地址（智能体 metadata.principal_adr，缺省主智能体）。
     pub principal_adr: String,
     /// 聊天成员地址（智能体地址），不等于授权 persona。
     pub member_adr: String,
@@ -580,7 +580,7 @@ pub async fn run_round(
                         let result_node = attributed(
                             ChatNode {
                                 id: format!("result-{call_id}"),
-                                // 挂到请求骨架下（与会话转写同一结构）：工具返回是
+                                // 挂到请求骨架下（与智能体转写同一结构）：工具返回是
                                 // 「那次调用的一段」，不是对话里的独立发言。
                                 parent_id: Some(format!("request-{call_id}")),
                                 msg_type: Some(NodeKind::Body),
@@ -719,7 +719,7 @@ fn exec_ctx(
 ) -> Arc<dyn PluginInvokeRequest> {
     let call = ctx.fork();
     call.set_parent(Some(Arc::downgrade(router)));
-    // 授权主体与聊天成员是两个事实：前者来自会话 metadata，后者是智能体地址
+    // 授权主体与聊天成员是两个事实：前者来自智能体 metadata，后者是智能体地址
     // （成员地址在轮次 ctx 上，fork 继承，这里不重复写）。
     call.set(
         symbio_plugin_api::AGENT_PRINCIPAL,

@@ -62,8 +62,8 @@ use symbio_plugin_api::{
     VDFS_CALLER, WORKDIR,
 };
 
-/// 存档作用域插件句柄：会话私有数据落 `AGENT_KEY`（根 = agent_dir）；
-/// 无会话的宿主态降级到 `work_store`。都不在就不存档。宿主已在上下文注入两作用域
+/// 存档作用域插件句柄：智能体私有数据落 `AGENT_KEY`（根 = agent_dir）；
+/// 无智能体的宿主态降级到 `work_store`。都不在就不存档。宿主已在上下文注入两作用域
 /// 存储（各自实现 Plugin）；这里只取本插件需要的那一个，不再拿 `scratch_dir` 拼物理路径。
 fn archive_plugin(exec: &PortExecContext) -> Option<Arc<dyn Plugin>> {
     let ctx = exec.ctx.as_ref()?;
@@ -140,7 +140,7 @@ const KEY_POLICY: &str = "policy";
 const KEY_RESPONSE: &str = "response";
 const KEY_TOOL_CALLS: &str = "tool_calls";
 const KEY_GRANTS: &str = "grants";
-/// 会话的授权模式（`auto` = 无人可问 ⇒ 拒绝措辞 `permission_denied`，其余
+/// 智能体的授权模式（`auto` = 无人可问 ⇒ 拒绝措辞 `permission_denied`，其余
 /// ⇒ `needs_approval`）。措辞在线上契约里，不能由模式之外的东西决定。
 const KEY_MODE: &str = "mode";
 /// 唤醒动作（`approve` / `retry` / `supply` / `answer` / `reject`）：授权由用户动作裁决。
@@ -826,9 +826,9 @@ async fn land_effects(exec: &PortExecContext, input: &EffectInput) -> EffectsLan
     // 行为只读「发生了什么」与宿主面；端口手里没有内核 `Event` 切片，
     // 两片历史交空片是诚实的缺省（行为不得据此假设历史非空）。
     //
-    // 主体 = **发起这次调用的主体**（主体地址的纯派生，与会话写侧同一取值口径），
+    // 主体 = **发起这次调用的主体**（主体地址的纯派生，与智能体写侧同一取值口径），
     // 不是智能体 id：立约格的 `from` 落在「谁许的诺」头上、声誉按主体聚合（DE-038），
-    // 两者混用会把账记到会话名下。
+    // 两者混用会把账记到智能体名下。
     let principal = exec
         .ctx
         .as_deref()
@@ -838,7 +838,7 @@ async fn land_effects(exec: &PortExecContext, input: &EffectInput) -> EffectsLan
     // 宿主已在句柄束里解析好（`PortExecHandles.source`）；空 = 本机用户发起，
     // 回落智能体身份（旧口径的唯一保留处，不是第二套默认）。
     let source = if exec.source.trim().is_empty() {
-        // 回落会话主体：格里的就是**主体地址**，原样用。
+        // 回落智能体主体：格里的就是**主体地址**，原样用。
         exec.principal.clone()
     } else {
         exec.source.clone()
@@ -944,7 +944,7 @@ async fn canonical_tool_for_resume(exec: &PortExecContext, wire: &str) -> Option
 
 /// 为一次已验证的 approve 恢复派生独立执行上下文，并签发短期一次性凭据。
 ///
-/// 会话 ctx 不被修改：grant 只挂在 fork 上。策略绑定来自服务端持久化的原审批卡，
+/// 智能体 ctx 不被修改：grant 只挂在 fork 上。策略绑定来自服务端持久化的原审批卡，
 /// 不用空事实重新裁决；真正执行时 collectors 再读当前快照，变化后旧 grant 失效。
 fn approved_resume_exec(
     exec: &PortExecContext,
@@ -1448,15 +1448,15 @@ fn tool_concurrency() -> usize {
         .map_or(1, |p| usize::from(p.concurrency).max(1))
 }
 
-/// 一个会话的执行窗口：写侧档独占，只读档共享，只读还受端口声明的在飞上界约束。
+/// 一个智能体的执行窗口：写侧档独占，只读档共享，只读还受端口声明的在飞上界约束。
 struct ExecWindow {
     gate: tokio::sync::RwLock<()>,
     slots: tokio::sync::Semaphore,
 }
 
-/// 执行窗口按**会话**分格（DE-048 ）。
+/// 执行窗口按**智能体**分格（DE-048 ）。
 ///
-/// 不分格会在委派时死锁：父会话的 `agent_run` 持写侧窗口、等子智能体跑完，而子智能体的
+/// 不分格会在委派时死锁：父智能体的 `agent_run` 持写侧窗口、等子智能体跑完，而子智能体的
 /// 工具调用又来抢同一把锁。子智能体有独立的智能体地址（`AGENT_KEY`），格子因此天然不互相等待；
 /// 同智能体内部的写侧独占则保持不变。
 static WINDOWS: std::sync::OnceLock<
@@ -1723,7 +1723,7 @@ impl ToolPort {
                 original_args,
             ),
             // 批准：只签发绑定原 call/tool/args/agent/profile 的内存一次性凭据；
-            // 不把 approved 写进 args，也不修改会话 ctx。正常执行仍经过 GatedExecutor。
+            // 不把 approved 写进 args，也不修改智能体 ctx。正常执行仍经过 GatedExecutor。
             "approve" => {
                 let Some(canonical_tool) = canonical_tool_for_resume(&exec, &tool_name).await
                 else {
@@ -2137,9 +2137,9 @@ impl ToolPort {
         let aliases = exposure_aliases(&exec);
         let resolved_name = resolve(&tool_name, &aliases);
         // 并发策略在本执行体（DE-048 ）：只读档（`Low`）可同时在途，受端口声明的
-        // 上界约束；写侧档（`Medium` / `High`）与查不到风险档的调用独占**本会话**的
+        // 上界约束；写侧档（`Medium` / `High`）与查不到风险档的调用独占**本智能体**的
         // 执行窗口——写文件、改配置、发消息这类并行会引入顺序不确定。环不再替这里
-        // 做任何判定；窗口按会话分格，委派链不会父子互等。
+        // 做任何判定；窗口按智能体分格，委派链不会父子互等。
         let risk = resolved_name.as_deref().and_then(|canon| {
             tool_rows
                 .iter()
@@ -2215,7 +2215,7 @@ impl ToolPort {
                 .as_deref()
                 .and_then(principal_in)
                 .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
-            // 读侧：闸要的结论从**本会话事实切片**折出来（只读 `reader.events()`）。
+            // 读侧：闸要的结论从**本智能体事实切片**折出来（只读 `reader.events()`）。
             // 判的是调用方主体的 `assign.work`，不解析工具参数里的目标——闸与目标是否存在无关。
             let readings =
                 symbio_plugin_api::effects::BeforeReadings::from_facts(&facts, &principal);

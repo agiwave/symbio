@@ -24,7 +24,7 @@ const PLUGIN_ID: &str = "chat";
 const ROOT_FILE: &str = "room.json";
 /// 房间条目的**呈现扩展名**：前端据此选中群聊工作区渲染器（与 `agent` 同一分工）。
 ///
-/// 房间不是一张表单：它是「消息流 + 成员 + 输入面」组成的工作区，与单人会话
+/// 房间不是一张表单：它是「消息流 + 成员 + 输入面」组成的工作区，与单人智能体
 /// 同构。`form` 只留给**新建草稿**（那时确实只有「群聊名称」一个字段可问）。
 pub const EXT_ROOM: &str = "room";
 const NOTIFY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -91,11 +91,11 @@ impl ChatPlugin {
             .with_version("0.1.0")
             // 导航排序：agent(1) > model(2) > chat(3) > skill(4) > mcp(5) > sandbox(6)，其余缺省。
             .with_order(3)
-            // 双人气泡：与单人会话的单气泡区分，左栏第一眼就能认出这是群聊。
+            // 双人气泡：与单人智能体的单气泡区分，左栏第一眼就能认出这是群聊。
             .with_icon(ICON_CHAT)
-            // 与**会话**同一形态：只列不钻（`lw`，没有 `t`）。房间是叶子，它的内部
+            // 与**智能体**同一形态：只列不钻（`lw`，没有 `t`）。房间是叶子，它的内部
             // 目录（消息 / 成员 / 参与方扩展数据）从详情的「进入下一级」进，不该在
-            // 中栏铺成一棵可展开的树——那会让群聊列表长成与会话列表完全不同的一种
+            // 中栏铺成一棵可展开的树——那会让群聊列表长成与智能体列表完全不同的一种
             // 东西（树的行 vs 卡片）。
             .with_root_access(VdfsAccess::dir(true, false))
     }
@@ -852,7 +852,7 @@ impl ChatPlugin {
         let rest: Vec<&str> = segments.collect();
         match rest.as_slice() {
             // 房间地址 = **工作区载荷**：消息、成员、可邀请候选一次读全（见
-            // `RoomWorkspace`）。前端 `room` 渲染器据此铺一页界面，与单人会话
+            // `RoomWorkspace`）。前端 `room` 渲染器据此铺一页界面，与单人智能体
             // 面板同一个形态；房间资源仍在 `room.json`（读取时投影为含消息的快照）。
             [] => {
                 let snapshot = self
@@ -1266,12 +1266,12 @@ fn room_id_of(title: &str) -> String {
 ///
 /// 房间是**工作区资源**（`ext = room`）：详情页由前端 `room` 渲染器铺成聊天界面，
 /// 字段级表单在这里没有位置。群聊也**没有配置**——标题在新建时自动生成，之后由
-/// 头部那个「重命名」就地改（与会话同一个形态）。于是这里用 [`DetailDefinition::plain`]
+/// 头部那个「重命名」就地改（与智能体同一个形态）。于是这里用 [`DetailDefinition::plain`]
 /// 而不是 `form`：`form` 骨架自带一条「保存配置」，而这一页根本没有可保存的东西，
 /// 摆出来只会让人以为漏填了什么。
 ///
 /// 定义仍要下发，因为动作区由**节点自述**决定——「进入下一级」进的是房间同名目录
-/// （消息 / 成员 / 参与方扩展数据），与会话的内部结构同一分工。「删除」不在这里
+/// （消息 / 成员 / 参与方扩展数据），与智能体的内部结构同一分工。「删除」不在这里
 /// 声明：由访问层按访问位 `w` 补（单实例 schema 注入，见 `symbio-plugin-vdfs`）。
 fn room_definition() -> DetailDefinition {
     let mut definition = DetailDefinition::plain("群聊");
@@ -1316,8 +1316,8 @@ fn room_node(file: &crate::model::RoomFile) -> VdfsNode {
     node.attributes
         .insert("last_seq".into(), json!(room.last_seq));
     // 清单卡片上的标签由后端定口径（前端只渲染 `meta_tags`，不加解释）。
-    // 与会话卡片同一个信息密度：几人在场、聊了多少——「谁在这个房间」是群聊相对
-    // 单人会话最该一眼看到的那件事。
+    // 与智能体卡片同一个信息密度：几人在场、聊了多少——「谁在这个房间」是群聊相对
+    // 单人智能体最该一眼看到的那件事。
     let mut tags = vec![format!("{} 位成员", file.members.len())];
     if room.message_count > 0 {
         tags.push(format!("{} 条消息", room.message_count));

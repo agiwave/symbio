@@ -99,7 +99,7 @@ async fn dispatcher_leaves_model_control_routes_to_the_gateway_parent() {
     };
     assert!(dispatcher.host.set(Arc::downgrade(&host)).is_ok());
 
-    // 系统控制面路由仍交回 gateway parent（非资源、非 worker 会话路由）。
+    // 系统控制面路由仍交回 gateway parent（非资源、非 worker 智能体路由）。
     let message = PluginMessageWire {
         metadata: json!({ "path": ROUTE_HOME_GET_HOMEDIR }),
         payload: json!({}),
@@ -113,7 +113,7 @@ async fn dispatcher_leaves_model_control_routes_to_the_gateway_parent() {
     );
     assert!(calls.lock().unwrap().is_empty());
 
-    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的
+    // 智能体读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的
     // 动作（`<agent_adr>` + action）。它们是资源路由，dispatcher 继续处理，
     // 读侧可见性由 agent owner 的读侧闸裁决——不再由 dispatcher 按路径拦截。
     for action in ["agent.stats", "agent.changes"] {

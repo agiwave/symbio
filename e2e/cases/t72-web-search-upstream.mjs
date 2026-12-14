@@ -118,7 +118,7 @@ export default defineCase(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto' } }) } });
-      assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建智能体（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
       const searchHits = async (path) =>
         (await mock.requests()).filter((r) => r.path === path);

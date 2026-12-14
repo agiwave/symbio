@@ -5,7 +5,7 @@
  *
  * 域类型与常量对齐后端纯接口：crates/symbio-platform/src/kernel/vdfs/
  * 操作路径/信封对齐后端线路层：crates/symbio-plugin-vdfs/src/response.rs
- * 规范：../../../../docs/003-design/009-VDFS规范.md
+ * 规范：../../../../docs/003-design/009-资源树规范.md
  *
  * 前端只消费协议形状；**资源类型、能力、标签、路径模板一律来自后端**，
  * 前端仅持有 ext → 渲染器、资源类别 → 图标这类纯 UI 映射（见 registry/adrTypes.ts）。
@@ -79,21 +79,21 @@ export function adrRouteOf(addr: string): string {
  * `VDFS_STATUS_*` 命名，同时保证值只有一个来源：改一个词的字面量、或新增一个
  * 消息状态词，**都不需要动本文件**。
  *
- * 本文件自己持有的是**会话类**状态（`working` / `active`）：它们不属于消息，
- * 是长驻会话容器的运行态。
+ * 本文件自己持有的是**智能体类**状态（`working` / `active`）：它们不属于消息，
+ * 是长驻智能体容器的运行态。
  */
-/** 会话状态：进行中（其余状态词由 provider 自定，前端只做呈现映射） */
+/** 智能体状态：进行中（其余状态词由 provider 自定，前端只做呈现映射） */
 export const VDFS_STATUS_WORKING = 'working'
-/** 会话状态：空闲 / 正常 */
+/** 智能体状态：空闲 / 正常 */
 export const VDFS_STATUS_ACTIVE = 'active'
 
-/** 节点状态：**以错误结束**（消息与会话共用这个词）。
+/** 节点状态：**以错误结束**（消息与智能体共用这个词）。
  *
- * 会话用它取代「`active` + `last_failed` 布尔」这种「状态 + 平行标志位」写法：
+ * 智能体用它取代「`active` + `last_failed` 布尔」这种「状态 + 平行标志位」写法：
  * 「上一轮失败了吗」= `status == VDFS_STATUS_FAILED`，一处判定，不会漏读。
  * 见 `../../../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §2.3.1。 */
 export const VDFS_STATUS_FAILED = NODE_STATUS_FAILED
-/** 节点状态：未开始（消息；会话没有这个态——它是长驻容器） */
+/** 节点状态：未开始（消息；智能体没有这个态——它是长驻容器） */
 export const VDFS_STATUS_PENDING = NODE_STATUS_PENDING
 /** 节点状态：正在产生内容（消息的「运行中」） */
 export const VDFS_STATUS_STREAMING = NODE_STATUS_STREAMING
@@ -116,7 +116,7 @@ export const VDFS_STATUS_COMPLETED = NODE_STATUS_COMPLETED
  * 中止后重试入口不出现。现在它是 `NODE_STATUS_ABORTED` 的别名——**漏改这件事
  * 已不可能发生**（词表只有一份），而未知词仍由该映射**显式告警**兜底。 */
 export const VDFS_STATUS_ABORTED = NODE_STATUS_ABORTED
-/** 节点状态：**已被删除**（消息；会话没有这个态——它是长驻容器）。
+/** 节点状态：**已被删除**（消息；智能体没有这个态——它是长驻容器）。
  *
  * 删除在协议里是一次状态迁移（没有 `remove` 操作），与出现 / 增长 / 完成同走一帧。
  * 落到这个状态的帧在接收端**就地移除**该节点；VDFS 节点投影是 `NodeStatus`
@@ -127,7 +127,7 @@ export const VDFS_STATUS_REMOVED = NODE_STATUS_REMOVED
 
 /** 「运行中」的唯一判据：节点 `status == working`。
  *
- * 「会话忙不忙」不是会话的私有布尔，它就是节点状态的一个取值——
+ * 「智能体忙不忙」不是智能体的私有布尔，它就是节点状态的一个取值——
  * 因此任何地方都不要另设 `is_working` 字段，一律由此函数派生，
  * 免得同一份真相出现两种写法（且新增 error / disabled 时不必再加布尔）。 */
 export function isWorkingStatus(status?: string | null): boolean {
@@ -154,7 +154,7 @@ export const VDFS_EXT_ROOM = 'room'
  * 「模型」类别的挂载点自述（`new_type.ext`）。
  *
  * 前端**不持有类别清单**——左栏、列表、详情由后端下发，这里多一个常量只因为
- * 首启引导需要知道「模型配在哪」才能把用户送过去（与会话那个的用途同族：
+ * 首启引导需要知道「模型配在哪」才能把用户送过去（与智能体那个的用途同族：
  * 认出某个类别的挂载目录，见 `services/adrScheme.findMountDirByNewTypeExt`）。
  * 它是**契约词**（后端 `PLUGIN_ID_MODEL`），不是某条路由的字面量。
  */
@@ -188,7 +188,7 @@ export interface AdrAccess {
  *
  * 对齐后端 `crates/symbio-platform/src/kernel/vdfs/node.rs` 的 `AdrNewType`。
  *
- * 一个目录接受的是**一类**东西（`agent` 目录只收会话、`model` 目录只收模型），
+ * 一个目录接受的是**一类**东西（`agent` 目录只收智能体、`model` 目录只收模型），
  * 所以节点上声明的是 `new_type?: AdrNewType` 而不是一张清单。
  *
  * ## 它只说「落成后长什么样」
@@ -212,7 +212,7 @@ export interface AdrAccess {
 export interface AdrNewType {
   /** 新元素**呈现扩展名**（地址末段后缀；**不是**渲染器键） */
   ext: string
-  /** 展示标题（如「会话」「模型」） */
+  /** 展示标题（如「智能体」「模型」） */
   title: string
   /** 语义说明 */
   description?: string
@@ -226,7 +226,7 @@ export interface AdrNewType {
    * **点新建即落成**：不打开草稿页，直接把空载荷 `create` 到当前目录，名字 / 标题
    * 等由 provider 自己给（群聊：没有配置，标题自动生成，之后可重命名）。
    *
-   * 缺省 = 先开草稿页（绝大多数类型）。与 `schema` 是两件事：会话的草稿就是一张
+   * 缺省 = 先开草稿页（绝大多数类型）。与 `schema` 是两件事：智能体的草稿就是一张
    * 空的对话面，它有 `schema`（动作区来自它）却仍要先开草稿页。
    */
   direct?: boolean
@@ -355,7 +355,7 @@ export function actionFileOf(data: unknown): AdrActionFile | null {
 // 前缀约定：`vdfs.*` 用 `VDFS_ACTION_*`；插件自有动作（`agent.*` / `sandbox.*` /
 // `plugin.*`）用 `ADR_ACTION_*`。两者都是「地址 + 动作」的标识，不是两套协议。
 //
-// 投递（`message.post`）**不在这里**：它是跨容器动作（房间 / 会话两种实现），
+// 投递（`message.post`）**不在这里**：它是跨容器动作（房间 / 智能体两种实现），
 // 常量与信封住 `schemas/message_post`，与后端 `contract/message_post.rs` 一对一。
 // 这里不保留别名——一个动作两个名字，读的人就要靠对照表才知道它们是一件事。
 
@@ -373,13 +373,13 @@ export const VDFS_ACTION_EXPORT = 'vdfs.export'
  */
 export const VDFS_ACTION_IMPORT = 'vdfs.import'
 /**
- * 已知动作标识：**读数**（后端 `actions::stats::ACTION_KEY`）——读该会话事实源的
+ * 已知动作标识：**读数**（后端 `actions::stats::ACTION_KEY`）——读该智能体事实源的
  * 四列（时延 / 兜底 / 成本 / 断点）。从 path 路由 `agent/stats` 搬来：调用方只需
- * 持有会话 adr，经 `action(<agent_adr>, "agent.stats")` 取用。
+ * 持有智能体 adr，经 `action(<agent_adr>, "agent.stats")` 取用。
  */
 export const ADR_ACTION_STATS = 'agent.stats'
 /**
- * 已知动作标识：**变更清单**（后端 `actions::changes::ACTION_KEY`）——读该会话改过
+ * 已知动作标识：**变更清单**（后端 `actions::changes::ACTION_KEY`）——读该智能体改过
  * 哪些文件。与读数同族，从 path 路由 `agent/changes` 搬来。
  */
 export const ADR_ACTION_CHANGES = 'agent.changes'
@@ -409,7 +409,7 @@ export const ADR_ACTION_TRUNCATE = 'agent.truncate'
  * 好让**同一个区段的删除只有一种入口形态**。
  *
  * 前端当前只在**收件箱**（`<根>/agent/<id>/inbox`）上用它取消排队中的消息。
- * 会话转写区段上的清空已下线：它与「删除会话」（`vdfs.delete`）在用户眼里
+ * 智能体转写区段上的清空已下线：它与「删除智能体」（`vdfs.delete`）在用户眼里
  * 是同一件事的两种做法，留着只会让人在两条重叠的路径之间犹豫。
  */
 export const ADR_ACTION_CLEAR = 'agent.clear'
@@ -612,7 +612,7 @@ export const VDFS_BUS_RESYNC = 'resync'
  *  | `AdrNode` | 智能体运行态（`emit_agent_state`） | 就地收敛节点状态，零回读 |
  *  | 缺失 | 全部资源信号（`vdfs_notify_change`） | 回读 / 重拉（幂等）；对资源删除，回读 `NotFound` 即删除 |
  *
- *  **path 的含义**：**恒为被变更节点自身的地址**。会话是**容器**，其下是若干**并列的
+ *  **path 的含义**：**恒为被变更节点自身的地址**。智能体是**容器**，其下是若干**并列的
  *  集合**（消息 / 子智能体 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
  *  集合项的地址形状统一为 `<aid>/<集合段>/<项 id>`——消息的落点是 `<aid>/message/<mid>`
  *  这个节点，**身份就是地址末段**（与 `data.id` 是同一个事实，以地址为准）。
@@ -785,9 +785,9 @@ export function isAdrUnder(path: string | null | undefined, dir: string): boolea
   return path === dir || path.startsWith(`${dir}/`)
 }
 
-// ==================== 会话集合的场景语义（方案由运行期发现） ====================
+// ==================== 智能体集合的场景语义（方案由运行期发现） ====================
 //
-// 会话在 VDFS 上是「叶子 + 内部集合」：叶子地址由节点 `path` / 写入回执 `adr`
+// 智能体在 VDFS 上是「叶子 + 内部集合」：叶子地址由节点 `path` / 写入回执 `adr`
 // 给出，集合段名（转写 / 收件箱）由 provider 决定、按节点的**场景语义**认出来
 // （`services/adrScheme`）。前端**不拼接、不解析**智能体内部地址——一律原样
 // 使用完整地址。
@@ -824,7 +824,7 @@ export const VDFS_SEG_VALUE_INBOX = 'inbox'
  * 常量：`schemas/` 不允许反向依赖 `services/`，而这几项是列目录才能拿到的。
  *
  * **挂载目录不是唯一的**（子智能体空间各有一份 `agent` 挂载），因此方案
- * **按挂载目录**缓存，而不是全局一份——「会话住在哪个空间」是地址的一部分。
+ * **按挂载目录**缓存，而不是全局一份——「智能体住在哪个空间」是地址的一部分。
  */
 export interface AdrAgentScheme {
   mountDir: string
@@ -834,14 +834,14 @@ export interface AdrAgentScheme {
 
 // ==================== 智能体运行态（智能体节点的场景属性） ====================
 //
-// 会话「忙不忙 / 上一轮怎么结束的」是**智能体节点的属性**，不是事件：
+// 智能体「忙不忙 / 上一轮怎么结束的」是**智能体节点的属性**，不是事件：
 //
 //   status             = 'working' | 'active' | 'failed'
 //   attributes.outcome = 'completed' | 'aborted' | 'failed'   （上一轮的结局）
 //   attributes.error   = "<面向用户的短消息>"                   （仅 failed 时存在）
 //
 // 于是前端不需要「知道上一条事件是什么」就能渲染正确——这正是
-// `eventBus.replayBuffer`（切会话防乱序缓冲）可以被删掉的原因。
+// `eventBus.replayBuffer`（切智能体防乱序缓冲）可以被删掉的原因。
 // 见 `../../../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §3.3。
 
 /** 结局：正常结束 */

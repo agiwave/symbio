@@ -3,17 +3,17 @@
 
   ## 为什么长这样
 
-  群聊与**单人会话**是同一件事的两个形态：一段按时间排序的消息流 + 一个能发文字
-  也能发图片的输入区。会话只是「成员里多了工具与模型」的房间——所以这里与
+  群聊与**单人智能体**是同一件事的两个形态：一段按时间排序的消息流 + 一个能发文字
+  也能发图片的输入区。智能体只是「成员里多了工具与模型」的房间——所以这里与
   `components/agent/ChatMainPanel.vue` **同构**且共用同一批原语
   （`ChatInputArea` / `ChatAvatar`）：同样的头部（标题 / 内联重命名 / 图标按钮 /
   动作区分隔线）、同样的空态 / 加载态 / 失败重试、同样的右侧抽屉（那里是读数与
   变更，这里是成员），连类名与尺寸都对齐。差别只落在两处：消息来源（这里是房间
-  地址的 `send` 动作，会话是会话收件箱）与成员栏（这里列的是人 / 智能体）。
+  地址的 `send` 动作，智能体是智能体收件箱）与成员栏（这里列的是人 / 智能体）。
 
   ## 图片
 
-  群聊和会话一样能发图。字节不进工作区载荷：房间是目录，图片存在 `attachments/`
+  群聊和智能体一样能发图。字节不进工作区载荷：房间是目录，图片存在 `attachments/`
   下（后端 `MessageImage`），消息只带地址与 MIME，这里按地址惰性读一次、拼 data URL
   并缓存——「读一份工作区」的体积因此不随图片数量增长。
 
@@ -25,14 +25,14 @@
   页面就会出现。
 
   发送 / 加入 / 移出 / 改名**不走动作区**：它们是这个渲染器自己的数据操作，与
-  会话面板自己发消息同一分工。动作区只放节点自述的动作（进入下一级 / 删除），
+  智能体面板自己发消息同一分工。动作区只放节点自述的动作（进入下一级 / 删除），
   由页面层机制执行——`emit('action', id, payload)` 之后发生什么，本组件不认识。
 -->
 <template>
   <div class="room-chat-panel">
     <header class="chat-header">
       <div class="header-left">
-        <!-- 内联重命名：原地把标题变成输入框（与会话头同一个形态与键位）。 -->
+        <!-- 内联重命名：原地把标题变成输入框（与智能体头同一个形态与键位）。 -->
         <input
           v-if="renaming"
           ref="renameInputRef"
@@ -217,7 +217,7 @@
               </div>
             </div>
           </div>
-          <!-- 输入区与会话**同一个控件、同一套能力**：群聊和单人会话都能发图片，
+          <!-- 输入区与智能体**同一个控件、同一套能力**：群聊和单人智能体都能发图片，
                差别只在谁在听（这里收到的是房间地址的 send 动作）。 -->
           <ChatInputArea
             ref="inputRef"
@@ -244,8 +244,8 @@
       </template>
     </div>
 
-    <!-- 成员抽屉：与会话的读数 / 变更抽屉同一个容器形态（滑出、盖在对话区之上，
-         不把消息流挤窄）。「成员」是群聊相对会话的那点细节差异，不该占掉主体版面。 -->
+    <!-- 成员抽屉：与智能体的读数 / 变更抽屉同一个容器形态（滑出、盖在对话区之上，
+         不把消息流挤窄）。「成员」是群聊相对智能体的那点细节差异，不该占掉主体版面。 -->
     <aside v-if="membersOpen" class="members-drawer" aria-label="成员">
       <header class="drawer-head">
         <span class="drawer-title">成员</span>
@@ -665,7 +665,7 @@ async function confirmLeave(): Promise<void> {
   }
 }
 
-// ==================== 重命名（与会话头同一个内联形态） ====================
+// ==================== 重命名（与智能体头同一个内联形态） ====================
 
 const renaming = ref(false)
 const renamingBusy = ref(false)
@@ -700,7 +700,7 @@ function onRenameEsc(event: KeyboardEvent): void {
  * 改名 = 房间的 `update` 动作（后端声明、后端执行）。
  *
  * 失败时**保留编辑态**：关掉输入框会让用户连重试的机会都没有，而他刚打进去的
- * 名字会一起消失（与会话重命名同一处置）。
+ * 名字会一起消失（与智能体重命名同一处置）。
  */
 async function submitRename(): Promise<void> {
   const next = draftTitle.value.trim()
@@ -737,7 +737,7 @@ function isoTime(value: ChatTimestamp): string | undefined {
 </script>
 
 <style scoped>
-/* 与会话面板同一套骨架：整块占满详情栏、头部固定、主体滚动、抽屉绝对定位 */
+/* 与智能体面板同一套骨架：整块占满详情栏、头部固定、主体滚动、抽屉绝对定位 */
 .room-chat-panel {
   position: relative;
   display: flex;
@@ -1240,7 +1240,7 @@ function isoTime(value: ChatTimestamp): string | undefined {
   font-size: 0.9rem;
 }
 
-/* ── 失败态（与会话面板同一套：标题 + 原样错误 + 一个重试） ───────────── */
+/* ── 失败态（与智能体面板同一套：标题 + 原样错误 + 一个重试） ───────────── */
 .load-error {
   display: flex;
   flex-direction: column;
@@ -1300,7 +1300,7 @@ function isoTime(value: ChatTimestamp): string | undefined {
   border-color: var(--accent);
 }
 
-/* ── 成员抽屉：与会话的读数 / 变更抽屉同一个容器 ─────────────────────── */
+/* ── 成员抽屉：与智能体的读数 / 变更抽屉同一个容器 ─────────────────────── */
 .members-drawer {
   position: absolute;
   top: 0;

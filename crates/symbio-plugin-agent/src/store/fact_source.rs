@@ -1,4 +1,4 @@
-//! 会话的事实源实现与开面。
+//! 智能体的事实源实现与开面。
 //!
 //! 方向：**装配层经 [`FactSourceOpener`] 打开**，句柄与上下文键 `FACT_SOURCE`
 //! 共用同一份底层 `WalStore`；智能体内部不再自己造事实源。这里只把 `WalStore`
@@ -26,40 +26,40 @@ use crate::transcript::supplements::SupplementDrain;
 /// 智能体存储目录（进程内首次登记；开面据此解析共享实例）。
 static STORAGE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// 由会话插件构造时登记其存储目录。
+/// 由智能体插件构造时登记其存储目录。
 pub(crate) fn remember_storage_dir(dir: &Path) {
     let _ = STORAGE_DIR.set(dir.to_path_buf());
 }
 
-/// 契约实现：一个会话的 `WalStore` + 五方法。
+/// 契约实现：一个智能体的 `WalStore` + 五方法。
 pub(crate) struct AgentFactSource {
-    /// 自引用弱句柄：`append` 踢驱动时把本会话的事实源**原样交回**，
+    /// 自引用弱句柄：`append` 踢驱动时把本智能体的事实源**原样交回**，
     /// 不再按智能体 id 走开面反查（反查会落到进程级主根的 store 上）。
     me: Weak<Self>,
     wal: Arc<WalStore>,
-    /// 智能体身份：驱动收口据此踢对应会话（事实源本身就是会话边界）。
+    /// 智能体身份：驱动收口据此踢对应智能体（事实源本身就是智能体边界）。
     agent_id: String,
-    /// 会话级插件数据目录：打开时由 `AgentStore` 按唯一布局解析，随驱动目标
+    /// 智能体级插件数据目录：打开时由 `AgentStore` 按唯一布局解析，随驱动目标
     /// 交给宿主，再由宿主挂进本轮 ctx 的 `AGENT_KEY`。它不是事实源目录。
     agent_dir: Option<PathBuf>,
-    /// 会话 metadata 的工作目录：`append` 不携带运行选项，驱动收口把它带进工具上下文。
+    /// 智能体 metadata 的工作目录：`append` 不携带运行选项，驱动收口把它带进工具上下文。
     workdir: Option<String>,
-    /// 本会话主体：**agent 地址**（打开时由会话元数据里的档案名转成），随驱动目标
+    /// 本智能体主体：**agent 地址**（打开时由智能体元数据里的档案名转成），随驱动目标
     /// 交回；`append` 不再反查。
     agent_principal: Option<String>,
-    /// 会话运行参数（`mode` / `risk_level` / `model_adr` / `sandbox_adr`）：随驱动目标交回，
+    /// 智能体运行参数（`mode` / `risk_level` / `model_adr` / `sandbox_adr`）：随驱动目标交回，
     /// `append` 不再反查 metadata。
     params: AgentParams,
     /// 本轮入站来源主体：由开轮写方从收件箱条目的 `params` 发布，`append`
     /// 时随驱动目标带进本轮 ctx。`None` = 本机用户发起（工具侧回落智能体身份）。
     source_principal: Arc<RwLock<Option<String>>>,
-    /// 在途 Turn 的中止信号：**不是本事实源的私有状态**——它只引用会话状态里的
+    /// 在途 Turn 的中止信号：**不是本事实源的私有状态**——它只引用智能体状态里的
     /// 同一个 `Arc`（唯一所有者是 `ActiveAgentState`）。每次踢驱动读当前值，
     /// 置位后本轮后续任何派发都读得到（取走会退化成「只打断当前这次调用」）。
     abort_signal: Arc<RwLock<Option<ExecAbortSignal>>>,
     /// 请求级宿主执行绑定：worker 的内部启动口随事实源交给异步驱动。
     port_bindings: Option<Arc<symbio_plugin_api::port::PortBindings>>,
-    /// 本会话所属**部署根**的驱动实例；`None` = 只读事实源，不踢驱动。
+    /// 本智能体所属**部署根**的驱动实例；`None` = 只读事实源，不踢驱动。
     drive: Option<Arc<dyn DriveEntry>>,
     /// 执行期出口：真实转写句柄，或本根**显式声明**的静默。
     sink: ExecEventSink,
@@ -73,7 +73,7 @@ pub(crate) struct AgentFactSource {
 }
 
 impl AgentFactSource {
-    /// 打开会话事实源；`drive` / `sink` / `supplements` 由打开者按自己的根绑定。
+    /// 打开智能体事实源；`drive` / `sink` / `supplements` 由打开者按自己的根绑定。
     ///
     /// 参数虽多，但每一个都是**打开那一刻的装订**（没有一个是运行期可变的第二份
     /// 状态）；拆成结构体只是把同一组值换个地方拼，故就地收下。
@@ -173,14 +173,14 @@ impl AgentFactSource {
 
 impl FactSource for AgentFactSource {
     fn append(&self, actor: Principal, draft: FactDraft) -> Result<u64, String> {
-        //：`@principal` 是声明期的会话归属哨兵，由**会话装配**在落格时解析成
-        // 本会话主体（`agent/main` / `agent/arbiter` / `agent/worker` 由此得到）。
+        //：`@principal` 是声明期的智能体归属哨兵，由**智能体装配**在落格时解析成
+        // 本智能体主体（`agent/main` / `agent/arbiter` / `agent/worker` 由此得到）。
         // 载体缺失（metadata 读不到）就显式失败——不回落主体；载体在而值为空是
-        // 「会话确实没有绑定智能体」，其主体定义就是 `agent/main`。
+        // 「智能体确实没有绑定智能体」，其主体定义就是 `agent/main`。
         let actor = if actor == symbio_platform::kernel::event::OWNER_PRINCIPAL {
             let Some(principal) = self.agent_principal.as_deref() else {
                 return Err(format!(
-                    "事实归属为 `{}`，但会话主体不可用（取不到主体地址；拒绝回落主体）",
+                    "事实归属为 `{}`，但智能体主体不可用（取不到主体地址；拒绝回落主体）",
                     symbio_platform::kernel::event::OWNER_PRINCIPAL
                 ));
             };
@@ -193,7 +193,7 @@ impl FactSource for AgentFactSource {
         let mut event = symbio_platform::sdk::plugin::fact_source::draft_into_event(actor, draft);
         // 时刻属于信封，落格时由事实源兜底；这里先写同一时刻，落格后的投影就能用
         // 手上这一份（含 `event_id`，`seq` 在 append 后补），不必回读全史——
-        // `Store::range` 要拼接归档段，长会话下每次都是全量克隆。
+        // `Store::range` 要拼接归档段，长运行智能体下每次都是全量克隆。
         event.ts = symbio_plugin_api::clock_now_ms();
         let watched = live::watches(&event);
         // 只读事实源没有出口，落地即止；不需要投影时也不复制载荷。
@@ -237,40 +237,39 @@ impl FactSource for AgentFactSource {
                 (self.me.upgrade(), tokio::runtime::Handle::try_current())
             {
                 let facts: Arc<dyn FactSource> = this;
-                let target =
-                    DriveTarget {
-                        // 智能体地址：id 是本插件的存储键，出插件就是地址（拼装归 providers）。
-                        agent_adr: crate::identity::agent_adr(&self.agent_id),
-                        workdir: self.workdir.clone(),
-                        agent_dir: self
-                            .agent_dir
-                            .as_ref()
-                            .map(|dir| dir.to_string_lossy().into_owned()),
-                        // 主体是打开时取的；带驱动的事实源必须有它（打开处已校验）。
-                        agent_principal: Some(self.agent_principal.clone().ok_or_else(|| {
-                            "会话主体不可用：带驱动的事实源缺少主体地址".to_string()
-                        })?),
-                        sandbox_adr: self.params.sandbox_adr.clone(),
-                        mode: self.params.mode.clone(),
-                        risk_level: self.params.risk_level.clone(),
-                        model_adr: self.params.model_adr.clone(),
-                        // 作用域由轮装配发布（见字段文档）；这里只取当前值，不解析。
-                        // 来源主体由开轮写方发布（见字段文档）；`None` = 本机用户发起。
-                        source_principal: self
-                            .source_principal
-                            .read()
-                            .ok()
-                            .and_then(|source| source.clone()),
-                        // 中止信号只取**当前值**（共享格子，见字段文档）。
-                        abort: self
-                            .abort_signal
-                            .read()
-                            .ok()
-                            .and_then(|signal| signal.clone()),
-                        port_bindings: self.port_bindings.clone(),
-                        facts,
-                        sink: self.sink.clone(),
-                    };
+                let target = DriveTarget {
+                    // 智能体地址：id 是本插件的存储键，出插件就是地址（拼装归 providers）。
+                    agent_adr: crate::identity::agent_adr(&self.agent_id),
+                    workdir: self.workdir.clone(),
+                    agent_dir: self
+                        .agent_dir
+                        .as_ref()
+                        .map(|dir| dir.to_string_lossy().into_owned()),
+                    // 主体是打开时取的；带驱动的事实源必须有它（打开处已校验）。
+                    agent_principal: Some(self.agent_principal.clone().ok_or_else(|| {
+                        "智能体主体不可用：带驱动的事实源缺少主体地址".to_string()
+                    })?),
+                    sandbox_adr: self.params.sandbox_adr.clone(),
+                    mode: self.params.mode.clone(),
+                    risk_level: self.params.risk_level.clone(),
+                    model_adr: self.params.model_adr.clone(),
+                    // 作用域由轮装配发布（见字段文档）；这里只取当前值，不解析。
+                    // 来源主体由开轮写方发布（见字段文档）；`None` = 本机用户发起。
+                    source_principal: self
+                        .source_principal
+                        .read()
+                        .ok()
+                        .and_then(|source| source.clone()),
+                    // 中止信号只取**当前值**（共享格子，见字段文档）。
+                    abort: self
+                        .abort_signal
+                        .read()
+                        .ok()
+                        .and_then(|signal| signal.clone()),
+                    port_bindings: self.port_bindings.clone(),
+                    facts,
+                    sink: self.sink.clone(),
+                };
                 if let Some(task) = drive.kick(target) {
                     handle.spawn(task);
                 }
@@ -303,11 +302,11 @@ impl FactSourceOpener for AgentFactOpener {
         let dir = STORAGE_DIR
             .get()
             .cloned()
-            .ok_or_else(|| "会话存储目录尚未登记".to_string())?;
+            .ok_or_else(|| "智能体存储目录尚未登记".to_string())?;
         let store = super::shared_entry(&dir).store.clone();
         let wal = store
             .facts(agent_id)?
-            .ok_or_else(|| format!("会话 {agent_id} 没有事实源"))?;
+            .ok_or_else(|| format!("智能体 {agent_id} 没有事实源"))?;
         let agent_dir = store.agent_dir(agent_id);
         let workdir = agent_dir.as_deref().and_then(super::layout::read_workdir);
         // 只读开面不带驱动：运行参数没有消费方，取默认值即可（来源主体槽独立空置）。
@@ -319,7 +318,7 @@ impl FactSourceOpener for AgentFactOpener {
             None,
             AgentParams::default(),
             Arc::new(RwLock::new(None)),
-            // 只读开面没有在途轮次：中止槽独立空置（不是任何会话状态的那一格）。
+            // 只读开面没有在途轮次：中止槽独立空置（不是任何智能体状态的那一格）。
             Arc::new(RwLock::new(None)),
             None,
             None,

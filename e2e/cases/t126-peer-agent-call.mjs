@@ -1,20 +1,20 @@
 import './_selfrun.mjs';
-// T126 平级调用与层级封口：`agent_run` 向**已存在的**智能体投递（不是新建子会话），
+// T126 平级调用与层级封口：`agent_run` 向**已存在的**智能体投递（不是新建子智能体），
 // 收件方看到来源行；子智能体再创建子智能体被拒。
 //
 // ## 本用例钉的是「多智能体协作」的三条判据
 //
 // | # | 用户应该看到 | 判据 |
 // |---|---|---|
-// | 1 | 主控能直接问另一个智能体，拿回它的答复 | 主会话 `agent_run` 的产物格正文 = 平级智能体这一轮的终答 |
+// | 1 | 主控能直接问另一个智能体，拿回它的答复 | 主智能体 `agent_run` 的产物格正文 = 平级智能体这一轮的终答 |
 // | 2 | 被问的那个智能体知道「谁在问、答复去哪」 | 它的转写里那条 user 消息带来源行（智能体标题 + 地址 + 返回说明） |
 // | 3 | 层级只有一层 | 子智能体再调 `agent_run` 的新建形态 ⇒ 工具结果是一句可读的拒绝 |
 //
 // ## 为什么「平级」要单独有用例
 //
-// `agent_run` 过去只有一种形态：**新建**子会话（拿别家的人格另开一个只有自己知道的
-// 会话）。于是「让 A 去问 B 一句」只能借群聊——而群聊是给所有人看的。
-// 平级调用是同一个工具落在**已存在的地址**上：关系不变（B 仍是独立会话）、
+// `agent_run` 过去只有一种形态：**新建**子智能体（拿别家的人格另开一个只有自己知道的
+// 智能体）。于是「让 A 去问 B 一句」只能借群聊——而群聊是给所有人看的。
+// 平级调用是同一个工具落在**已存在的地址**上：关系不变（B 仍是独立智能体）、
 // 上下文延续、结果同步返回。判据 1 与 2 合起来才是这件事成立的样子。
 import {
   MockLlm,
@@ -36,7 +36,7 @@ import {
 } from '../helpers.mjs';
 import { join } from 'node:path';
 
-/** 主控会话。 */
+/** 主控智能体。 */
 const AID = 'e2e-t126-peer';
 /** 平级智能体（有独立历史，不是谁的子智能体）。 */
 const PEER = 'researcher';
@@ -58,7 +58,7 @@ function walLines(path) {
     .map((line) => JSON.parse(line));
 }
 
-/** 某个会话里最后一条 `artifact.added` 的正文（工具结果的读出口，与生产同一条）。 */
+/** 某个智能体里最后一条 `artifact.added` 的正文（工具结果的读出口，与生产同一条）。 */
 function lastArtifact(lines, tool) {
   return [...lines]
     .reverse()
@@ -219,10 +219,10 @@ export default defineCase(
       const helperSid = /\[subagent_agent_adr: vap:\/\/agent\/([^\]]+)\]/.exec(
         lastArtifact(walLines(leadWal), 'agent_run')?.payload?.text ?? '',
       )?.[1];
-      assert(helperSid, '主控轮 2 的 agent_run 结果应带回子会话地址');
+      assert(helperSid, '主控轮 2 的 agent_run 结果应带回子智能体地址');
       const helperWal = join(hd.homedir, 'agent', AID, 'agents', helperSid, V2_WAL);
       await waitFor(() => readFileSyncSafe(helperWal).includes('artifact.added'), {
-        what: '帮手子会话的产物格入格',
+        what: '帮手子智能体的产物格入格',
         timeoutMs: 30_000,
       });
       const nested = lastArtifact(walLines(helperWal), 'agent_run');

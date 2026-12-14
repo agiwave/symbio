@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T35 技能编译与召回（技能能力包的轮末贡献者 + 召回视图）：
 // 一轮**成功**收束 ⇒ 编译出一条技能（`memory.encoded{tag:"skill"}`）；下一轮技能
-// 进召回视图、注入段带上技能正文；换一个进程（B 会话）说同一句话 ⇒ 召回视图里
+// 进召回视图、注入段带上技能正文；换一个进程（B 智能体）说同一句话 ⇒ 召回视图里
 // 照样认得它（跨进程稳定）；校准列从出口读得出这次编译被用了两次。
 //
 // ## 本用例钉的是什么
@@ -15,7 +15,7 @@ import './_selfrun.mjs';
 // |---|---|
 // | 编译**真的发生了** | 下一轮请求包的注入段里带上技能正文（编译前那一轮没有） |
 // | 技能**真的进得了召回视图** | 发给大模型的请求包里，注入段带上技能正文 |
-// | 同一个 trigger 在**另一个进程**里也编得出来、也召得到 | B 会话（独立进程）第二轮的注入段里照样有技能正文 |
+// | 同一个 trigger 在**另一个进程**里也编得出来、也召得到 | B 智能体（独立进程）第二轮的注入段里照样有技能正文 |
 // | 校准列真的在读这份事实源 | gateway `agent/stats` 的 `calibration.by_skill` |
 //
 // ## 为什么必须端到端（单测证不了的两件事）
@@ -49,7 +49,7 @@ import {
   readAgentMessages,
 } from '../helpers.mjs';
 
-/** A / B 两个会话共用一个 homedir ⇒ 共用一个智能体存储根（B 用来验技能跨进程稳定）。 */
+/** A / B 两个智能体共用一个 homedir ⇒ 共用一个智能体存储根（B 用来验技能跨进程稳定）。 */
 const SID_A = 'e2e-t35-a';
 const SID_B = 'e2e-t35-b';
 
@@ -168,12 +168,12 @@ export default defineCase(
     };
 
     try {
-      // ── A 会话：第 1 轮编译，第 2 / 3 轮各召回一次 ───────────────────────
+      // ── A 智能体：第 1 轮编译，第 2 / 3 轮各召回一次 ───────────────────────
       await turn(TRIGGER, SID_A);
       await turn(R2, SID_A);
       await turn(R3, SID_A);
 
-      // ── B 会话（**另一个进程**）：同一句话 ⇒ 自己也编一条、也召得到 ────────
+      // ── B 智能体（**另一个进程**）：同一句话 ⇒ 自己也编一条、也召得到 ────────
       await turn(TRIGGER, SID_B);
       await turn(R2, SID_B);
 
@@ -200,14 +200,14 @@ export default defineCase(
         `第 3 轮注入段应仍带技能正文：\n${recallSectionText(reqs[2])}`,
       );
 
-      // ── 证据 ②：跨进程稳定——B 会话（独立进程）也说同一句话 ⇒ 注入段照样有 ──
+      // ── 证据 ②：跨进程稳定——B 智能体（独立进程）也说同一句话 ⇒ 注入段照样有 ──
       // `skill_id_of` 若用进程内的 `DefaultHasher`，两个进程各算各的 ⇒ 技能永远
       // 「零使用」、注入段恒不带技能正文。B 的第 2 轮注入段带着它，就是跨进程稳定
       // 的用户可见形态。
       const sectionB = recallSectionText(reqs[4]);
       assert(
         sectionB.includes(RESPONSE),
-        `B 会话（另一个进程）第 2 轮的注入段应带技能正文（同一 trigger 编出的技能跨进程认得出）：\n${sectionB}`,
+        `B 智能体（另一个进程）第 2 轮的注入段应带技能正文（同一 trigger 编出的技能跨进程认得出）：\n${sectionB}`,
       );
 
       // ── 证据 ③：出口 `agent/stats` 的校准列认这个技能（读侧出口）────────
@@ -228,7 +228,7 @@ export default defineCase(
         // ## 校准列里有几条技能？（判据是「TRIGGER 那条的账目」，不是「总共几条」）
         //
         // `compile` 的去重判据是**同一 trigger 至多一条**（`contributor::SkillCompile` 的文
-        // 档），**不是**「一个会话至多一条」——每轮成功收束都按本轮用户发言编一条是
+        // 档），**不是**「一个智能体至多一条」——每轮成功收束都按本轮用户发言编一条是
         // 设计（技能集按轨迹生长）。所以这里数「编了几条」是**测错的东西**：A 跑了
         // TRIGGER / R2 / R3 三轮成功轮，`memory.encoded{tag:"skill"}` 就有三条
         // （trigger 分别是这三句），只是只有被**召回判过**的那些才在校准列里有账。
@@ -252,7 +252,7 @@ export default defineCase(
         const msgsA = await readAgentMessages(api, SID_A);
         assert(
           !msgsA.some((m) => textOf(m).includes(HEAD)),
-          '注入段不得写进会话转写（请求级、与 nudge 同一机制）',
+          '注入段不得写进智能体转写（请求级、与 nudge 同一机制）',
         );
         assertTranscriptInvariants(msgsA, 'T35(A)');
         assertTranscriptInvariants(await readAgentMessages(api, SID_B), 'T35(B)');

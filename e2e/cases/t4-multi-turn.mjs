@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T4 多轮会话：第二轮请求携带第一轮历史（flatten 验证）+ 转写落盘对账。
+// T4 多轮智能体：第二轮请求携带第一轮历史（flatten 验证）+ 转写落盘对账。
 import {
   agentAdr, modelAdr, MockLlm,
   makeHomedir,
@@ -29,7 +29,7 @@ const lastUserText = (req) => {
   return last ? textOf(last) : '(无)';
 };
 
-/** 会话事实里与轮次身份相关的落格顺序（诊断用）：两条 user.message 是否都落了、
+/** 智能体事实里与轮次身份相关的落格顺序（诊断用）：两条 user.message 是否都落了、
  * config 与终答各几次。没有这三个数，「两轮并成一次请求」只能靠重跑来猜。 */
 const walTurnTimeline = (homedir, aid) => {
   const KINDS = new Set(['user.message', 'agent.config', 'chat.assistant.final']);
@@ -43,7 +43,7 @@ const walTurnTimeline = (homedir, aid) => {
     .join(' → ');
 };
 
-export default defineCase('T4 多轮会话：第二轮请求携带第一轮历史', async () => {
+export default defineCase('T4 多轮智能体：第二轮请求携带第一轮历史', async () => {
   const llm = await new MockLlm([
     { id: 'r1', match: '第一轮', content: '第一轮回复' },
     { id: 'r2', match: '第二轮', content: '第二轮回复' },

@@ -35,7 +35,7 @@
 //!
 //! ## 为什么 `reads` 这四对落在断言格通道
 //!
-//! `commitment.*` 有 `EventDecl`（owner = `loop`，它同时是会话统计的读方）但**没有**
+//! `commitment.*` 有 `EventDecl`（owner = `loop`，它同时是智能体统计的读方）但**没有**
 //! `FactDecl`——那一族格子不属于义务环，给它补一份事实声明等于把词汇塞回控制面
 //! （`EX-007` 判「碰过机制面」的那一侧）。所以这四对按第二种读法登记：
 //! 名字由 `EventDecl` 保证拼对，字段无从校验；装载期进 `Frozen::assertion_reads()`
@@ -58,7 +58,7 @@ pub(crate) const EVENT_VERDICT_ASSERTED: &str = "verdict.asserted";
 
 /// 裁决的归属主体：仲裁者（`principal_*` 注册表里已登记的行，`assert.verification`）。
 ///
-/// 这是 `EventDecl::owner` 的第二态——「作者主体 ≠ 会话主体」：写裁决的那一轮可能是
+/// 这是 `EventDecl::owner` 的第二态——「作者主体 ≠ 智能体主体」：写裁决的那一轮可能是
 /// 任一省话，但裁决的签名者恒为仲裁者。装配期会拿它查主体注册表，查不到即拒绝装配；
 /// 名字取自门面的 [`symbio_plugin_api::PRINCIPAL_ARBITER`]，与授权表、`elimination`
 /// 的写侧闸是同一串地址 —— 三处各写一份字面量迟早漂成「判的是 A、签的是 B」。
@@ -185,12 +185,12 @@ symbio_plugin_api::submit_reports!([ReportDecl {
     panel: None,
 }]);
 
-/// 声誉列的排版：台账原样交出，另附目标会话主体那一行。
+/// 声誉列的排版：台账原样交出，另附目标智能体主体那一行。
 ///
 /// 本函数不加总、不打分——「守约 − 违约」的算式在 [`ledger`] 里。它只做两件事：按
 /// 主体取一行，以及没立过约时补一行零。那一行零不是重算，是让出口恒有一格 `own`
-/// 可读（`t75` 判的正是它的 `principal` 必须是**目标会话**的主体，不是请求方的——
-/// 跨会话查数时两者不同）。
+/// 可读（`t75` 判的正是它的 `principal` 必须是**目标智能体**的主体，不是请求方的——
+/// 跨智能体查数时两者不同）。
 ///
 /// 无读权限 ⇒ 整列为空对象：零值等于替一个你本来就看不得的主体报数。
 fn report(views: &[Value], ctx: &ReportCtx<'_>) -> Value {

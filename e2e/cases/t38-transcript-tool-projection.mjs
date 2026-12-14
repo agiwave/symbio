@@ -5,7 +5,7 @@ import './_selfrun.mjs';
 // ## 本用例钉的是什么
 //
 // 出口判据：
-// 「两轮工具轮的会话，第二轮请求包里带第一轮的工具结果」。
+// 「两轮工具轮的智能体，第二轮请求包里带第一轮的工具结果」。
 //
 // 为什么必须端到端：单测（`actors/mod.test.rs::transcript_includes_artifact_as_tool_line`）
 // 已经证了「`artifact.added` 进投影 + 渲染成工具行」，但它证不了**这条事实真的
@@ -26,7 +26,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么两轮用两次 `runCli`（而不是一轮里塞两次发言）
 //
-// 两次 `runCli` 是**两条独立用户发言**（各自开一轮），共享同一个会话目录 ⇒ 同一份
+// 两次 `runCli` 是**两条独立用户发言**（各自开一轮），共享同一个智能体目录 ⇒ 同一份
 // 事实源。这正是「跨轮」的定义。同一轮内不会有第二个用户格（续写走 resume）。
 //
 // ## 为什么工具调用场景要 `once: true`（与 T26 同因）
@@ -57,7 +57,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id（两轮共享） */
+/** 本用例的智能体 id（两轮共享） */
 const AID = 'e2e-t38';
 
 /** mock-mcp 回显的内容标记：它必须从轮 0 的工具结果一路走到轮 1 的请求体 */
@@ -128,7 +128,7 @@ export default defineCase(
       });
       assertEq(r0.code, 0, `轮 0 CLI 退出码（stderr: ${r0.stderr.slice(0, 600)}）`);
 
-      // ── 轮 1：新的用户发言（同一会话 ⇒ 同一份事实源）────────────────────────
+      // ── 轮 1：新的用户发言（同一智能体 ⇒ 同一份事实源）────────────────────────
       const r1 = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,

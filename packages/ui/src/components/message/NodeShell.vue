@@ -1,5 +1,5 @@
 <!--
-  统一折叠式节点外壳 —— 会话流里**所有内容节点**的共同外观与交互
+  统一折叠式节点外壳 —— 智能体流里**所有内容节点**的共同外观与交互
 
   职责边界（只做外壳，不碰内容）：
   - 容器与层级：`.msg` 包装、`type-*` / `status-*` 修饰类、`nested` 缩进与引导竖线；
@@ -81,7 +81,7 @@
       <span class="node-actions" @click.stop>
         <button v-if="isUser" class="node-act" title="编辑" :aria-label="'编辑'" @click.stop="emit('edit', node.id)">✎</button>
         <button v-if="canRetry" class="node-act" title="重试此工具" :aria-label="'重试此工具'" @click.stop="emit('retry', node.id)">↻</button>
-        <!-- 压缩记忆不给删除：它是系统写下的记忆，删掉它等于让会话失去唯一的历史依托，
+        <!-- 压缩记忆不给删除：它是系统写下的记忆，删掉它等于让智能体失去唯一的历史依托，
              而这个动作不该藏在悬停里（它与「删掉一条对话」不是一回事）。 -->
         <button v-if="!node.parent_id && !facets.compacted" class="node-act" title="删除" :aria-label="'删除'" @click.stop="emit('delete', node.id)">🗑</button>
       </span>
@@ -131,7 +131,7 @@ const props = defineProps<{
   node: ChatNode
   /** 呈现判定入参（由分派器算好传入，避免同一节点被算两遍） */
   facets: MessageFacets
-  /** 嵌套深度：0 = 主会话根级；>0 = 工具 / 子 agent 内部的子智能体流层级 */
+  /** 嵌套深度：0 = 主智能体根级；>0 = 工具 / 子 agent 内部的子智能体流层级 */
   depth?: number
 }>()
 
@@ -221,8 +221,8 @@ const { summaryPreview } = useMessageContent(
 // 「运行中」是一个**断言**，「已运行 47s」才是**判据**：工具执行可能持续几十秒到
 // 几分钟（首次语义索引、长命令、子智能体），用户需要靠它区分"还在跑"与"卡住了"。
 //
-// 时钟本体是**模块级共享单例**（`useRunningClock`）：会话流是递归结构，
-// 每实例一个定时器会让数量随会话长度线性增长。见该模块的注释。
+// 时钟本体是**模块级共享单例**（`useRunningClock`）：智能体流是递归结构，
+// 每实例一个定时器会让数量随智能体长度线性增长。见该模块的注释。
 const isRunningAction = computed(() => messageIsRunningAction(props.facets))
 const { nowMs, acquire, release } = useRunningClock()
 watch(
@@ -276,7 +276,7 @@ const headAriaLabel = computed(() => {
 <style scoped>
 /* 不写 width:100%——嵌套层（.msg.nested）有 margin-left，写死 100% 会让
    盒子按「父级内容盒宽」取宽再整体右移一个外边距，右缘超出父级；每嵌套一层
-   累积一次，深层级（子智能体 / 团队会话转播挂在工具节点下）整段内容被推出
+   累积一次，深层级（子智能体 / 团队智能体转播挂在工具节点下）整段内容被推出
    窗口右缘。本节点的父容器全部是纵向 flex（.column-body / .node-body /
    .node-subtree / .skeleton-body），默认 stretch 已把宽度算成
    「容器宽 − 外边距」：margin-left 吃进宽度而不是叠加溢出。 */
@@ -492,7 +492,7 @@ const headAriaLabel = computed(() => {
 }
 /* 工具调用「运行中」：主色 + 三点脉动 + 已运行时长。
    三点与 `.skeleton-pending-dots` 同一手法（同节奏、同三点，仅尺寸缩到标签内），
-   使"正在跑"在会话流里无论出现在等待骨架还是工具行，观感都是同一件事。
+   使"正在跑"在智能体流里无论出现在等待骨架还是工具行，观感都是同一件事。
    时长是**判据**而非装饰：用户靠它区分"还在跑"与"卡住了"。 */
 .node-tag.run {
   display: inline-flex;

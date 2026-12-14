@@ -194,7 +194,7 @@ test('与 done 行同包共享的 crate 不适用 planned 装配判据 ⇒ 绿',
 
 // ── 撤回（设计保留）：删实现不删设计行 ──────────────────────────────
 
-function withdrawnTree(reason = '设计保留 / 实现撤回 / 待重新实现；场景：乙能力在一次真实会话里被调用') {
+function withdrawnTree(reason = '设计保留 / 实现撤回 / 待重新实现；场景：乙能力在一次真实智能体里被调用') {
   const files = cleanTree()
   files[ROSTER] = files[ROSTER].replace('`crates/symbio-plugin-c/src/lib.rs::B` | done |', '`crates/symbio-plugin-c/src/lib.rs::B` | planned |')
   files[LEDGER] = files[LEDGER]
@@ -215,7 +215,7 @@ test('撤回不写真实使用场景 ⇒ 红（写不出场景就该标 planned-
 })
 
 test('撤回却挂了交付段 ⇒ 红（重新实现要另开任务）', () => {
-  const files = withdrawnTree('设计保留 / 实现撤回 / 待重新实现；场景：乙能力在真实会话里被调用 | S9')
+  const files = withdrawnTree('设计保留 / 实现撤回 / 待重新实现；场景：乙能力在真实智能体里被调用 | S9')
   assertRed(audit(files), /撤回不建段/)
 })
 
@@ -224,7 +224,7 @@ test('名册标 done、账本却记撤回 ⇒ 红（两本账互相矛盾）', (
   files[LEDGER] = files[LEDGER]
     .replace(
       '| 2 | 乙能力 | core `b.rs` | 留 守门 | 封闭语法；第二事实源不允许 | — |',
-      '| 2 | 乙能力 | 实现已撤回 | 撤回（设计保留） | 设计保留 / 实现撤回 / 待重新实现；场景：乙能力在真实会话里被调用 | — |',
+      '| 2 | 乙能力 | 实现已撤回 | 撤回（设计保留） | 设计保留 / 实现撤回 / 待重新实现；场景：乙能力在真实智能体里被调用 | — |',
     )
     .replace('| 留守 | 1 | 2 |', '| 留守 | 0 | |')
     .replace('| 撤回 | 0 | |', '| 撤回 | 1 | 2 |')

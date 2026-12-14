@@ -160,7 +160,7 @@ async fn binary_files_roundtrip_as_base64() {
     assert!(content.text.is_none());
 }
 
-/// 开轮注入不得覆盖上层已重挂的 agent 作用域（T15：子空间会话要读自己的 AGENTS.md）
+/// 开轮注入不得覆盖上层已重挂的 agent 作用域（T15：子空间智能体要读自己的 AGENTS.md）
 #[tokio::test]
 async fn round_injection_keeps_the_existing_agent_scope() {
     use symbio_platform::sdk::agent::{AgentHome, AGENT_KEY};
@@ -194,7 +194,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
         )),
     );
 
-    // agent 层仍是子智能体地址与目录，而不是被本会话顶回
+    // agent 层仍是子智能体地址与目录，而不是被本智能体顶回
     let kept = ctx.get(AGENT_KEY).unwrap();
     assert!(kept.addr().ends_with("/child"), "{}", kept.addr());
     let store = kept.store().unwrap();

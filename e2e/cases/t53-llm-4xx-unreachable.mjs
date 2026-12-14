@@ -83,8 +83,8 @@ export default defineCase('T53 LLM 不可用：401 错误态与起点不可达�
       `401 轮后不得有停在非终态的节点（实际: ${JSON.stringify(nonTerminal.map((m) => ({ id: m.id, status: m.status })))}）`,
     );
 
-    // ④ 恢复轮：服务正常后，同一会话照常工作。
-    // 单写者语义下读回进程先退场，避免它与恢复轮争同一会话的 WAL 写令牌。
+    // ④ 恢复轮：服务正常后，同一智能体照常工作。
+    // 单写者语义下读回进程先退场，避免它与恢复轮争同一智能体的 WAL 写令牌。
     api.stop();
     api = null;
     const rOk = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '恢复测试', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t53'), timeoutMs: 90_000 });

@@ -50,7 +50,7 @@ import {
 } from '../helpers.mjs';
 import { join } from 'node:path';
 
-/** 主会话：两轮（轮 1 立任务；轮 2 委派工人）。 */
+/** 主智能体：两轮（轮 1 立任务；轮 2 委派工人）。 */
 const AID = 'e2e-t75-roles';
 
 /** 轮 1 触发串：声明任务图（`todo_write`）。 */
@@ -91,7 +91,7 @@ export default defineCase(
   'T75 角色主体执行路径：worker 委派真跑一轮（产物格作者 = agent/worker）+ 任务表闸拒纯产出主体',
   async () => {
     const llm = await new MockLlm([
-      // ── 主会话轮 1：声明任务图（工具真的执行——正对照）────────────────────
+      // ── 主智能体轮 1：声明任务图（工具真的执行——正对照）────────────────────
       {
         id: 'r1-todo',
         match: Q1,
@@ -99,7 +99,7 @@ export default defineCase(
         toolCalls: [{ id: 'call_1', name: 'todo_write', arguments: { todos: TODOS } }],
       },
       { id: 'r1-final', match: Q1, afterTool: true, content: '任务清单已登记。' },
-      // ── 主会话轮 2：委派工人（`agent_run` ⇒ 代际立约）──────────────────────
+      // ── 主智能体轮 2：委派工人（`agent_run` ⇒ 代际立约）──────────────────────
       {
         id: 'r2-delegate',
         match: Q2,
@@ -164,7 +164,7 @@ export default defineCase(
     const mainWal = join(hd.homedir, 'agent', AID, V2_WAL);
 
     try {
-      // ── ① 轮 1：主会话立任务（正对照——闸不打断现有流）───────────────────
+      // ── ① 轮 1：主智能体立任务（正对照——闸不打断现有流）───────────────────
       const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: `请${Q1}` });
       assertEq(r1.code, 0, `轮 1 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
       assert(
@@ -178,7 +178,7 @@ export default defineCase(
       assertEq(
         taskOpened.actor,
         'vap://agent/main',
-        '主智能体持 define.work ⇒ 任务格照常落（作者 = 会话主体）',
+        '主智能体持 define.work ⇒ 任务格照常落（作者 = 智能体主体）',
       );
 
       // ── ② 轮 2：委派工人 ⇒ 子智能体真跑一轮 ────────────────────────────────
@@ -190,7 +190,7 @@ export default defineCase(
       );
 
       // 子智能体地址：`agent_run` 的结果正文带回 `[subagent_agent_adr: <adr>]`
-      // （父会话 WAL 里的产物格载着那条结果——读方与生产同一条路）。
+      // （父智能体 WAL 里的产物格载着那条结果——读方与生产同一条路）。
       //
       // 子智能体的目录是**嵌套**的：`<agent>/<父>/agents/<子>/`（子智能体不住顶层，
       // 见 `store` 模块头「子智能体嵌套存储」）——这正是部署级读侧（淘汰闸覆盖层 /
@@ -203,13 +203,13 @@ export default defineCase(
       const sidMatch = /\[subagent_agent_adr: (vap:\/\/agent\/[^\]]+)\]/.exec(
         delegateArtifact.payload?.text ?? '',
       );
-      assert(sidMatch, `agent_run 结果应带回子会话地址（实际: ${(delegateArtifact.payload?.text ?? '').slice(0, 300)}）`);
+      assert(sidMatch, `agent_run 结果应带回子智能体地址（实际: ${(delegateArtifact.payload?.text ?? '').slice(0, 300)}）`);
       const childAdr = sidMatch[1];
       const childSid = childAdr.slice(childAdr.lastIndexOf('/') + 1);
       const childWal = join(hd.homedir, 'agent', AID, 'agents', childSid, V2_WAL);
 
       await waitFor(() => readFileSyncSafe(childWal).includes('artifact.added'), {
-        what: '工人子会话的产物格入格',
+        what: '工人子智能体的产物格入格',
         timeoutMs: 30_000,
       });
 
@@ -218,20 +218,20 @@ export default defineCase(
       const kinds = childEvents.map((e) => e.kind);
 
       const userCell = childEvents.find((e) => e.kind === 'user.message');
-      assert(userCell, `子会话应有开轮格（实际 kinds: ${JSON.stringify(kinds)}）`);
+      assert(userCell, `子智能体应有开轮格（实际 kinds: ${JSON.stringify(kinds)}）`);
 
       // 产物收束：工具结果入格，**作者 = 工人自己**。
       const artifact = childEvents.find((e) => e.kind === 'artifact.added');
-      assert(artifact, `工人子会话必须落产物格（实际 kinds: ${JSON.stringify(kinds)}）`);
+      assert(artifact, `工人子智能体必须落产物格（实际 kinds: ${JSON.stringify(kinds)}）`);
       assertEq(artifact.actor, 'vap://agent/worker', '产物格的作者 = 工人（委派链上的登记窄行主体）');
       assertEq(artifact.payload?.tool, 'vdfs_read', '产物来自工人真调的那个工具');
-      // I2 的溯源位由宿主按 `provenance_at` 取「本会话刚落地的那条事实」给出：
+      // I2 的溯源位由宿主按 `provenance_at` 取「本智能体刚落地的那条事实」给出：
       // 产物是**这次工具请求**的直接结果，因此断言指向的是一条 `request` 事实
       // （种类对、指向成立即可；seq 不写死）。
       const request = childEvents.find((e) => e.seq === artifact.produced_by);
       assert(
         request,
-        `产物溯源 ${artifact.produced_by} 必须指向本会话里存在的事实（实际 kinds: ${JSON.stringify(kinds)}）`,
+        `产物溯源 ${artifact.produced_by} 必须指向本智能体里存在的事实（实际 kinds: ${JSON.stringify(kinds)}）`,
       );
       assertEq(request.kind, 'request', '产物是这次工具请求的直接结果：溯源种类 = request');
 
@@ -243,7 +243,7 @@ export default defineCase(
       assertEq(
         workerReqs.length,
         3,
-        `工人子会话恰好三发请求（工具轮 ×2 + 收尾；实际 ${workerReqs.length}）`,
+        `工人子智能体恰好三发请求（工具轮 ×2 + 收尾；实际 ${workerReqs.length}）`,
       );
       const thirdTools = (workerReqs[2].body?.messages ?? []).filter((m) => m.role === 'tool');
       assert(
@@ -255,7 +255,7 @@ export default defineCase(
         '拒因应点名两项资格能力（可审计）',
       );
 
-      // ── ⑤ 生产读出口：子智能体不变量为空（C4 认产物收束）+ 父会话承诺了结 ──
+      // ── ⑤ 生产读出口：子智能体不变量为空（C4 认产物收束）+ 父智能体承诺了结 ──
       const api = startLongLivedCli({
         ...base,
         agentAdr: agentAdr(AID),
@@ -268,21 +268,21 @@ export default defineCase(
         assertEq(
           childStats.status,
           200,
-          `子会话 agent/stats 应成功（实际: ${JSON.stringify(childStats.body)}）`,
+          `子智能体 agent/stats 应成功（实际: ${JSON.stringify(childStats.body)}）`,
         );
         assertEq(
           childStats.body?.data?.invariants.length,
           0,
-          `产物收束 ⇒ 子会话不变量清单为空（C4 认产物格；实际: ${JSON.stringify(childStats.body?.data?.invariants)}）`,
+          `产物收束 ⇒ 子智能体不变量清单为空（C4 认产物格；实际: ${JSON.stringify(childStats.body?.data?.invariants)}）`,
         );
 
         // 声誉列（两个事实各断一面）：
-        // ① own 列的主体 = **目标会话自己的**主体（子智能体 metadata.principal_adr=vap://agent/worker），不是请求方（长驻 CLI 绑主会话）的主体——跨会话查数
+        // ① own 列的主体 = **目标智能体自己的**主体（子智能体 metadata.principal_adr=vap://agent/worker），不是请求方（长驻 CLI 绑主智能体）的主体——跨智能体查数
         //    时两者不同，接错就会把「别人看我的声誉」读成「别人的声誉」。
         // ② 工人这一轮的权威动作是**产物**不是承诺（todo_write 已被闸拒）⇒
         //    它没立任何约 ⇒ by_principal 为空是正确事实，不是读数缺失。
         const rep = childStats.body?.data?.reputation;
-        assertEq(rep?.own?.principal, 'vap://agent/worker', 'own 列的主体 = 目标会话自己的主体（工人）');
+        assertEq(rep?.own?.principal, 'vap://agent/worker', 'own 列的主体 = 目标智能体自己的主体（工人）');
         assertEq(
           Object.keys(rep?.by_principal ?? {}).length,
           0,
@@ -291,28 +291,28 @@ export default defineCase(
 
         // 工人无发言权 ⇒ 子智能体转写里没有对话面节点（surface=reply）。
         // 注意不能按「有没有助手正文」判：工人的收尾正文仍是工作线文本节点，
-        // 被闸掉的只是它成为本会话**发言**的那一步。
+        // 被闸掉的只是它成为本智能体**发言**的那一步。
         const childMsgs = await readAgentMessages(api, childSid);
         assert(
           !childMsgs.some((m) => m.meta?.surface === 'reply'),
-          '工人无发言权 ⇒ 子会话转写不应出现对话面节点（surface=reply）',
+          '工人无发言权 ⇒ 子智能体转写不应出现对话面节点（surface=reply）',
         );
 
-        // 父会话的承诺了结：不直读事种，改判声誉列——委派成功 ⇒ offered 1、kept 1。
+        // 父智能体的承诺了结：不直读事种，改判声誉列——委派成功 ⇒ offered 1、kept 1。
         const parentStats = await api.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) });
         const parentRep =
           parentStats.body?.data?.reputation?.by_principal?.['vap://agent/main'];
-        assert(parentRep, `父会话声誉列应有主体条目（实际: ${JSON.stringify(parentStats.body?.data?.reputation)}）`);
+        assert(parentRep, `父智能体声誉列应有主体条目（实际: ${JSON.stringify(parentStats.body?.data?.reputation)}）`);
         assertEq(parentRep.offered, 1, '委派立约 1 次');
         assertEq(parentRep.kept, 1, '工人真跑完 ⇒ 守约了结');
         assertEq(parentRep.broken, 0, '不是违约');
 
         const msgs = await readAgentMessages(api, AID);
-        assertTranscriptInvariants(msgs, 'T75 主会话');
+        assertTranscriptInvariants(msgs, 'T75 主智能体');
         const toolNodes = msgs.filter((m) => msgRoleOf(m) === 'tool');
         assert(
           toolNodes.length >= 2,
-          `主会话至少两个工具结果节点（todo_write + agent_run；实际 ${toolNodes.length}）`,
+          `主智能体至少两个工具结果节点（todo_write + agent_run；实际 ${toolNodes.length}）`,
         );
       } finally {
         api.stop();

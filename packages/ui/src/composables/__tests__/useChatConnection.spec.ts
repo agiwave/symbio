@@ -1,5 +1,5 @@
 /**
- * useChatConnection — 会话连接（发起动作 + 消息树派生）单测
+ * useChatConnection — 智能体连接（发起动作 + 消息树派生）单测
  *
  * 本 composable 不订阅任何通道、不写 store 权威状态——它只做三件事：
  * **发起动作**（send / abort / resume）、**乐观置位**、**从 store 派生消息树**。
@@ -9,7 +9,7 @@
  * 1. **消息树**：空内容叶子（流式的占位空 body / notice）不渲染，
  *    但**带子节点的容器必须保留**；`removeMessage` 是**本地覆盖**、不污染 store；
  *    parent 不可见的悬挂节点升为根（不丢消息）。
- * 2. **乐观置位**：send 立刻置 working 并清会话级错误——这是「零回读」的前提，
+ * 2. **乐观置位**：send 立刻置 working 并清智能体级错误——这是「零回读」的前提，
  *    随后由后端节点状态覆盖。
  * 2b. **不做乐观回显**：发言是对**智能体地址**发一次 `message.post`，落库发生在
  *    "被消费那一刻"。前端抢先生成节点会让"已发出"与"已处理"在界面上无法区分，
@@ -18,10 +18,10 @@
  *    都落在智能体地址 `<A>` 本身；恢复 / 展开 / 切换用载荷里的 `message_id` 指向
  *    目标消息。「住在哪个空间」由地址承载——这正是子智能体空间里发消息不再跑到
  *    父智能体的原因（路由是 address-less 的，恒落在根实例上）。
- * 3. **失败收敛**：send 失败置 failed；仅当**没有在途消息**承载错误时才落会话级
- *    错误（否则根级节点与会话级会重复报错）。
- * 4. **跨会话保护**：resume 的目标是别的会话时，**不动本会话状态**
- *    （子智能体的工具调用不能误改父会话的「处理中」）。
+ * 3. **失败收敛**：send 失败置 failed；仅当**没有在途消息**承载错误时才落智能体级
+ *    错误（否则根级节点与智能体级会重复报错）。
+ * 4. **跨智能体保护**：resume 的目标是别的智能体时，**不动本智能体状态**
+ *    （子智能体的工具调用不能误改父智能体的「处理中」）。
  * 5. **agent_busy 是现状不是失败**：回落 `active`，绝不置 `failed`
  *    ——否则会显示一个并不存在的失败终态，且重试按钮不消失。
  *
@@ -50,7 +50,7 @@ import {
   ADR_ACTION_SWITCH_BRANCH,
 } from '@/schemas/adr'
 
-/** 本会话的完整地址（地址即身份） */
+/** 本智能体的完整地址（地址即身份） */
 const ADDR = '/root/agent/s1'
 
 const hoisted = vi.hoisted(() => {
@@ -112,7 +112,7 @@ function makeStore(over: Record<string, unknown> = {}) {
   }
 }
 
-/** 建一个连接（默认就是本会话；测别的会话时显式覆盖） */
+/** 建一个连接（默认就是本智能体；测别的智能体时显式覆盖） */
 function conn(over: Partial<UseChatConnectionOptions> = {}) {
   return useChatConnection({ agentAdr: ADDR, ...over })
 }
@@ -222,7 +222,7 @@ describe('messageTree — 从 store 派生', () => {
     expect(hoisted.store.applyTranscriptMessage).not.toHaveBeenCalled()
   })
 
-  it('按会话隔离：另一会话的删除不影响本会话', () => {
+  it('按智能体隔离：另一智能体的删除不影响本智能体', () => {
     hoisted.store = makeStore({
       getAgentMessages: vi.fn(() => [msg({ id: 'a', seq: 1 })]),
     })
@@ -297,8 +297,8 @@ describe('派生状态 — isLoading / isWaitingApproval', () => {
   })
 })
 
-describe('send — 会话地址上的 message.post + 乐观置位', () => {
-  it('动作落在完整会话地址，载荷是那条消息，ctx 带 workdir', async () => {
+describe('send — 智能体地址上的 message.post + 乐观置位', () => {
+  it('动作落在完整智能体地址，载荷是那条消息，ctx 带 workdir', async () => {
     const c = conn()
     // 返回值 = 是否真的入队成功：输入区据此决定要不要恢复草稿
     await expect(c.send(msg({ id: 'u1', content: '你好' }))).resolves.toBe(true)
@@ -313,7 +313,7 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
     expect(hoisted.writes).toHaveLength(0)
   })
 
-  it('子智能体空间的会话：动作落在它**自己那个空间**的地址（不落回根空间）', async () => {
+  it('子智能体空间的智能体：动作落在它**自己那个空间**的地址（不落回根空间）', async () => {
     const subAddr = '/root/agent/reviewer/agent/sub-1'
     const c = conn({ agentAdr: subAddr })
     await c.send(msg({ id: 'u1' }))
@@ -321,7 +321,7 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
     expect((hoisted.sends[0].ctx as Record<string, unknown>).agent_adr).toBe(subAddr)
   })
 
-  it('乐观置位：置 working + 清会话级错误，但**不写消息**', async () => {
+  it('乐观置位：置 working + 清智能体级错误，但**不写消息**', async () => {
     const c = conn()
     await c.send(msg({ id: 'u1' }))
     expect(hoisted.store.putStatus).toHaveBeenCalledWith(
@@ -334,19 +334,19 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
     expect(hoisted.store.applyTranscriptMessage).not.toHaveBeenCalled()
   })
 
-  it('缺会话地址 → 不发请求，如实置 failed + 会话级错误', async () => {
+  it('缺智能体地址 → 不发请求，如实置 failed + 智能体级错误', async () => {
     const onSendComplete = vi.fn()
     const c = conn({ agentAdr: '', onSendComplete })
     await expect(c.send(msg({ id: 'u1' }))).resolves.toBe(false)
     expect(hoisted.sends).toHaveLength(0)
     expect(hoisted.store.setAgentError).toHaveBeenCalledWith(
       '',
-      expect.stringContaining('缺少完整会话地址'),
+      expect.stringContaining('缺少完整智能体地址'),
     )
     expect(onSendComplete).toHaveBeenCalled()
   })
 
-  it('失败 → 置 failed；无在途消息时落会话级错误', async () => {
+  it('失败 → 置 failed；无在途消息时落智能体级错误', async () => {
     hoisted.postToAgent.mockRejectedValueOnce(new Error('IPC 断了'))
     const onSendComplete = vi.fn()
     const c = conn({ onSendComplete })
@@ -359,7 +359,7 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
     expect(onSendComplete).toHaveBeenCalled()
   })
 
-  it('失败但有在途消息 → 不落会话级错误（避免根级节点与会话级重复报错）', async () => {
+  it('失败但有在途消息 → 不落智能体级错误（避免根级节点与智能体级重复报错）', async () => {
     hoisted.postToAgent.mockRejectedValueOnce(new Error('IPC 断了'))
     hoisted.store = makeStore({
       getAgentMessages: vi.fn(() => [msg({ id: 'streaming', status: NODE_STATUS_STREAMING })]),
@@ -379,7 +379,7 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
   })
 })
 
-describe('abort — 两个动作，都作用在会话地址上', () => {
+describe('abort — 两个动作，都作用在智能体地址上', () => {
   it('中止在途轮次 + 清空排队（成对，缺一个就会「点了停止它又跑起来」）', async () => {
     const c = conn()
     await c.abort()
@@ -448,13 +448,13 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
     expect(c.isStopping.value).toBe(false)
   })
 
-  it('缺会话地址 → 不发动作，持久状态与 assertive toast 都说明无法定位', async () => {
+  it('缺智能体地址 → 不发动作，持久状态与 assertive toast 都说明无法定位', async () => {
     const c = conn({ agentAdr: '' })
     await c.abort()
     expect(hoisted.actions).toHaveLength(0)
     expect(c.isStopping.value).toBe(false)
-    expect(c.stopNotice.value).toMatchObject({ tone: 'error', text: expect.stringContaining('无法定位会话地址') })
-    expect(hoisted.showToast).toHaveBeenCalledWith('error', expect.stringContaining('无法定位会话地址'))
+    expect(c.stopNotice.value).toMatchObject({ tone: 'error', text: expect.stringContaining('无法定位智能体地址') })
+    expect(hoisted.showToast).toHaveBeenCalledWith('error', expect.stringContaining('无法定位智能体地址'))
   })
 
   it('abort 失败 → 明确提示当前请求未能中止，clear 仍照发', async () => {
@@ -488,7 +488,7 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
 
   it('没有在途轮次不是失败，但也给出明确的已停止反馈', async () => {
     hoisted.runAction.mockResolvedValueOnce({
-      action: 'abort', ok: false, message: '会话没有在途轮次',
+      action: 'abort', ok: false, message: '智能体没有在途轮次',
     })
     const c = conn()
     await c.abort()
@@ -511,8 +511,8 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
   })
 })
 
-describe('resume — 会话恢复', () => {
-  it('缺省目标 = options.agentAdr，动作落在会话地址并携带 message_id', async () => {
+describe('resume — 智能体恢复', () => {
+  it('缺省目标 = options.agentAdr，动作落在智能体地址并携带 message_id', async () => {
     const c = conn()
     expect(await c.resume({ targetId: 't1', action: 'retry' })).toBe(true)
     expect(hoisted.actions).toHaveLength(1)
@@ -557,7 +557,7 @@ describe('resume — 会话恢复', () => {
     expect(hoisted.actions[0].payload).toMatchObject({ message_id: 't1' })
   })
 
-  it('跨会话恢复**不动本会话状态**（子智能体工具调用不误改父会话）', async () => {
+  it('跨智能体恢复**不动本智能体状态**（子智能体工具调用不误改父智能体）', async () => {
     const c = conn()
     await c.resume({
       targetId: 't1',
@@ -568,7 +568,7 @@ describe('resume — 会话恢复', () => {
     expect(hoisted.store.setAgentStatus).not.toHaveBeenCalled()
   })
 
-  it('同会话恢复：乐观置 working 并清错误', async () => {
+  it('同智能体恢复：乐观置 working 并清错误', async () => {
     const c = conn()
     await c.resume({ targetId: 't1', action: 'retry_subtree' })
     expect(hoisted.store.putStatus).toHaveBeenCalledWith(
@@ -591,7 +591,7 @@ describe('resume — 会话恢复', () => {
     hoisted.runAction.mockResolvedValueOnce({
       action: 'retry',
       ok: false,
-      message: '会话正在处理中，无法 retry',
+      message: '智能体正在处理中，无法 retry',
       data: { agent_adr: '@vfs/agent/s1', status: 'agent_busy' },
     })
     const c = conn()
@@ -606,7 +606,7 @@ describe('resume — 会话恢复', () => {
     expect(failedCalls).toHaveLength(0)
   })
 
-  it('出站失败 → 同会话置 failed，跨会话不置', async () => {
+  it('出站失败 → 同智能体置 failed，跨智能体不置', async () => {
     hoisted.runAction.mockRejectedValueOnce(new Error('x'))
     const c = conn()
     expect(await c.resume({ targetId: 't1', action: 'retry' })).toBe(false)
@@ -618,7 +618,7 @@ describe('resume — 会话恢复', () => {
 })
 
 describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
-  it('动作落在会话地址，payload 带 message_id 与 depth，拿回的子树走唯一落地口装回转写', async () => {
+  it('动作落在智能体地址，payload 带 message_id 与 depth，拿回的子树走唯一落地口装回转写', async () => {
     hoisted.runAction.mockResolvedValueOnce({
       action: 'expand_skeleton',
       ok: true,
@@ -752,7 +752,7 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
     expect(hoisted.runAction).not.toHaveBeenCalled()
   })
 
-  it('isReleased / summaryOf 按本会话地址问账本（组件不持会话地址）', () => {
+  it('isReleased / summaryOf 按本智能体地址问账本（组件不持智能体地址）', () => {
     const c = conn()
     c.skeletonLazy.isReleased('skel')
     expect(hoisted.released.isReleased).toHaveBeenCalledWith(ADDR, 'skel')
@@ -812,7 +812,7 @@ describe('可见集 — 未选中支连同子树不渲染，但一条都没少',
     expect(hoisted.store.removeMessages).not.toHaveBeenCalled()
   })
 
-  it('没有分支的会话：可见集与原来一致（收敛排在空壳叶子之前不能改变它）', () => {
+  it('没有分支的智能体：可见集与原来一致（收敛排在空壳叶子之前不能改变它）', () => {
     const flat = [msg({ id: 'u1', seq: 0 }), msg({ id: 't1', seq: 1, parent_id: 'u1' })]
     hoisted.store = makeStore({ getAgentMessages: vi.fn(() => flat) })
     expect(visibleIds(conn().messageTree.value)).toEqual(['t1', 'u1'])
@@ -820,7 +820,7 @@ describe('可见集 — 未选中支连同子树不渲染，但一条都没少',
 })
 
 describe('switchBranch — 一个动作，不动运行态', () => {
-  it('落在会话地址，载荷携带 message_id 与 {to}（目标候选 id 原样交回后端）', async () => {
+  it('落在智能体地址，载荷携带 message_id 与 {to}（目标候选 id 原样交回后端）', async () => {
     await conn().switchBranch('t2', 't1')
     expect(hoisted.actions).toHaveLength(1)
     const a = hoisted.actions[0]

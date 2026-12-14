@@ -465,7 +465,7 @@ fn to_api_value_keeps_null_for_assistant_with_tool_calls() {
     assert!(v.get("tool_calls").is_some(), "tool_calls 必须保留");
 }
 
-// ── "继续会话"中断可见性 ─────────────────────────────────────────────
+// ── "继续智能体"中断可见性 ─────────────────────────────────────────────
 
 /// 失败 Round 的半截输出必须进入 LLM 请求包，并附加中断说明：
 /// 模型应看到「上次输出 → 中断说明 → 用户新消息」的连贯序列
@@ -841,7 +841,7 @@ fn tool_call(id: &str, parent: &str, name: &str, wire: Option<&str>) -> ChatNode
 }
 
 /// **t27 那半**：恢复轮里的 `tool_call_id` 必须是 provider 认识的 **wire id**，
-/// 不是会话内的节点 id。两者分离后（节点 id 会话内唯一、wire id 可能被网关跨轮复用），
+/// 不是智能体内的节点 id。两者分离后（节点 id 智能体内唯一、wire id 可能被网关跨轮复用），
 /// 回传错的那一个 ⇒ 部分协议（OpenAI Responses 的 call_id 链）直接 400，
 /// 整轮恢复不回来。占位结果同样要配这个 id——「有请求无响应」的形状必须自洽。
 #[test]
@@ -894,7 +894,7 @@ fn resumed_request_view_pairs_everything_with_the_providers_wire_id() {
     );
 }
 
-/// **t38 那半**：工具结果被一个 `Round`(role=Tool) 包着（子 agent 会话整包回写的形状）
+/// **t38 那半**：工具结果被一个 `Round`(role=Tool) 包着（子 agent 智能体整包回写的形状）
 /// 时也要配得上——`find_tool_result` 的第 2 条路径。认不出来就等于「跨轮看不见
 /// 上一轮的工具结果」，模型会重跑同一个工具。
 #[test]

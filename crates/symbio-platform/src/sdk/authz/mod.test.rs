@@ -254,7 +254,7 @@ fn the_three_role_rows_are_narrower_than_main() {
     assert_eq!(
         matrix.sees_of(PRINCIPAL_WORKER),
         Some(VisScope::ThreadPrivate),
-        "工人的产物是会话自己的工作记录，不是公共域公告"
+        "工人的产物是智能体自己的工作记录，不是公共域公告"
     );
 
     // 规划者：只立任务（规划者行），与自主行同款独持先例。
@@ -480,8 +480,8 @@ fn the_degraded_empty_matrix_denies_everything() {
 
 /// 绑定即登记：未部署的主体经 [`bind_inheriting`] 拿到来源行，收束闸随之放行。
 ///
-/// 这条钉的是  取代「派生回滚」的核心断言：`agent:<id>` 身份会话
-/// **不再靠未登记主体的静默派生拿主行**，而是随会话装配点的绑定拿到一行——
+/// 这条钉的是  取代「派生回滚」的核心断言：`agent:<id>` 身份智能体
+/// **不再靠未登记主体的静默派生拿主行**，而是随智能体装配点的绑定拿到一行——
 /// 拿得到与拿不到都由可见的登记动作决定（少一行 = 一条拒绝）。
 #[test]
 fn a_bound_subject_takes_the_source_row() {
@@ -492,12 +492,12 @@ fn a_bound_subject_takes_the_source_row() {
         "未绑定主体在合流面没有行"
     );
     assert!(!production_matrix().can_reply(subject));
-    // 根会话绑定 = 继承会话面缺省行（主智能体行）。
+    // 根智能体绑定 = 继承主智能体缺省行（主智能体行）。
     bind_root("t-bind-root-sess", subject);
     assert_eq!(
         production_matrix().grant_names_of(subject).len(),
         5,
-        "拿到会话面行五项能力"
+        "拿到主智能体行五项能力"
     );
     assert!(
         production_matrix().can_reply(subject),
@@ -511,7 +511,7 @@ fn a_bound_subject_takes_the_source_row() {
 }
 
 /// **静态行不被放大**：主体已在 [`ROWS`] 里时，委派绑定取父行 ∩ 声明行——窄行不会
-/// 被悄悄放大成会话面。
+/// 被悄悄放大成主智能体行。
 ///
 /// 反判据：把交集换成「整行取自父」（旧的继承语义），工人会拿到主行五项，
 /// `can_reply(worker)` 立刻变真。
@@ -569,7 +569,7 @@ fn the_elimination_face_ignores_bindings() {
     );
 }
 
-/// **委派两侧都在册**：`from` 无行时先给 `from` 登记会话面缺省，再让子主体继承。
+/// **委派两侧都在册**：`from` 无行时先给 `from` 登记主智能体缺省行，再让子主体继承。
 ///
 /// `turn_runner::within_delegation_ceiling` 判**父主体**的行，父侧缺行会让子智能体
 /// 因「父也不持该能力」而收束不了——所以委派上限两侧都要在册，缺一侧整条链断。
@@ -593,17 +593,17 @@ fn delegated_binding_registers_both_sides() {
     );
     assert!(
         production_matrix().can_reply(child),
-        "子会话收束闸放行（父行继承下来）"
+        "子智能体收束闸放行（父行继承下来）"
     );
 }
 
 // ── 创建即登记与同寿回收 ─────────────────────────────────────
 //
-// 下面的用例钉的是**生命周期**而不是判定口径：登记以会话为持有人，会话结束
+// 下面的用例钉的是**生命周期**而不是判定口径：登记以智能体为持有人，智能体结束
 // （`unbind_agent`，生产由 `delete_agent_internal` 调用）时整册消失。
 // 判定面（交集 / 替换 / 空行）仍由上面的  边界用例钉住。
 
-/// **创建即登记 + 同寿回收**：登记行的寿命就是会话的寿命——会话结束，行随之消失；
+/// **创建即登记 + 同寿回收**：登记行的寿命就是智能体的寿命——智能体结束，行随之消失；
 /// 进程级绑定面不再为「出现过的每个 agent 身份」留一行。
 #[test]
 fn a_binding_is_reclaimed_when_its_agent_ends() {
@@ -612,16 +612,16 @@ fn a_binding_is_reclaimed_when_its_agent_ends() {
     bind_root(agent, subject);
     assert!(
         production_matrix().can_reply(subject),
-        "会话创建即声明主体行"
+        "智能体创建即声明主体行"
     );
     unbind_agent(agent);
     assert!(
         production_matrix().grants_of(subject).is_empty(),
-        "会话结束 ⇒ 登记随之消失（同寿）"
+        "智能体结束 ⇒ 登记随之消失（同寿）"
     );
 }
 
-/// **同一主体的两条会话登记互不覆盖寿命**：最近一次登记为准；较新的会话结束时，
+/// **同一主体的两条智能体登记互不覆盖寿命**：最近一次登记为准；较新的智能体结束时，
 /// 较老的那条登记重新生效，而不是连它一起消失。
 #[test]
 fn bindings_of_two_live_agents_outlive_each_other() {
@@ -629,13 +629,13 @@ fn bindings_of_two_live_agents_outlive_each_other() {
     let reader = "t-bind-shared-reader";
     let worker_holder = "t-bind-shared-worker";
 
-    bind_root(reader, subject); // 会话面缺省行（5 项）
+    bind_root(reader, subject); // 主智能体缺省行（5 项）
     assert!(production_matrix().can_reply(subject));
 
     bind_inheriting(worker_holder, subject, PRINCIPAL_WORKER); // 父 worker ⇒ 只剩产物能力
     assert!(
         !production_matrix().can_reply(subject),
-        "同一主体多会话登记时取最近一次"
+        "同一主体多智能体登记时取最近一次"
     );
 
     unbind_agent(worker_holder);
@@ -647,8 +647,8 @@ fn bindings_of_two_live_agents_outlive_each_other() {
     assert!(production_matrix().grants_of(subject).is_empty());
 }
 
-/// **同一会话改写身份 ⇒ 旧行不留**：绑定的生命周期单位是会话，不是主体；
-/// 会话从 A 改到 B 后，A 的行不能挂到会话结束。
+/// **同一智能体改写身份 ⇒ 旧行不留**：绑定的生命周期单位是智能体，不是主体；
+/// 智能体从 A 改到 B 后，A 的行不能挂到智能体结束。
 #[test]
 fn rebinding_a_agent_replaces_its_previous_identity_row() {
     let agent = "t-bind-switch-sess";
@@ -658,9 +658,12 @@ fn rebinding_a_agent_replaces_its_previous_identity_row() {
     bind_root(agent, second);
     assert!(
         production_matrix().grants_of(first).is_empty(),
-        "会话改写身份后，旧主体的行被撤掉"
+        "智能体改写身份后，旧主体的行被撤掉"
     );
-    assert!(production_matrix().can_reply(second), "新身份拿到会话面行");
+    assert!(
+        production_matrix().can_reply(second),
+        "新身份拿到主智能体行"
+    );
     unbind_agent(agent);
     assert!(production_matrix().grants_of(second).is_empty());
 }
@@ -764,7 +767,7 @@ fn an_empty_intersection_registers_a_denying_row() {
     );
 }
 
-/// **根不是委派**：已部署的根主体原样用自己的行，不拿会话面缺省去夹它。
+/// **根不是委派**：已部署的根主体原样用自己的行，不拿主智能体缺省去夹它。
 ///
 /// 反判据：对 `Scope::Root` 也走交集 ⇒ verifier / arbiter 的
 /// `assert.verification`（主智能体刻意不持，C15）会被夹成空行。
@@ -774,7 +777,7 @@ fn a_deployed_root_keeps_its_own_row() {
     assert_eq!(
         production_matrix().grant_names_of(PRINCIPAL_VERIFIER),
         vec![CAP_ASSERT_VERIFICATION.to_string()],
-        "根主体不被会话面缺省夹窄"
+        "根主体不被主智能体缺省夹窄"
     );
     bind_root("t-bind-arbiter-sess", PRINCIPAL_ARBITER);
     assert!(
@@ -870,14 +873,14 @@ fn all_principals_are_routable_ids() {
         );
     }
     for p in [PRINCIPAL_MAIN, PRINCIPAL_AUTONOMOUS, PRINCIPAL_REFLEX] {
-        assert_eq!(ns_of(p), Some("agent"), "`{p}` 属会话主体一族");
+        assert_eq!(ns_of(p), Some("agent"), "`{p}` 属智能体主体一族");
     }
     for p in [PRINCIPAL_USER, PRINCIPAL_TOOL_VDFS_WRITE] {
-        assert_ne!(ns_of(p), Some("agent"), "`{p}` 不属会话主体一族");
+        assert_ne!(ns_of(p), Some("agent"), "`{p}` 不属智能体主体一族");
     }
 }
 
-/// **两行工具主体登记进表**——今天写侧闸按会话主体判，这两行是**声明性**的；
+/// **两行工具主体登记进表**——今天写侧闸按智能体主体判，这两行是**声明性**的；
 /// 表里没有行就等于「工具不是主体」。
 #[test]
 fn tool_principals_have_declared_rows() {

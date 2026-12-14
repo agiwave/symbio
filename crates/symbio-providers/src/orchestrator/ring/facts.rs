@@ -55,7 +55,7 @@ impl FactKind {
 /// 债身份：端口名 + 欠债方派生的 id + 租约尝试号。
 ///
 /// `id` 由欠债方从产生这笔债的事实派生，环不生成、不计数；`attempt` 只由租约推进。
-/// 事实源本身绑定单一会话，同名债因此不会跨会话串台。
+/// 事实源本身绑定单一智能体，同名债因此不会跨智能体串台。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct DebtKey {
     /// 端口名（数据；环不解释）。拥有所有权：投影里的端口位来自入库身份，
@@ -188,7 +188,7 @@ impl<'a> FactView<'a> {
             .find(|f| f.kind.closes() && f.key.port.as_str() == port)
     }
 
-    /// 本会话里还开着的债（重放与门控都读它）。
+    /// 本智能体里还开着的债（重放与门控都读它）。
     ///
     /// 口径是 **(端口, id) 的最新 attempt**：一笔债的身份是 `(port, id, attempt)`，
     /// 但「还开着吗」只由最新 attempt 回答——attempt N 被 `retry` 指向 N+1 后不再算活。

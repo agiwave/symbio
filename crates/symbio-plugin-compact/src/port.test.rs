@@ -189,7 +189,7 @@ async fn a_missing_summary_fails_with_a_classified_fact() {
     assert!(why.contains("non_retryable_context_length"), "{why}");
     assert!(
         captured.lock().unwrap().is_empty(),
-        "失败不落世界事实（会话快照没有变）"
+        "失败不落世界事实（智能体快照没有变）"
     );
     assert_eq!(outcome.facts.len(), 1, "失败事实带一份可读材料");
     let payload = &outcome.facts[0];

@@ -42,7 +42,7 @@ impl: done
 | 落点 | 职责 |
 |---|---|
 | `mod.rs` | 模块声明与公共面收敛 |
-| `plugin.rs` + `plugin/{nodes,vdfs_catalog,vdfs_messages,vdfs_inbox,vdfs_provider,actions,round,words}.rs` | 插件装配：动作/路由分发、`traverse` 能力收集、VDFS 智能体节点树与路径模型、会话域协议词表 |
+| `plugin.rs` + `plugin/{nodes,vdfs_catalog,vdfs_messages,vdfs_inbox,vdfs_provider,actions,round,words}.rs` | 插件装配：动作/路由分发、`traverse` 能力收集、VDFS 智能体节点树与路径模型、智能体域协议词表 |
 | **编排驱动器不在本插件** | 轮的装配、派发与收尾归 `crates/symbio-providers/src/orchestrator/`（装配层持有的 `DriveRunner`，见 §1.4）；本插件只提供收件箱事实、投影与状态出口 |
 | `convergence.rs` | 广播出口：智能体运行态的唯一发射器与可恢复错误的收敛出口（3c-1 把存储句柄收成 `Convergence`，6b-③ 随留守层归位到插件根） |
 
@@ -52,15 +52,15 @@ impl: done
 
 | 域 | 落点 | 职责 |
 |---|---|---|
-| 会话读写 | `chat_agent.rs` + `chat_agent/{read,write}.rs` | 读路径：三层清理与 `User` 轮次对齐的上下文装配；写路径：保存边界（轮数对齐裁剪 / 历史工具链裁剪 / 归档配对清理） |
-| 变更入口 | `commands.rs` | 会话与消息的**写语义**：新建 / 覆盖 / 删除会话，改写 / 截断 / 清空消息。VDFS（`write` / `delete` / `action`）与编排入口都只是它的调用方——「谁能改会话」的答案只在这一处（模块头说明它为什么仍在 `impl AgentPlugin` 上） |
+| 智能体读写 | `chat_agent.rs` + `chat_agent/{read,write}.rs` | 读路径：三层清理与 `User` 轮次对齐的上下文装配；写路径：保存边界（轮数对齐裁剪 / 历史工具链裁剪 / 归档配对清理） |
+| 变更入口 | `commands.rs` | 智能体与消息的**写语义**：新建 / 覆盖 / 删除智能体，改写 / 截断 / 清空消息。VDFS（`write` / `delete` / `action`）与编排入口都只是它的调用方——「谁能改智能体」的答案只在这一处（模块头说明它为什么仍在 `impl AgentPlugin` 上） |
 | 转写 | `transcript.rs` + `transcript/{frames,deliver,publish,inbox,supplements,autonomous}.rs` | 消息级变更的**唯一写入点与发射器**、帧构造 / 日志合并 / 合帧窗口（`deliver.rs`）、**落库回包的唯一出口**（`publish.rs`——「谁落库、谁发帧」那条 §3.4 硬不变量，原先住在 `plugin.rs` 里，被切的两片因此反过来引用汇编层，归位理由见该文件头）、状态帧与删除帧出口、收件箱入队与消费挑选、轮边界把 n 条补充并成**一条** `User` 消息，且「取批 + 合并 + 成形」的整体同步单入口 `take_supplement_batch_sync` 也住在本域（`supplements.rs`——存储裁剪按 User 轮次计数，逐条追加会多吃掉保留预算；单入口归位见 [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构")），core 执行期转写写柄的桥 `compression_writer`（`transcript.rs`——驱动器不再把 `Arc<Mutex<Transcript>>` 持作字段，经本域构造的写柄落格）、自主开轮的落格窗口（`autonomous.rs`，写路径识别 `meta.trigger` 后经它开这一轮） |
 | 持久化 | `store/mod.rs` | 一种磁盘布局、一种驻留方式（落盘）；没有可切换的存储后端 |
 | 运行态 | `active.rs` + `runtime.rs` | `active.rs`：进程内运行态注册表（待消费请求、请求 id、中止信号、变更订阅）；`runtime.rs`：上一轮结局从生命周期事实折出的**投影**（[DE-001-核心架构](../../../../docs/003-design/001-核心架构.md "DE-001-核心架构") §5.2） |
 | 能力与选项收集 | `capabilities.rs` | `collect_capabilities`（工具）与 `collect_options`（选项字段）两个 traverse 收集器，同处一地 |
 | 心跳 | **不住本插件**：宿主注入的调度能力 | 空闲扫描与触发调度不在本插件；本插件只提供两处交接面：投递路径识别 `meta.trigger`（`plugin/nodes.rs::trigger_declaration`）与自主开轮的落格窗口（`transcript/autonomous.rs`） |
-| 选项 | `options/mod.rs` | 会话自有选项的字段声明（`build_option_definition`；收集器在 `capabilities.rs`） |
-| 工作目录 | `workdir/{mod,fs_watcher}.rs` | 会话工作目录的 VDFS 实现（`<根>/agent/<id>/workdir/<rel>`）与其下的文件系统监听 |
+| 选项 | `options/mod.rs` | 智能体自有选项的字段声明（`build_option_definition`；收集器在 `capabilities.rs`） |
+| 工作目录 | `workdir/{mod,fs_watcher}.rs` | 智能体工作目录的 VDFS 实现（`<根>/agent/<id>/workdir/<rel>`）与其下的文件系统监听 |
 | 消息变更事实 | `message_events.rs` | 「编辑 / 截断」入格的写方：`commands::patch_message` / `commands::truncate_messages` 经唯一写入口落事实，重建读路径不会让旧内容复活 |
 | 统计读数 | `stats.rs` | `agent.stats` 动作（`action(<agent_adr>, "agent.stats")`）的只读投影出口 |
 | worker 进展 | `worker_progress.rs` | Q3（worker 进展）的**唯一归属**：`WorkerProgress` 类型、旧落库读法（`progress_of`）与 WAL 读法（`progress_from_wal`）、逐子智能体编排的存储侧单入口 `for_agent`——驱动器只调这一个入口，「枚举 + 加载 + 复核 + 读法」这条链不在驱动器侧自拼 |
@@ -87,7 +87,7 @@ impl: done
 > [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构") 的边界评审。
 
 > 依赖方向是**规范不是机制**——本仓没有判定它的审计，由评审把持：编排层可以
-> 引用领域层，领域层不得反向引用编排层（`plugin.rs` / `orchestrator/` 即会话侧
+> 引用领域层，领域层不得反向引用编排层（`plugin.rs` / `orchestrator/` 即智能体侧
 > 编排层；驱动器侧的 `plugin.rs` / `chat_loop.rs` 同理）。跨插件引用规则由
 > [`scripts/audits/plugin-entry-audit.mjs`](../../../../scripts/audits/plugin-entry-audit.mjs)
 > 的 **E-009**（不引兄弟插件）与 **E-013**（loop 的 import 根 ⊆ [DE-001-核心架构](../../../../docs/003-design/001-核心架构.md "DE-001-核心架构") §4 闭族）
@@ -95,7 +95,7 @@ impl: done
 > 各判一遍（[`009-plugin-route-address.md`](../../../../docs/003-design/006-插件路由与地址.md "DE-006-插件路由与地址")
 > 只收地址类规则 E-001 ~ E-007）。
 
-**存量豁免（登记于此，只减不增）**——会话留守层的领域层当前仍引用的编排层符号及
+**存量豁免（登记于此，只减不增）**——智能体留守层的领域层当前仍引用的编排层符号及
 归位方向。评审新 PR 时对照此表：表外的领域层 → 编排层引用即违例。
 
 | 文件 | 符号 | 归位方向 |
@@ -110,7 +110,7 @@ impl: done
 
 ### 1.5 共享词表与本插件投影
 
-跨插件共享的参数表住平台 SDK；会话私有的实现与同源测试住本插件 `src/projections/`。
+跨插件共享的参数表住平台 SDK；智能体私有的实现与同源测试住本插件 `src/projections/`。
 归属按生产消费方分布确定，不按目录名保留第二份实现。
 
 | 落点 | 装什么 | 取用方 |
@@ -119,8 +119,8 @@ impl: done
 | `symbio_platform::sdk::round::node_build` | 内核规则 `result_node_id` 的既有转发路径 | `symbio-plugin-local` 经门面 |
 | `crate::projections` | 转写、分支、变更、省略、汇报记录、节点构造及测试期保真度判据 | 本插件生产代码与测试 |
 
-任务词汇面 `TaskVocab` 随唯一生产消费方归 `symbio-plugin-task::decl`，不再是会话共享词表。
-任务声明、派发机制与行为登记分别归 loop owner 和平台 SDK；它们不属于会话投影。
+任务词汇面 `TaskVocab` 随唯一生产消费方归 `symbio-plugin-task::decl`，不再是智能体共享词表。
+任务声明、派发机制与行为登记分别归 loop owner 和平台 SDK；它们不属于智能体投影。
 `prompt_fidelity` 没有生产消费方，只在测试构建中存在。
 
 ---

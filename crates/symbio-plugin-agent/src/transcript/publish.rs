@@ -5,7 +5,7 @@
 //!
 //! 它原先在 `plugin.rs` 里，于是被切的两片（驱动器、上下文）都反过来 `use super::plugin::`
 //! 拿它——那是  前置 P3 判据点名的
-//! 「跨片调用走表或端口」里最机械的一类：这个函数的真实依赖是**会话引擎**
+//! 「跨片调用走表或端口」里最机械的一类：这个函数的真实依赖是**智能体引擎**
 //! （`PersistentChatAgent::apply`）与**两条发布通道**（执行期 sink / 活跃名册），
 //! 插件那一格从未参与。owner 跟着真实依赖走，它就搬进转写域（消息级变更的唯一写入点与发射器）。
 //!
@@ -49,8 +49,8 @@ use symbio_platform::kernel::plugin::PluginError;
 /// 的地方则必然漏：建消息的写点有七八处（用户发言 / 助手正文 / 工具结果 / 压缩
 /// 记录 / 系统说明），漏一处就造出「有身份、没有身份」两种同义消息。
 ///
-/// `agent_principal` 是**本会话主体**，谁说话按 role 分：人（`user`）不随会话变，
-/// 其余都是本会话主体说的。
+/// `agent_principal` 是**本智能体主体**，谁说话按 role 分：人（`user`）不随智能体变，
+/// 其余都是本智能体主体说的。
 ///
 /// ## 用户发言那条为什么也在这个出口里
 ///
@@ -93,10 +93,10 @@ pub(crate) async fn append_and_publish(
 }
 
 /// 落库前补身份的**唯一执行点**：写方知道这一轮是谁在说话，只补**没标过**的——
-/// 转播进来的别的会话 / 子智能体消息带着自己的主体，不得被本会话覆盖（那是串主体）。
+/// 转播进来的别的智能体 / 子智能体消息带着自己的主体，不得被本智能体覆盖（那是串主体）。
 ///
-/// 人说的话是 `user`（会话外的一方，不随会话变），其余（助手正文、工具结果、
-/// 压缩记录、系统说明）都是本会话主体说的。见 [`append_and_publish`]：为什么补
+/// 人说的话是 `user`（智能体外的一方，不随智能体变），其余（助手正文、工具结果、
+/// 压缩记录、系统说明）都是本智能体主体说的。见 [`append_and_publish`]：为什么补
 /// 在落库这一个点上、而不是各处建消息时。
 fn attributed(m: cm::ChatNode, agent_principal: &str) -> cm::ChatNode {
     if m.principal.is_some() {
@@ -104,7 +104,7 @@ fn attributed(m: cm::ChatNode, agent_principal: &str) -> cm::ChatNode {
     }
     use symbio_platform::kernel::chat::principal::Principal;
     let mut out = m;
-    // 未标身份的节点回落到本会话主体（人的话与工具结果在构造期已写入 principal，
+    // 未标身份的节点回落到本智能体主体（人的话与工具结果在构造期已写入 principal，
     // 走不到这里）。
     out.principal = Principal::try_from_adr(agent_principal);
     out

@@ -66,7 +66,7 @@ fn main_entry_resolves_to_the_bound_instance() {
     );
 }
 
-/// 空闲查询是**查询口**，不是装配层的状态副本：空闲会话立即返回。
+/// 空闲查询是**查询口**，不是装配层的状态副本：空闲智能体立即返回。
 ///
 /// 等待体（`wait_idle`）与三个状态位住在 `symbio_runtime::host` 的 `KickState`；这里只验
 /// 装配侧能经登记入口找到那份实例——找不到入口时静默返回，找到时由宿主的等待体
@@ -90,7 +90,7 @@ async fn settled_port_resolves_the_registered_entry() {
         super::settled("port-idle"),
     )
     .await
-    .expect("空闲会话的查询口必须立即返回（等待体读的是宿主的 KickState）");
+    .expect("空闲智能体的查询口必须立即返回（等待体读的是宿主的 KickState）");
 }
 
 fn key() -> DriveKey {
@@ -108,7 +108,7 @@ fn key() -> DriveKey {
 
 /// 停摆落一条机制事实：种类 / 载荷 / 溯源锚 / 写方主体都对得上。
 ///
-/// 写方主体由**声明表**给（`driver.stalled` 声明为 `@principal`），解析成会话主体；
+/// 写方主体由**声明表**给（`driver.stalled` 声明为 `@principal`），解析成智能体主体；
 /// 不再有第二条「直接拿 `principal_of` 当 owner」的写口。
 #[test]
 fn safety_valve_lands_one_mechanism_fact() {
@@ -145,12 +145,12 @@ fn safety_valve_lands_one_mechanism_fact() {
     assert_eq!(stall.produced_by, Some(0), "溯源锚指落格前的最后一条");
     assert!(
         stall.actor.contains("agent/agent-1"),
-        "写方是会话主体，不是匿名：{}",
+        "写方是智能体主体，不是匿名：{}",
         stall.actor
     );
 }
 
-/// 归属只由声明表决定：`driver.stalled` 声明成会话主体哨兵，落格时解析成会话主体。
+/// 归属只由声明表决定：`driver.stalled` 声明成智能体主体哨兵，落格时解析成智能体主体。
 ///
 /// 若哪天把它改成 `.owned(symbio_plugin_api::PRINCIPAL_USER)`，这条会在「声明仍是哨兵」的断言处先红
 /// ——改归属必须同时改这条用例，那是显式的架构动作，不是一次顺手。
@@ -161,7 +161,7 @@ fn stall_owner_comes_from_the_declaration_table() {
     assert_eq!(
         frozen.event_writer(EVENT_DRIVER_STALLED),
         Some(OWNER_PRINCIPAL),
-        "`driver.stalled` 必须声明成会话主体哨兵"
+        "`driver.stalled` 必须声明成智能体主体哨兵"
     );
 
     let source = MemoryStore::<Fact>::default();
@@ -176,6 +176,6 @@ fn stall_owner_comes_from_the_declaration_table() {
     assert_eq!(
         facts[0].actor,
         symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-9"),
-        "哨兵解析成会话主体（与 AgentFactSource::append 同一个函数）"
+        "哨兵解析成智能体主体（与 AgentFactSource::append 同一个函数）"
     );
 }

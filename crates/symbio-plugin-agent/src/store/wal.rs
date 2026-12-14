@@ -1,10 +1,10 @@
-//! `store = wal` —— 会话的持久化事实源
+//! `store = wal` —— 智能体的持久化事实源
 //!
 //! ## 为什么实现在这里，而端口在 core
 //!
 //! `Store` 是机制层的**端口**（append / range / head，F1
 //! 冻结），它只规定「一个事实源要守的五条语义」，不认识 JSONL、不认识 `.lock`、
-//! 不认识 `transcripts/wal-archive`。那些是**一种磁盘布局**的细节，而只有会话需要
+//! 不认识 `transcripts/wal-archive`。那些是**一种磁盘布局**的细节，而只有智能体需要
 //! 这种布局 ⇒ 细节住在使用方。分层判据收成编译边界：core 不再导出本类型，
 //! 任何别的插件想拿 WAL 去自己开一个事实源，**写不出来**
 //!
@@ -41,7 +41,7 @@
 //! ### 锁为什么落在旁挂文件、而不是 WAL 文件自身
 //!
 //! 这是 Windows 逼出来的（实测，非偏好）：`LockFileEx` 是**强制锁**——它不只拦
-//! 别的写者，也拦**别的句柄的读**。把锁打在 WAL 上，会话进行中的读数口
+//! 别的写者，也拦**别的句柄的读**。把锁打在 WAL 上，智能体进行中的读数口
 //! （[`stats`](../stats.rs) 会在任意时刻 `open_readonly`
 //! 同一文件）会直接 `ERROR_LOCK_VIOLATION`。Unix 的 `flock` 是劝告锁、没有这个
 //! 问题，但两平台必须同一套语义，所以锁打在一个**只有写者会碰**的旁挂文件上：
@@ -181,7 +181,7 @@ impl WalInner {
     ///
     /// ## 拒 / 降级的分界
     ///
-    /// 分界不是「哪条更严重」，而是**拒绝会不会把会话钉死**：
+    /// 分界不是「哪条更严重」，而是**拒绝会不会把智能体钉死**：
     ///
     /// | 判据 | 处置 | 理由 |
     /// |---|---|---|
@@ -226,13 +226,13 @@ fn lock_path(wal: &Path) -> PathBuf {
     wal.with_file_name(name)
 }
 
-/// 归档段的存放目录（相对 WAL 所在目录）：`<会话目录>/transcripts/wal-archive`。
+/// 归档段的存放目录（相对 WAL 所在目录）：`<智能体目录>/transcripts/wal-archive`。
 ///
-/// `transcripts` 这一段取自 [`paths::TRANSCRIPTS_SUBDIR`]——那是会话布局的公共词汇，
+/// `transcripts` 这一段取自 [`paths::TRANSCRIPTS_SUBDIR`]——那是智能体布局的公共词汇，
 /// 只定义一次；`wal-archive` 这一段是本模块自己的布局，读侧（`range`）与写侧
 /// （`archive_before`）共用同一个拼法。
 ///
-/// 放在 `transcripts/` 之下而不是与会话文件同级：VDFS 智能体树是**显式构造**的
+/// 放在 `transcripts/` 之下而不是与智能体文件同级：VDFS 智能体树是**显式构造**的
 /// （不走 `read_dir`），故这个子目录不会漏进前端的文件列表。
 fn archive_dir_of(wal_dir: &Path) -> PathBuf {
     wal_dir.join(paths::TRANSCRIPTS_SUBDIR).join("wal-archive")
@@ -291,7 +291,7 @@ impl WalStore {
         Ok(Self::build(path, events, writer))
     }
 
-    /// 事实源所在目录（= 会话目录）。
+    /// 事实源所在目录（= 智能体目录）。
     ///
     /// 只给 agent 域内用：寄存区要落在**它等着落进的那条 WAL 旁边**，路径由句柄
     /// 自己给出，调用方不必重新派生一遍布局（重新派生 = 第二份布局知识，
@@ -303,7 +303,7 @@ impl WalStore {
 
     /// 本实例是否持有写者令牌：`open` 拿到锁 ⇒ `true`；降级实例与 `open_readonly` ⇒ `false`。
     ///
-    /// 只给会话域内的**补落闸门**用（`AgentStore::drain_parked`）：寄存的变更只能由
+    /// 只给智能体域内的**补落闸门**用（`AgentStore::drain_parked`）：寄存的变更只能由
     /// 持令牌的实例补落。降级实例既补不进事实源（`NotTheWriter`），还会顺手清掉
     /// 对方正在写的 `.staged` 半件与读不出的寄存件（`drain_parked` 的清理分支）。
     /// 令牌身份不能靠试写来问：试写会真的抛 `NotTheWriter`，而这里问的是
@@ -315,7 +315,7 @@ impl WalStore {
     /// **只读**打开：只解析，不动文件、不取令牌。
     ///
     /// 与 `open` 的差别只在「谁有资格写」：恢复（截断未提交尾行）
-    /// 是**写方**的语义，读方不能顺手做——读数口在会话进行中随时可能被调用，
+    /// 是**写方**的语义，读方不能顺手做——读数口在智能体进行中随时可能被调用，
     /// 而写点恒在当前 EOF：读方若在写方落一行的中途截断了它，剩下的字节会接在
     /// 被截掉的位置之后 ⇒ 那一行静默损坏。解析器仍是同一个（`replay`），
     /// 未提交尾行同样丢弃，只是**不改文件**；已提交的坏行仍使打开失败。
@@ -629,7 +629,7 @@ impl Store for WalStore {
         event.assign_seq(seq);
         // 与 `assign_seq` 同点收口（且在序列化**之前**——盘上落的是兜底后的形态）：
         // 没带时刻的事件以落格时刻为准，事实源里不出现 `ts = 0` 的事件
-        // （`d781a6c7` 号会话 548 个事件全 ts=0 的教训，见 trait 方法文档）。
+        // （`d781a6c7` 号智能体 548 个事件全 ts=0 的教训，见 trait 方法文档）。
         event.fallback_timestamp(symbio_plugin_api::clock_now_ms());
         let line = serde_json::to_vec(&event).expect("事件序列化失败（serde 不可能败于自有类型）");
         let mut file = std::fs::OpenOptions::new()

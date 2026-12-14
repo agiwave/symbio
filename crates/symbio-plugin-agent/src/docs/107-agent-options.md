@@ -1,20 +1,20 @@
 ---
 kind: design
 id: DE-107-agent-options
-title: 智能体选项 = 会话配置表单
+title: 智能体选项 = 智能体配置表单
 status: active
 created: 2026-09-23
 impl: done
 ---
 
-# 智能体选项 = 会话配置表单
+# 智能体选项 = 智能体配置表单
 
 状态：现行规范
-范围：会话页输入区下方的「选项栏」与智能体详情页的可修改项（**同一批字段、两种渲染形态**）
-关联：`docs/003-design/009-VDFS规范.md`（`node.schema` 详情方言）、
+范围：智能体页输入区下方的「选项栏」与智能体详情页的可修改项（**同一批字段、两种渲染形态**）
+关联：`docs/003-design/009-资源树规范.md`（`node.schema` 详情方言）、
 `crates/symbio-platform/src/kernel/present/detail.rs`（`DetailDefinition` / `DetailField` 方言权威定义）、
 `crates/symbio-platform/src/sdk/capability/option.rs`（选项读协议 `capability_option_fields`；收集管线 `collect_options` 在 `crates/symbio-plugin-agent/src/capabilities.rs`）、
-`crates/symbio-plugin-agent/src/options/mod.rs`（选项宿主：会话自有字段的声明）、
+`crates/symbio-plugin-agent/src/options/mod.rs`（选项宿主：智能体自有字段的声明）、
 `packages/ui/src/schemas/adrForm.ts`（前端方言 + 条件求值 / 紧凑取值规则）、
 `packages/ui/src/composables/useAgentOptionBar.ts` + `packages/ui/src/components/chat/ChatOptionBar.vue`
 （前端唯一实现）
@@ -28,12 +28,12 @@ impl: done
 ## 1. 目标与不变量
 
 智能体选项（工作目录 / 智能体 / Model / 运行模式 / 风险等级 / 心跳任务……）
-**就是会话配置表单的字段**。同一份 `DetailDefinition` 有两个消费方：
+**就是智能体配置表单的字段**。同一份 `DetailDefinition` 有两个消费方：
 
 - **选项栏**（输入区下方）——紧凑渲染形态：一排按钮 + 一层候选菜单；
 - **智能体详情页**（`DetailForm`）——纵向表单渲染形态。
 
-「新建会话」与「打开智能体详情」进入的是**同一份定义**，不只是同一个渲染器。
+「新建智能体」与「打开智能体详情」进入的是**同一份定义**，不只是同一个渲染器。
 
 新增一个选项时，只需：
 
@@ -72,15 +72,15 @@ impl: done
 | 通路 | 载体 | 为什么在这里 |
 |---|---|---|
 | 定义 | `node.schema`（已落盘）/ `new_type.schema`（草稿） | 与模型 / 智能体 / SKILL 的新建表单同一套下发方式——列表项自带 `schema`，谁手上有那个节点谁就能渲染 |
-| 当前值 | `node.attributes.metadata` | 值本来就是会话状态；metadata 是它的既有归处 |
-| 落库 | `vdfs.write` | 会话的写通道早已统一到 VDFS；选项不该另开一条 |
+| 当前值 | `node.attributes.metadata` | 值本来就是智能体状态；metadata 是它的既有归处 |
+| 落库 | `vdfs.write` | 智能体的写通道早已统一到 VDFS；选项不该另开一条 |
 
 **定义只挂两处载体，`stat` 不挂**：`list`（清单，逐项复用同一份）与
 根节点的 `new_type`（草稿）。`stat` 是热路径（每次变更通知都会重读），而定义要经
 一次全项目广播（含 agent 目录扫描）——挂上去等于给热路径加一次目录 I/O。
 
-**定义与会话无关**：它只声明「有哪些字段、候选有哪些、什么条件禁用」，既不带当前
-值，也不问「是哪个会话」。因此同一份定义在「新建草稿」与「已落盘会话」两个载体上
+**定义与智能体无关**：它只声明「有哪些字段、候选有哪些、什么条件禁用」，既不带当前
+值，也不问「是哪个智能体」。因此同一份定义在「新建草稿」与「已落盘智能体」两个载体上
 **逐字节相同**，`default` 也始终表示「后端的缺省回落」而非当前值
 （`crates/symbio-plugin-agent/src/options/mod.rs::build_option_definition` 用**空的请求上下文**收集，
 签名里没有 `ctx`）。
@@ -116,7 +116,7 @@ impl: done
 - `message_count`（节点属性）与 `workdir`（字段值）可以写在同一个 `all` 里；
 - **草稿节点没有任何属性**。判定「已有对话历史」必须用 `truthy: true`
  （对缺席键求值 `false`），**不能**用 `not_equals: 0`（对缺席键求值 `true`
- ——那会让新建会话一上来就把工作目录锁死）。这是这条规则最容易踩的坑，
+ ——那会让新建智能体一上来就把工作目录锁死）。这是这条规则最容易踩的坑，
  已在 `crates/symbio-plugin-agent/src/options/tests.rs` 钉死。
 
 求值与紧凑取值的唯一实现在 `packages/ui/src/schemas/adrForm.ts`
@@ -161,7 +161,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
  按 `order` 稳定排序。
 - `order` **不下发**：它只是收集层排序用的号段，前端收到的是已排好序的数组
  ——数组序 = 展示序，比「各自按 order 再排一次」是更强的保证。
-- 收集**无状态**：产物是「有哪些字段 + 候选有哪些」的**声明**，不含任何会话
+- 收集**无状态**：产物是「有哪些字段 + 候选有哪些」的**声明**，不含任何智能体
  状态；不缓存只是因为候选集来自运行期数据（agent 目录 / provider 表）。
 
 ### 5.2 order 号段约定
@@ -190,8 +190,8 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
  `put(CapabilityRow::option(order, field))`。
 
 ⚠️ **不要回填「当前选中值」**：值随节点 `attributes.metadata` 下发，前端按
-`field.key` 自取；「值 → 标签」由 `field.options` 承担。贡献方读会话状态来算当前值
-是旧形态的遗留做法（也是旧形态需要宿主注入会话标识 / 模型标识的原因），
+`field.key` 自取；「值 → 标签」由 `field.options` 承担。贡献方读智能体状态来算当前值
+是旧形态的遗留做法（也是旧形态需要宿主注入智能体标识 / 模型标识的原因），
 新形态下**没有理由**。唯一例外是 `default` 需要后端解析链的结论时（如 Model 的
 「生效 Provider = 请求显式 > 默认」——只有后端知道默认是哪个），此时把**结论**
 写进 `default`，而不是写当前值。
@@ -204,10 +204,10 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 
 - `fields`：把定义拍平成有序字段数组（`sections[].fields`）；
 - `save(key, value)`：**唯一**的落库入口——
- - 会话态：`updateAgent(id, { [key]: value })`
+ - 智能体态：`updateAgent(id, { [key]: value })`
  （内部走 `vdfs.write(<根>/agent/<id>, {"metadata": …})`），随后把同一份补丁
- **镜射**进会话 store（`applyAgentMetadataPatch`）做即时回显；
- - 草稿态：缓冲进 `draftMetadata`，由新建流程在创建会话时一次写入。
+ **镜射**进智能体 store（`applyAgentMetadataPatch`）做即时回显；
+ - 草稿态：缓冲进 `draftMetadata`，由新建流程在创建智能体时一次写入。
 
 **没有网络层**：本文件不发任何请求去「拉选项」——定义随节点来，值随节点来。
 
@@ -230,29 +230,29 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 按钮」，不是纵向表单；需要完整表单编辑的字段请用 `widget = "form"` 包一层。
 
 `disabled_when` 命中 ⇒ 按钮置灰且不响应点击；`busy` 期间整条选项栏禁用
-（避免并发写同一会话）。
+（避免并发写同一智能体）。
 
 ### 6.3 `OptionFormDialog` 与 `DetailForm` 的 `option` 绑定
 
 - `DetailForm` 的绑定模式 `option`（与 `upload` / `info` 并列）：
  **预填**自传入的字段值，**保存** `emit('option-save', 字段值)`——纯字段值、
- 不含 id、不经资源侧的 `write` 校验（保存目标是会话状态，不是某个资源）。
+ 不含 id、不经资源侧的 `write` 校验（保存目标是智能体状态，不是某个资源）。
 - 序列化差异：`upload` 绑定跳过 `visible_when` 不满足的字段（互斥字段不落库）；
  `option` 绑定保存**全部字段**——表单选项对应一份**完整配置对象**（如心跳任务：
  关闭开关不得丢失间隔 / 提示词）。
 - 关闭入口由 `OptionFormDialog` 注入一个机制动作 `cancel`（复用统一动作区，
  避免叠加外框 header 与 `DetailForm` 已有 header 冲突）。
 
-### 6.4 草稿态（新建会话前）
+### 6.4 草稿态（新建智能体前）
 
-新建会话前尚无 `agent_adr`，没有落库目标：
+新建智能体前尚无 `agent_adr`，没有落库目标：
 
-- 定义来自 `<根>/agent` 的 `new_type.schema`，与已落盘会话**同一份**，
+- 定义来自 `<根>/agent` 的 `new_type.schema`，与已落盘智能体**同一份**，
  选项栏照常完整渲染；
 - 用户的每次选择由 `useAgentOptionBar` 缓冲为 `draftMetadata`；
-- 创建会话时把该补丁**整体透传**给 `createAgent(metadata)`，与后端浅合并语义
+- 创建智能体时把该补丁**整体透传**给 `createAgent(metadata)`，与后端浅合并语义
  一致——**前端不解释字段名**；
-- 进入真实会话后缓冲失效，值改由节点 metadata 回读。
+- 进入真实智能体后缓冲失效，值改由节点 metadata 回读。
 
 ## 7. 图标
 
@@ -267,10 +267,10 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
  硬编码选项、不得为单一选项新增协议端点、不得引入第二条选项通道。
 - **禁止业务字段外泄**：前端不得出现业务字段名（`workdir` / `model_adr` /
  `sandbox_adr` / `risk_level` / `mode` / `heartbeat`…）——这些只应出现在后端
- 与「会话 store 的既有读取器」中。
-- **失败降级**：收集失败 / 定义缺席不阻断会话页；选项栏退化为空（不得报错弹窗阻塞）。
+ 与「智能体 store 的既有读取器」中。
+- **失败降级**：收集失败 / 定义缺席不阻断智能体页；选项栏退化为空（不得报错弹窗阻塞）。
 - **顺序稳定**：新增贡献方必须遵守 order 号段；相同 order 保持注册序。
-- **定义与值分离**：定义不得携带当前值，也不得依赖会话上下文——否则草稿态与
+- **定义与值分离**：定义不得携带当前值，也不得依赖智能体上下文——否则草稿态与
  详情态会拿到不同的定义，「两处共用一份」的保证就没了。
 
 ## 9. 范例（实例，非机制组成部分）
@@ -280,7 +280,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 `widget = "path"`、`pick = "directory"`、`icon = "folder"`；
 `options = [{ value: "", label: "未选择目录" }]` 供未设置时显示。
 已绑定目录**且已有对话历史**时经 `disabled_when` 置灰（换目录会混淆上下文，
-须新建会话）——锁语义由后端声明，前端不判断消息数。
+须新建智能体）——锁语义由后端声明，前端不判断消息数。
 
 ### 9.2 风险等级 / 运行模式（`select`）
 
@@ -303,9 +303,9 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
  表单只剩开关、看不到任何可填参数。恒可见还允许「先填参数、再开开关、一次保存」
  （`option` 绑定保存**全部字段**，关开关不丢参数）；
 - `default` = 子对象缺省配置（未启用 / 300 秒 / 空提示词 / 携带历史）：
- 未配置过心跳的会话因此显示「未开启」而不是把字段名印在按钮上；
+ 未配置过心跳的智能体因此显示「未开启」而不是把字段名印在按钮上；
 - 子表单字段的 `interval_seconds` 缺省值与子对象缺省值**同源**（一个常量），
  两处各写一个数字迟早会漂（已有断言）。
 
 > **不单设「立即心跳」按钮**：它的作用与「在输入框里直接发一条消息」完全重复——
-> 心跳的实质就是往会话发一轮提示词，用户想立刻做一次，在输入框发即可。
+> 心跳的实质就是往智能体发一轮提示词，用户想立刻做一次，在输入框发即可。

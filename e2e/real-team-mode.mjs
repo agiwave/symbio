@@ -23,12 +23,12 @@
  *
  * ## 场景与判定（全部读生产出口，不读内部状态）
  *
- * - **场景 A（树形委派团队）**：主会话（主体 `agent/main`）经 `agent_run` 委派
- *   `researcher` 智能体完成实际任务。判定：子智能体落盘且归档在父会话 `agents/`
+ * - **场景 A（树形委派团队）**：主智能体（主体 `agent/main`）经 `agent_run` 委派
+ *   `researcher` 智能体完成实际任务。判定：子智能体落盘且归档在父智能体 `agents/`
  *   子目录；事实源 `commitment.opened` + `commitment.released`（守约）；
  *   `agent/stats` 声誉列 `offered=1 / kept=1 / broken=0`；`invariants` 为空；
  *   工具结果带回 `[subagent_agent_adr]`。
- * - **场景 B（对等协作轮）**：对等会话（主体 `agent/peer-b`，登记窄行）经收件箱
+ * - **场景 B（对等协作轮）**：对等智能体（主体 `agent/peer-b`，登记窄行）经收件箱
  *   收一条带 `metadata.source_principal = 'vap://agent/main'` 的消息，对等体用真实模型
  *   跑一轮委托。判定：`artifact.added` 的作者 = 对等主体（产物收束）；
  *   事实源 `commitment.opened` + `commitment.released`；声誉列
@@ -62,7 +62,7 @@ import {
 } from './helpers.mjs';
 import { loadRealProvider, requireServer } from './real-provider.mjs';
 
-/** 会话事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同口径）。 */
+/** 智能体事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同口径）。 */
 const V2_WAL = 'v2-events.wal';
 
 const MAIN_SID = 'real-team-main';
@@ -111,7 +111,7 @@ async function waitRoundSettled(api, aid, principal, what) {
   );
 }
 
-/** 父会话 `agents/` 子目录下的子智能体 id 列表（存储归档位置，磁盘判据）。 */
+/** 父智能体 `agents/` 子目录下的子智能体 id 列表（存储归档位置，磁盘判据）。 */
 function childAgentDirs(homedir, aid) {
   const base = join(homedir, 'agent', aid, 'agents');
   try {
@@ -202,18 +202,18 @@ try {
   await api.waitGatewayReady(20_000, ' real-team');
 
   if (SCENARIO === 'a') {
-  // ── 场景 A：树形委派团队（主会话 → agent_run → researcher 子智能体）────────────
-  console.error('[real] 场景 A：主会话经 agent_run 委派 researcher …');
+  // ── 场景 A：树形委派团队（主智能体 → agent_run → researcher 子智能体）────────────
+  console.error('[real] 场景 A：主智能体经 agent_run 委派 researcher …');
   await createAgent(api, MAIN_SID, { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' });
   const sentA = await postMessage(api, MAIN_SID, MAIN_Q);
-  assertEq(sentA.status, 200, `主会话收件箱写入应受理（${JSON.stringify(sentA.body)?.slice(0, 200)}）`);
-  await waitRoundSettled(api, MAIN_SID, agentAdr('main'), '场景 A 主会话委托轮收尾');
+  assertEq(sentA.status, 200, `主智能体收件箱写入应受理（${JSON.stringify(sentA.body)?.slice(0, 200)}）`);
+  await waitRoundSettled(api, MAIN_SID, agentAdr('main'), '场景 A 主智能体委托轮收尾');
 
   const statsA = await statsOf(api, MAIN_SID);
   const repA = repOf(statsA, agentAdr('main'));
   assert(repA, `声誉列应有 vap://agent/main 条目（实际: ${JSON.stringify(statsA?.reputation)}）`);
   assertEq(repA.offered, 1, '真实委托恰好立约一次');
-  assertEq(repA.kept, 1, '子会话成功 ⇒ 守约（kept）');
+  assertEq(repA.kept, 1, '子智能体成功 ⇒ 守约（kept）');
   assertEq(repA.broken, 0, '无违约');
   assertEq(statsA.invariants.length, 0, `不变量清单为空（实际: ${JSON.stringify(statsA.invariants)}）`);
 
@@ -222,17 +222,17 @@ try {
   assert(mainWal.some((e) => e.kind === 'commitment.released'), '事实源应有 commitment.released');
 
   const kidsA = childAgentDirs(hd.homedir, MAIN_SID);
-  assertEq(kidsA.length, 1, `恰好一个子会话归档在父会话 agents/ 下（实际: ${JSON.stringify(kidsA)}）`);
+  assertEq(kidsA.length, 1, `恰好一个子智能体归档在父智能体 agents/ 下（实际: ${JSON.stringify(kidsA)}）`);
   const childMsgs = await readAgentMessages(api, kidsA[0]);
-  assert(childMsgs.length >= 2, `子会话转写应有委托消息与产出（实际 ${childMsgs.length} 条）`);
+  assert(childMsgs.length >= 2, `子智能体转写应有委托消息与产出（实际 ${childMsgs.length} 条）`);
   const mainMsgs = await readAgentMessages(api, MAIN_SID);
   const mainJoined = JSON.stringify(mainMsgs);
-  assert(mainJoined.includes('subagent_agent_adr'), '主会话工具结果应带回 [subagent_agent_adr]');
-  console.error(`[real] 场景 A ✓（子会话 ${kidsA[0]}，声誉 kept=${repA.kept}）`);
+  assert(mainJoined.includes('subagent_agent_adr'), '主智能体工具结果应带回 [subagent_agent_adr]');
+  console.error(`[real] 场景 A ✓（子智能体 ${kidsA[0]}，声誉 kept=${repA.kept}）`);
 
   console.log('\n══ 团队模式真实环境验证（LMStudio）══');
   console.log(`  provider: ${cfg.id} → ${cfg.api_base} · 模型 ${cfg.model}`);
-  console.log(`  场景 A 树形委派: ✓ 主会话立约/守约，子会话 ${kidsA[0]} 落盘`);
+  console.log(`  场景 A 树形委派: ✓ 主智能体立约/守约，子智能体 ${kidsA[0]} 落盘`);
   console.log('  判定出口: 退出码 / agent/stats（声誉列 + invariants）/ 事实源 WAL / 转写');
   } else {
   // ── 场景 B：对等协作轮（peer-b 窄行主体，收件箱 + 来源主体）──────────────────
@@ -265,7 +265,7 @@ try {
   assert(peerWal.some((e) => e.kind === 'commitment.released'), '事实源应有 commitment.released');
 
   const kidsB = childAgentDirs(hd.homedir, PEER_SID);
-  assert(kidsB.length >= 1, `对等体委托的子会话应落盘（实际: ${JSON.stringify(kidsB)}）`);
+  assert(kidsB.length >= 1, `对等体委托的子智能体应落盘（实际: ${JSON.stringify(kidsB)}）`);
   console.error(`[real] 场景 B ✓（声誉 kept=${repB.kept} broken=${repB.broken} score=${repB.score}）`);
 
   console.log('\n══ 团队模式真实环境验证（LMStudio）══');

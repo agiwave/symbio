@@ -10,7 +10,7 @@
  *   「关掉确认框」和「打开速查表」，用户看到的是焦点乱跳）；
  * - **`when` 不成立 ⇒ 不吞键**：智能体挂载点没认出来时 `Cmd+N` 必须原样还给浏览器，
  *   而不是变成一条什么都不做的死键；
- * - 新建会话的目标地址是**认出来的**（`ensureAgentMountDir`），不是写死的
+ * - 新建智能体的目标地址是**认出来的**（`ensureAgentMountDir`），不是写死的
  *   `/agent`——段名由后端 provider 决定，写死会在改名时静默跳空目录。
  *
  * ⚠️ 每个用例都必须 `unmount`：登记表是模块级单例，上一用例留下的绑定会
@@ -60,14 +60,14 @@ vi.mock('@/services/adr', () => ({
   listAdr: vi.fn(async (_reason: unknown, path?: string) => ({
     items: hoisted.listByPath[path ?? ''] ?? [],
   })),
-  // 会话空间登记前会 stat 一次节点自述，确认它真是智能体挂载点。
+  // 智能体空间登记前会 stat 一次节点自述，确认它真是智能体挂载点。
   statAdr: vi.fn(async () => ({ new_type: { ext: 'agent' } })),
 }))
 // 智能体挂载点：Cmd+N 的前提。让它由用例决定认不认得出来。
 vi.mock('@/services/adrScheme', () => ({
   ensureAgentMountDir: () =>
     hoisted.agentDir === null
-      ? Promise.reject(new Error('会话挂载点未找到'))
+      ? Promise.reject(new Error('智能体挂载点未找到'))
       : Promise.resolve(hoisted.agentDir),
 }))
 vi.mock('@/services/home', () => ({ getWorkspacePath: vi.fn(async () => ({ path: '/tmp/w' })) }))
@@ -189,7 +189,7 @@ describe('全局地标与跳转', () => {
 })
 
 describe('实时订阅登记', () => {
-  it('零会话不登记；首个会话出现后按挂载目录字符串登记三个消费端', async () => {
+  it('零智能体不登记；首个智能体出现后按挂载目录字符串登记三个消费端', async () => {
     const w = await bench()
     expect(statAdr).not.toHaveBeenCalled()
 
@@ -309,14 +309,14 @@ describe('全局键（外壳这张表）', () => {
     expect(commands.map((c) => c.key)).toEqual(['settings:appearance'])
   })
 
-  it('★ Cmd+N 推**认出来的**会话目录；目的地就是那一类目录（工作台自动铺草稿）', async () => {
+  it('★ Cmd+N 推**认出来的**智能体目录；目的地就是那一类目录（工作台自动铺草稿）', async () => {
     const w = await bench()
 
     await press(w, { key: 'n', ctrlKey: true })
     expect(hoisted.push).toHaveBeenCalledWith('/agent')
   })
 
-  it('★ 会话挂载点认不出 ⇒ 键仍归应用（不把 Ctrl+N 还给浏览器弹新窗口），但不导航', async () => {
+  it('★ 智能体挂载点认不出 ⇒ 键仍归应用（不把 Ctrl+N 还给浏览器弹新窗口），但不导航', async () => {
     hoisted.agentDir = null
     const w = await bench()
 

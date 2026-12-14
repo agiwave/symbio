@@ -9,7 +9,7 @@ impl: done
 
 # Web 插件
 
-Web 工具集：提供网络检索能力，经 `traverse` 向会话贡献工具。
+Web 工具集：提供网络检索能力，经 `traverse` 向智能体贡献工具。
 
 ## 工具
 

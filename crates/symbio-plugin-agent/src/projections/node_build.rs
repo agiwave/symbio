@@ -40,7 +40,7 @@ pub const SURFACE_REPLY: &str = "reply";
 /// （轮根下的正文子 + 载荷 `meta` 带 `surface` / `reason`），不是第三种节点。
 ///
 /// `principal` 是**这条发言是谁说的**（身份只写一份）。对话面文本恒由
-/// 本会话主体产出，调用方从请求上下文取 `request_principal`（`authz` 域，控制面）。
+/// 本智能体主体产出，调用方从请求上下文取 `request_principal`（`authz` 域，控制面）。
 pub fn dialog_node(
     text: &str,
     reason: &str,
@@ -152,7 +152,7 @@ pub fn llm_build_tool_message(
         id: msg_id.unwrap_or_else(llm_short_id),
         parent_id: Some(tool_call_id.into()),
         // 结果节点归**工具自己**一族：名字未知（协议级失败）时仍是「一条工具结果」，
-        // 用 `legacy/unknown` 这个可路由的兜底地址承载族——不能退回会话主体，
+        // 用 `legacy/unknown` 这个可路由的兜底地址承载族——不能退回智能体主体，
         // 否则同一张卡片会按「助手说的话」呈现（身份只写一份）。
         principal: Some(
             tool_name

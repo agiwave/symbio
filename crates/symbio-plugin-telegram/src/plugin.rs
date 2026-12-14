@@ -39,7 +39,7 @@ fn config_definition() -> DetailDefinition {
                 "BotFather 签发的访问令牌",
                 "123456:ABC-DEF...",
             ),
-            DetailField::text("chat_id", "默认 Chat ID", "未指定时按会话推送"),
+            DetailField::text("chat_id", "默认 Chat ID", "未指定时按智能体推送"),
             DetailField::text(
                 "api_base",
                 "API 基址",
@@ -48,7 +48,7 @@ fn config_definition() -> DetailDefinition {
             DetailField::toggle(
                 "poll_enabled",
                 "接收消息",
-                "轮询更新，把用户消息交给会话处理",
+                "轮询更新，把用户消息交给智能体处理",
                 d.poll_enabled,
             ),
             // 游标是运行态事实，但它必须与 chat_id 存在同一个 owner 里（`PLUGIN.yml`），
@@ -402,7 +402,7 @@ impl TelegramPlugin {
 
     /// 处理单个更新
     ///
-    /// `client` / `api_url` 按**值**收（而不是借用）：本方法把整轮会话调用交给
+    /// `client` / `api_url` 按**值**收（而不是借用）：本方法把整轮智能体调用交给
     /// 一个后台任务（见下），任务必须 `'static`。
     #[allow(clippy::too_many_arguments)]
     async fn process_update(
@@ -451,7 +451,7 @@ impl TelegramPlugin {
             text.chars().take(50).collect::<String>()
         );
 
-        // ── 一轮会话调用交给后台任务：**不阻塞轮询** ──
+        // ── 一轮智能体调用交给后台任务：**不阻塞轮询** ──
         //
         // 一轮可能跑几分钟（长工具调用 / 子智能体），而 `getUpdates` 就在同一条
         // 循环里——同步等待会让整个 bot 在那段时间内收不到任何消息（`agent/chat/send`
@@ -459,7 +459,7 @@ impl TelegramPlugin {
         //
         // 中断语义（`latest_version`）要求并发：同一 chat 的后来者把版本推高，前一轮
         // 据此放弃回复；串行 `await` 下那条判定恒不成立。
-        // 同一会话的两轮由收件箱**单写者 FIFO** 串行，因此并发不会让
+        // 同一智能体的两轮由收件箱**单写者 FIFO** 串行，因此并发不会让
         // 两轮交错写同一条转写。
         let latest = Arc::clone(latest_version);
         let text = text.to_string();
@@ -484,7 +484,7 @@ impl TelegramPlugin {
                     super::round::RoundOutcome::Failed(e) => format!("本轮以错误结束：{e}"),
                     super::round::RoundOutcome::Broken(e) => format!("回复失败：{e}"),
                 },
-                None => "未挂载到插件容器，无法调用会话".to_string(),
+                None => "未挂载到插件容器，无法调用智能体".to_string(),
             };
 
             // 检查消息是否被中断

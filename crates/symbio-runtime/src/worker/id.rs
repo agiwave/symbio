@@ -129,7 +129,7 @@ impl From<RequestId> for String {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WorkerId {
-    /// 本 worker 服务的会话**地址**（`<方案>://agent/<名>`）：运行时一切的会话键，
+    /// 本 worker 服务的智能体**地址**（`<方案>://agent/<名>`）：运行时一切的智能体键，
     /// 存取、比对、路由都用它原样——id 是 agent 插件内部词汇，不出插件。
     agent_addr: String,
     epoch: Epoch,
@@ -175,7 +175,9 @@ impl WorkerId {
     ) -> Result<Self, WorkerError> {
         let agent_addr = agent_addr.into();
         if agent_addr.trim().is_empty() {
-            return Err(WorkerError::Invalid("worker 会话地址不能为空".to_string()));
+            return Err(WorkerError::Invalid(
+                "worker 智能体地址不能为空".to_string(),
+            ));
         }
         Ok(Self {
             agent_addr,

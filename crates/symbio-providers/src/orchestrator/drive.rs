@@ -206,7 +206,7 @@ impl DebtSource for SupportSource {
     }
 }
 
-/// 该身份在本会话最近的收束债键。
+/// 该身份在本智能体最近的收束债键。
 fn closing_key(facts: &FactView<'_>, id: &str) -> Option<DebtKey> {
     facts
         .all()

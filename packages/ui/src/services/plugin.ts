@@ -52,7 +52,7 @@ export const HEAD_TRACE_ID = "trace_id";
  * ## 它解决什么
  *
  * `trace_id` 只回答「哪几次请求属于同一条链」，不回答「谁发的、为什么发」。
- * 于是「一轮会话里出现多次 `vdfs.read`，正常吗」这类问题**只能从时间戳反推**：
+ * 于是「一轮智能体里出现多次 `vdfs.read`，正常吗」这类问题**只能从时间戳反推**：
  * 同一个路由名有好几个调用方（实时面缺基线 / 资源信号分辨删除 / 清单刷新 /
  * 引导解析……），留痕里却一字不差。反推既慢又容易推错。
  *
@@ -85,8 +85,8 @@ export type PluginPayloadWire =
 export interface ConnectEvent { type: string; data?: unknown }
 
 // 最近一次使用的工作目录（lastWorkdir）。
-// 仅用于"新建会话"时的默认工作区；不承载"全局当前目录"语义——
-// 会话自身的工作目录以会话 metadata.workdir 为准（后端 orchestrator 已据此兜底）。
+// 仅用于"新建智能体"时的默认工作区；不承载"全局当前目录"语义——
+// 智能体自身的工作目录以智能体 metadata.workdir 为准（后端 orchestrator 已据此兜底）。
 let lastWorkdir: string | undefined;
 
 export function setLastWorkdir(path: string) {
@@ -99,7 +99,7 @@ export function getLastWorkdir(): string | undefined {
 
 /**
  * 插件连接对象
- * 封装了会话 ID、监听器生命周期及通讯方法
+ * 封装了智能体 ID、监听器生命周期及通讯方法
  */
 export class Connection {
   protected active = true;
@@ -302,7 +302,7 @@ class WsConnection extends Connection {
 
 export interface PluginOptions {
   workdir?: string;
-  /** 会话主体地址（`<方案>://agent/<名>`）：进 `metadata.agent_adr`，后端按它展开智能体作用域。 */
+  /** 智能体主体地址（`<方案>://agent/<名>`）：进 `metadata.agent_adr`，后端按它展开智能体作用域。 */
   agent_adr?: string;
   metadata?: Record<string, unknown>;
   /**
@@ -327,7 +327,7 @@ function buildMetadata(request: SendRouteOptions): Record<string, string> {
     [HEAD_PATH]: request.path,
     [HEAD_TRACE_ID]: traceId,
   };
-  // 智能体地址**只在给了才写**：线上没有裸 id，也不替调用方瞎绑一个会话——
+  // 智能体地址**只在给了才写**：线上没有裸 id，也不替调用方瞎绑一个智能体——
   // 没有声明 = 宿主态，与「声明了非法值」同形（后端 adopt 按同一判据跳过）。
   if (request.agent_adr) {
     metadata[HEAD_AGENT_ADR] = request.agent_adr;
@@ -358,8 +358,8 @@ function buildMetadata(request: SendRouteOptions): Record<string, string> {
  *
  * mode 决定「出站语义」：
  * - 'call'（默认）：一次性/同步语义，走 `POST /api/v1/invoke`
- *   （服务端把会话折叠到 EOF 的最后一帧，与 callPlugin 的一次性语义一致）。
- * - 'connect'：持久会话语义，走 `WS /api/v1/ws`
+ *   （服务端把智能体折叠到 EOF 的最后一帧，与 callPlugin 的一次性语义一致）。
+ * - 'connect'：持久智能体语义，走 `WS /api/v1/ws`
  *   （首帧发送 PluginMessageWire，之后双向转发 PluginFrame）。
  *
  * 出站协议由 `initGatewayTransport()` 依据「系统目录」切换器的选择决定；每次调用前
@@ -399,7 +399,7 @@ async function httpTransport(
 
 /**
  * 一次性调用：POST /api/v1/invoke（请求体 = PluginMessageWire，响应 = PluginPayloadWire）。
- * 会话型路径由服务端折叠到 EOF 的最后一帧，与 callPlugin 的一次性语义一致。
+ * 智能体型路径由服务端折叠到 EOF 的最后一帧，与 callPlugin 的一次性语义一致。
  */
 async function httpInvokeTransport(
   wireRequest: PluginMessage,
@@ -435,9 +435,9 @@ async function httpInvokeTransport(
 }
 
 /**
- * 持久会话：WS /api/v1/ws。
+ * 持久智能体：WS /api/v1/ws。
  * 连接建立后客户端首帧发送 PluginMessageWire，此后该连接双向转发 PluginFrame，
- * 与 connectPlugin 的会话语义一致。
+ * 与 connectPlugin 的智能体语义一致。
  */
 async function httpWsTransport(
   request: SendRouteOptions,
@@ -542,7 +542,7 @@ export async function callPlugin<TOutput = unknown, TInput = unknown>(
         return;
       }
 
-      // B. 处理会话式同步响应 (直到收到 EOF 信号)
+      // B. 处理对话式同步响应 (直到收到 EOF 信号)
       if (!connection) {
         rejectFn(new Error(`[Protocol Error] ${path} returned unsupported response payload`));
       }

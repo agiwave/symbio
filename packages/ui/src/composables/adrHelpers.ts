@@ -57,7 +57,7 @@ export function nodeMatchesFilter(n: AdrItem, q: string): boolean {
  *
  * 判据是「这次变更会不会改变该目录的列表」——只有**直接子项**的增删改会。
  * 更深的层级（孙辈及以下）不改变本目录的条目集合，为它重拉整目录纯属浪费：
- * 会话转写是在 `<aid>/message/<mid>` 这一层逐帧变更的，而浏览器常停在
+ * 智能体转写是在 `<aid>/message/<mid>` 这一层逐帧变更的，而浏览器常停在
  * `<根>/agent` 或 `<根>`——「任意后代都算命中」会让每一条消息帧都挂一次
  * 防抖刷新。
  *
@@ -77,7 +77,7 @@ export function affects(dir: string, changePath: string): boolean {
  * - `ext` = 该类型落成后的节点扩展名（渲染器键）。它**不总是** `type.ext`：
  *   后者是呈现扩展名（地址末段后缀，如 `model`），而落成后的节点是
  *   `form`（配置型资源的详情是定义驱动表单）。后端用 `node_ext` 声明这个差
- *   异，缺省时两者相同（会话即如此）；
+ *   异，缺省时两者相同（智能体即如此）；
  * - `schema` = 该类型的呈现描述（form 定义）——没有它表单渲染不出任何字段。
  *
  * 其余呈现字段留空——「还没有的东西」不该假装有内容（用户第 2 点：新建时
@@ -102,6 +102,6 @@ export function draftNodeOf(type: AdrNewType): AdrItem {
     // 告诉用户这一步要做什么
     description: type.description,
     // 图标仍是后端自报的 SVG 图元内容；草稿没有自己的节点，只能沿用类型自述
-    plugin_icon: type.icon,
+    icon: type.icon,
   }
 }

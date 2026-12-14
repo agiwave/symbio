@@ -10,7 +10,7 @@ use super::port::NOTIFY;
 
 pub(crate) const OWNER: &str = "crates/symbio-plugin-telegram";
 
-/// 本插件服务的端口：**把一条消息发到外部会话**。
+/// 本插件服务的端口：**把一条消息发到外部智能体**。
 ///
 /// `max_attempts = 1`：发送是副作用动作，崩溃后自动重放会重复推送；重试交给租约看护
 /// 之外的调用方（它掌握语义上的去重）。

@@ -5,7 +5,7 @@
  * ## 为什么要有它
  *
  * `vdfs.read` 的调用方有好几类（引导 / 列表 / 详情 / 正文），路由留痕里却只有一个路由名。
- * 于是「一轮会话里出现多次 `vdfs.read` 的自述面，正常吗」这类问题只能从时间戳反推，
+ * 于是「一轮智能体里出现多次 `vdfs.read` 的自述面，正常吗」这类问题只能从时间戳反推，
  * 而反推最容易错的地方正是**同一个动词的不同理由**——「缺基线补读」是设计内
  * 必要的，「无载荷资源信号分辨删除」也是，但「每帧都回读」就是缺陷。三者
  * 在日志里长得一模一样。
@@ -37,7 +37,7 @@ export const READBACK_REASON = {
   IDENTITY_UNKNOWN: 'identity-unknown',
   /** **资源信号**：无载荷的智能体节点变更（自动命名 / metadata / 删除），回读只分辨删除 */
   RESOURCE_SIGNAL: 'resource-signal',
-  /** **清单刷新**：会话列表整表重拉（打开界面 / 资源变更后的防抖收敛） */
+  /** **清单刷新**：智能体列表整表重拉（打开界面 / 资源变更后的防抖收敛） */
   LIST_REFRESH: 'list-refresh',
   /** **用户动作**：VDFS 浏览器的导航 / 分页 / 选中 / 手动刷新 */
   VDFS_BROWSER: 'vdfs-browser',
@@ -45,7 +45,7 @@ export const READBACK_REASON = {
   PALETTE_SEARCH: 'palette-search',
   /** **跳转落点**：按「哪一项是某个面板」在树里找目标（如 Cmd+, 打开外观面板） */
   JUMP_TARGET: 'jump-target',
-  /** **整份转写重读**：打开会话时取历史（与实时面无关） */
+  /** **整份转写重读**：打开智能体时取历史（与实时面无关） */
   TRANSCRIPT_LOAD: 'transcript-load',
   /** **图标资产**：`vap` 形态的图标读一次 SVG 文件（按地址缓存，见 `icons/assets`） */
   ICON_ASSET: 'icon-asset',

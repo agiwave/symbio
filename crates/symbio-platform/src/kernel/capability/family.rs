@@ -21,7 +21,7 @@ pub const MODEL: CapabilityFamily = CapabilityFamily::single("model");
 pub const PROMPT: CapabilityFamily = CapabilityFamily::multi("prompt");
 /// VDFS 挂载：根是唯一占位的行（保留行名 `<root>`）。
 pub const MOUNT: CapabilityFamily = CapabilityFamily::single("mount");
-/// 选项字段：会话配置表单的一个字段（行名 = `field.key`）。
+/// 选项字段：智能体配置表单的一个字段（行名 = `field.key`）。
 pub const OPTION: CapabilityFamily = CapabilityFamily::multi("option");
 /// 可配置声明：设置页里的一份配置条目（行名 = 目录名）。
 pub const CONFIGURABLE: CapabilityFamily = CapabilityFamily::multi("configurable");

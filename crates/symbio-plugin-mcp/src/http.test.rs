@@ -97,7 +97,7 @@ fn apply_custom_headers_filters_reserved() {
             vec![
                 ("content-type".to_string(), "evil".to_string()),
                 ("ACCEPT".to_string(), "evil".to_string()),
-                ("Mcp-Agent-Id".to_string(), "evil".to_string()),
+                ("Mcp-Session-Id".to_string(), "evil".to_string()),
                 ("X-Real-Header".to_string(), "ok".to_string()),
             ]
             .into_iter()

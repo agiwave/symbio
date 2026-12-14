@@ -27,8 +27,8 @@ function node(over: Partial<AdrItem> & { path: string; name: string }): AdrItem 
 const AGENTS = node({
   path: `${ROOT}/agent`,
   name: 'agent',
-  title: '会话',
-  new_type: { ext: 'agent', title: '会话' },
+  title: '智能体',
+  new_type: { ext: 'agent', title: '智能体' },
 })
 const MODELS = node({
   path: `${ROOT}/model`,
@@ -59,7 +59,7 @@ const ALL: AdrItem[] = [AGENTS, MODELS, PLUGIN_MANAGER, SKILLS, S_ABC, S_LOGIN, 
 const APPEARANCE: PaletteEntry = {
   key: 'settings:appearance',
   title: '外观与提示音',
-  hint: '主题、字体大小、会话结束提示音',
+  hint: '主题、字体大小、智能体结束提示音',
   keywords: ['外观', '主题', '字体', '提示音', '声音', '设置'],
   addr: `${ROOT}/plugin_manager`,
   select: 'appearance',
@@ -91,10 +91,10 @@ describe('buildPalette：空词', () => {
     const groups = palette('')
     expect(groups.map((g) => g.name)).toEqual(['命令'])
     expect(groups[0].entries.map((e) => e.title)).toEqual([
-      '会话',
+      '智能体',
       '模型',
       '添加插件',
-      '会话',
+      '智能体',
       '模型',
       '插件管理',
       '技能',
@@ -128,10 +128,10 @@ describe('buildPalette：空词', () => {
     const groups = palette('', { commands: [APPEARANCE] })
     expect(groups[0].entries.map((e) => e.title)).toEqual([
       '外观与提示音',
-      '会话',
+      '智能体',
       '模型',
       '添加插件',
-      '会话',
+      '智能体',
       '模型',
       '插件管理',
       '技能',
@@ -151,7 +151,7 @@ describe('buildPalette：空词', () => {
 describe('buildPalette：打字之后', () => {
   it('★ 命中强度排序：标题前缀在描述包含之前，组序跟着左栏序', () => {
     const groups = palette('abc')
-    expect(groups.map((g) => g.name)).toEqual(['会话'])
+    expect(groups.map((g) => g.name)).toEqual(['智能体'])
     expect(groups[0].entries.map((e) => e.title)).toEqual(['abc 报表', '登录问题'])
   })
 
@@ -172,8 +172,8 @@ describe('buildPalette：打字之后', () => {
     expect(flattenGroups(palette('添加')).map((e) => [e.title, e.action])).toEqual([
       ['添加插件', 'new'],
     ])
-    expect(flattenGroups(palette('新建会话')).map((e) => [e.title, e.action])).toEqual([
-      ['会话', 'new'],
+    expect(flattenGroups(palette('新建智能体')).map((e) => [e.title, e.action])).toEqual([
+      ['智能体', 'new'],
     ])
     expect(flattenGroups(palette('插件')).map((e) => [e.title, e.action])).toEqual([
       ['添加插件', 'new'],

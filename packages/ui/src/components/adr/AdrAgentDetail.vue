@@ -1,8 +1,8 @@
 <!--
-  AdrAgentDetail — VDFS `agent` 渲染器（会话工作区）
+  AdrAgentDetail — VDFS `agent` 渲染器（智能体工作区）
 
-  薄适配层：会话的呈现已由 `components/adr/Agent.vue` 实现，本组件只做两件事
-  —— 把节点原样交给它（不再映射成另一种摘要形状），以及把会话**自有动作**投影出来。
+  薄适配层：智能体的呈现已由 `components/adr/Agent.vue` 实现，本组件只做两件事
+  —— 把节点原样交给它（不再映射成另一种摘要形状），以及把智能体**自有动作**投影出来。
 
   ## 动作归属
 
@@ -45,14 +45,14 @@ import {
 const props = defineProps<AdrRendererProps>()
 
 defineEmits<{
-  /** 会话动作上抛（`id` + 声明载荷）；执行与后续动作归页面层机制 */
+  /** 智能体动作上抛（`id` + 声明载荷）；执行与后续动作归页面层机制 */
   (e: 'action', id: string, payload?: unknown): void
   /** 渲染器自己完成的事（如首条消息创建成功）→ 交给页面执行的后续动作 */
   (e: 'effect', effect: unknown): void
 }>()
 
 /**
- * 会话自有动作 = 智能体节点 `schema` 里**后端声明的**动作（经 `when` / `disabled_when`
+ * 智能体自有动作 = 智能体节点 `schema` 里**后端声明的**动作（经 `when` / `disabled_when`
  * 投影）。
  *
  * 作用域只有机制键 `is_existing`（`schemas/adrForm.mechanismDetailValueOf`）：

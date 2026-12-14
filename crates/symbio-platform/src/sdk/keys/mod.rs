@@ -18,10 +18,10 @@
 //! 判据。
 //!
 //! **值类型通用 ≠ 语义通用**：判据问的是「这个值说的是什么」，不是「它是哪种 Rust
-//! 类型」。一个 `String` 若只对某个域有意义（会话 id、沙箱 id、插件内的房间 id），
+//! 类型」。一个 `String` 若只对某个域有意义（智能体 id、沙箱 id、插件内的房间 id），
 //! 键就跟语义走，留在本域等于宣布「每个插件都该认识这个名词」——各插件于是分别判
 //! 它的形状、分别拼它的路径。已按此迁出的第四批：智能体地址归 providers 的
-//! `agent` 域（字段、形状、地址三件同住），本域不再认识裸会话 id。
+//! `agent` 域（字段、形状、地址三件同住），本域不再认识裸智能体 id。
 //!
 //! ## 命名：两种形态，互不重叠
 //!
@@ -92,7 +92,7 @@ define_string_key!(WorkdirKey, WORKDIR, "workdir");
 //
 // 跨插件只传地址——主体就是地址，由**知道自己是谁的那一侧**写入（agent 域 / 装配侧 /
 // 入站网关）；消费方原样读，不派生、不拼接、不解段。缺省 ⇒ `PRINCIPAL_MAIN`
-// （`<scheme>://agent/main`）。没有独立主体时它与 `AGENT_KEY` 同址（会话即智能体）。
+// （`<scheme>://agent/main`）。没有独立主体时它与 `AGENT_KEY` 同址（智能体即智能体）。
 define_string_key!(AgentPrincipalKey, AGENT_PRINCIPAL, "agent_principal");
 
 /// VDFS 调用主体。只有宿主入口能写入，模型经元数据提供的同名字符串不会通过类型检查。
@@ -145,7 +145,7 @@ pub const TRUSTED_VDFS_WRITE: TrustedVdfsWriteKey = TrustedVdfsWriteKey;
 /// LLM 工具面发起「具名 + create」写时携带的窄凭据。
 ///
 /// 与 [`TRUSTED_VDFS_WRITE`] 同形但**权限更窄**：它只说「这次创建来自模型的工具调用」,
-/// 属主插件（如 agent 的会话创建）据此只接受角色级字段（title / description /
+/// 属主插件（如 agent 的智能体创建）据此只接受角色级字段（title / description /
 /// instructions），运行姿态（沙箱 / 模型 / 风险 / 主体）一律由属主定，不接受模型填写。
 /// 宿主内部的完整创建（如子智能体登记）仍用 [`TRUSTED_VDFS_WRITE`]。
 pub struct ToolVdfsWriteKey;
@@ -169,7 +169,7 @@ pub const TOOL_VDFS_WRITE: ToolVdfsWriteKey = ToolVdfsWriteKey;
 
 // 入站请求的**来源主体**（DE-001 §12 跨体承诺的「向谁宣告」）：调用方经请求
 // `metadata.source_principal` 声明「这条消息是谁发的」（完整主体地址，如
-// `agent:main`）；网关 `build_ctx` 把 metadata 落进 ctx，会话插件的收件箱入队口
+// `agent:main`）；网关 `build_ctx` 把 metadata 落进 ctx，智能体插件的收件箱入队口
 // 取走它随条目寄存，轮末 `record_derived` 用它做 `commitment.*` 的 `to`。
 // 缺省（同机直呼 / 心跳等无来源声明的路径）⇒ 本机用户——与接线前写死的常量
 // 逐字一致（`to` 从调用点常量变成数据）。
@@ -184,17 +184,17 @@ define_string_key!(TraceIdKey, TRACE_ID, "trace_id");
 // 缺省（顶层请求 / 无 vdfs 装配）为空。
 define_string_key!(VdfsParentAddrKey, VDFS_PARENT_ADDR, "vdfs_parent_addr");
 define_string_key!(ToolCallIdKey, TOOL_CALL_ID, "tool_call_id");
-// 工具卡在转写里的**节点地址**：流式累积器在首个增量分配、会话内唯一
+// 工具卡在转写里的**节点地址**：流式累积器在首个增量分配、智能体内唯一
 // （`symbio-plugin-model/src/tool_accumulator.rs`——provider 的 wire id
 // `TOOL_CALL_ID` 跨轮可被网关复用，不是节点的地址；卡的 id 格与 `meta.tool_call_id`
 // 是两个值）。转写树的挂靠锚（子智能体转播、工具卡子节点）一律用本键。
 define_string_key!(ToolNodeIdKey, TOOL_NODE_ID, "tool_node_id");
-// 会话运行模式：auto（无人值守，失败不弹交互）| interactive（人在环，审批卡等待用户，但不再有结构化提问工具）
+// 智能体运行模式：auto（无人值守，失败不弹交互）| interactive（人在环，审批卡等待用户，但不再有结构化提问工具）
 define_string_key!(ModeKey, MODE, "mode");
-// 会话选定的模型配置地址（model owner 生产的完整 VDFS 地址）。
-// LLM 适配器注册名与 PortProvider::provider_id 不属于这个跨会话选择键。
+// 智能体选定的模型配置地址（model owner 生产的完整 VDFS 地址）。
+// LLM 适配器注册名与 PortProvider::provider_id 不属于这个跨智能体选择键。
 define_string_key!(ModelAdrKey, MODEL_ADR, "model_adr");
-// 会话自动放行偏好：low / medium / high；最终有效阈值由 sandbox 档案与本偏好取较小值。
+// 智能体自动放行偏好：low / medium / high；最终有效阈值由 sandbox 档案与本偏好取较小值。
 define_string_key!(RiskLevelKey, RISK_LEVEL, "risk_level");
 // sandbox 执行前投影的当前档案永久授权清单（能力名 → 允许的最高风险档），已按档案阈值封顶。
 define_string_key!(ApprovalGrantsKey, APPROVAL_GRANTS, "approval_grants");

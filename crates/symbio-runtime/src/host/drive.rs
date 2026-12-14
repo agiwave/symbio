@@ -1,7 +1,7 @@
 //! 宿主驱动入口——**只认三样东西**：事实源、`drive` 能力行、事实源里已有的新事实。
 //!
 //! 这一层**不认识端口名 / 业务事件名**，也不写任何业务事实：端口执行体与债行都由
-//! 插件经 `port` / `debt` 族自报，`drive` 族由环自报，宿主只把「本会话现在有新事实」
+//! 插件经 `port` / `debt` 族自报，`drive` 族由环自报，宿主只把「本智能体现在有新事实」
 //! 这件事交给环。**加一个新端口 / 新能力 / 新债行，这里一行都不改。**
 //!
 //! ## 为什么没有 `loop { drive }`
@@ -20,12 +20,12 @@
 //!
 //! ## 幂等
 //!
-//! 入口没有跨轮状态：同一会话相邻两次触发，第一次把债还清后，第二次的债表现算
-//! 是空的 ⇒ `NoDebt`。事实源是唯一输入，事实源本身绑定会话。
+//! 入口没有跨轮状态：同一智能体相邻两次触发，第一次把债还清后，第二次的债表现算
+//! 是空的 ⇒ `NoDebt`。事实源是唯一输入，事实源本身绑定智能体。
 //!
 //! ## 为什么住在宿主
 //!
-//! `HostDrive` / `KickState` / `BOUND` 是**运行时状态**（按会话累积、跨轮存活），
+//! `HostDrive` / `KickState` / `BOUND` 是**运行时状态**（按智能体累积、跨轮存活），
 //! `symbio` 只做装配：登记主部署入口、把根交给 `main_drive`。状态与它服务的
 //! `Host` 同一个 crate，「一个宿主拆成两半」的形状到此为止（P1 批一）。
 //!
@@ -59,7 +59,7 @@ use symbio_plugin_api::{ExecEventSink, FactDraft};
 
 use super::Host;
 
-/// 一次驱动需要的**世界**：事实源 + 通用上下文（会话 / 提供方 / 工作目录 / 出口）。
+/// 一次驱动需要的**世界**：事实源 + 通用上下文（智能体 / 提供方 / 工作目录 / 出口）。
 ///
 /// 这里没有端口名，也没有业务事件名——环从 `drive` 族取能力行，从 `port` / `debt`
 /// 族取执行体与债表。
@@ -67,15 +67,15 @@ pub struct FactWorld<'a> {
     pub facts: Arc<dyn FactSource>,
     /// 本智能体地址（`<方案>://agent/<名>`）。
     pub agent_adr: &'a str,
-    /// 选定的模型配置地址（会话 metadata 的 `model_adr`）；`None` = model owner 缺省。
+    /// 选定的模型配置地址（智能体 metadata 的 `model_adr`）；`None` = model owner 缺省。
     pub model_adr: Option<&'a str>,
     pub workdir: &'a str,
-    /// 会话级插件数据目录：由会话插件随驱动目标交回，装配在这里挂进 ctx。
+    /// 智能体级插件数据目录：由智能体插件随驱动目标交回，装配在这里挂进 ctx。
     pub agent_dir: Option<&'a str>,
-    /// 本会话主体：**主体地址**（`agent/<名>` 一族），不是地址也不是裸 id。
+    /// 本智能体主体：**主体地址**（`agent/<名>` 一族），不是地址也不是裸 id。
     /// 由装配层随事实源带入，`drive_on_new_fact` 只在这里设一次 `AGENT_PRINCIPAL`。
     pub agent_principal: &'a str,
-    /// 会话选定的沙箱档案地址（`sandbox_adr`），不是裸 id。
+    /// 智能体选定的沙箱档案地址（`sandbox_adr`），不是裸 id。
     ///
     /// `append` 不携带运行选项，由事实源打开时取来；这里挂进本轮 ctx（`SANDBOX_ADR`
     /// 常量，线上键为 `sandbox_adr`），sandbox owner 从地址解释档案并覆盖审批策略。
@@ -91,21 +91,21 @@ pub struct FactWorld<'a> {
     pub abort: Option<&'a ExecAbortSignal>,
     /// 请求级宿主执行绑定；异步驱动必须显式携带，不能依赖原请求上下文仍在栈上。
     pub port_bindings: Option<Arc<symbio_plugin_api::port::PortBindings>>,
-    /// 执行期出口：由会话插件按根交出的真实转写句柄（内部请求显式静默）。
+    /// 执行期出口：由智能体插件按根交出的真实转写句柄（内部请求显式静默）。
     pub sink: ExecEventSink,
 }
 
-/// 装配层打开该会话的**只读事实源**（经登记开面；插件不自建）。
+/// 装配层打开该智能体的**只读事实源**（经登记开面；插件不自建）。
 ///
 /// 这是读面（CLI 投影 / `agent/project`）：不绑驱动、出口显式静默。开轮写口
-/// 不走这里——它由会话插件按本根绑定，见 `AgentPlugin::fact_source`。
+/// 不走这里——它由智能体插件按本根绑定，见 `AgentPlugin::fact_source`。
 pub fn open_fact_source(agent_adr: &str) -> Result<Arc<dyn FactSource>, String> {
     declared_fact_source_opener()
         .ok_or_else(|| "没有登记事实源开面".to_string())?
         .open(agent_adr)
 }
 
-/// 等本会话驱动空闲（**等，不是推**）——**查询口**，不是状态。
+/// 等本智能体驱动空闲（**等，不是推**）——**查询口**，不是状态。
 ///
 /// ## 它读的是谁的状态
 ///
@@ -116,7 +116,7 @@ pub fn open_fact_source(agent_adr: &str) -> Result<Arc<dyn FactSource>, String> 
 ///
 /// ## 为什么这个口跟着状态走
 ///
-/// 「这个会话还能不能推进」是**运行时的读数**，不是装配层的判断。装配层只回答
+/// 「这个智能体还能不能推进」是**运行时的读数**，不是装配层的判断。装配层只回答
 /// 「主部署用哪个入口」；把等待体留在装配 crate 会让「状态在宿主、读数在装配」
 /// 重新分裂一次（P1 的原始病灶缩小一号，不是治好）。判据见。
 pub async fn settled(agent_adr: &str) {
@@ -125,7 +125,7 @@ pub async fn settled(agent_adr: &str) {
     }
 }
 
-/// 一条新事实落地后**单次**驱动本会话。
+/// 一条新事实落地后**单次**驱动本智能体。
 ///
 /// 调用方不需要知道端口、债行，也不需要自己算任何身份。事实源为空 ⇒
 /// 没有可触发的事实（错误，而不是一次空驱动）。
@@ -146,12 +146,12 @@ pub async fn drive_on_new_fact(
     }
     ctx.set(VDFS_CALLER, VdfsCaller::Model);
     ctx.set(WORKDIR, world.workdir.to_string());
-    // 身份两种表达各管一段：`AGENT_KEY` 是本会话在地址空间里的位置（含存储视图），
+    // 身份两种表达各管一段：`AGENT_KEY` 是本智能体在地址空间里的位置（含存储视图），
     // `AGENT_PRINCIPAL` 是本轮**主体地址**（authz 的词汇，由生产者算好）。跨插件不传裸 id，
     // 也不在这里把地址解成主体地址——段怎么排是 agent 域的规则。
     ctx.set(AGENT_PRINCIPAL, world.agent_principal.to_string());
     // 作用域存储一律经 `AGENT_KEY` / `work_store`：插件拿地址寻址，不再各自
-    // 拼物理路径，也不需要单独的「会话目录」键。
+    // 拼物理路径，也不需要单独的「智能体目录」键。
     let work_dir = (!world.workdir.is_empty()).then(|| Path::new(world.workdir));
     symbio_providers::attach_scope_providers(
         &ctx,
@@ -166,7 +166,7 @@ pub async fn drive_on_new_fact(
     if let Some(sandbox_adr) = world.sandbox_adr {
         ctx.set(SANDBOX_ADR, sandbox_adr.to_string());
     }
-    // 内部审批回退：先写会话解析出的 mode / risk_level；sandbox owner 投影的
+    // 内部审批回退：先写智能体解析出的 mode / risk_level；sandbox owner 投影的
     // 策略优先。无沙箱装配 / 沙箱未配该项时保留这里的值。
     ctx.set(MODE, world.mode.to_string());
     ctx.set(RISK_LEVEL, world.risk_level.to_string());
@@ -175,7 +175,7 @@ pub async fn drive_on_new_fact(
     if let Some(source) = world.source_principal {
         ctx.set(SOURCE_PRINCIPAL, source.to_string());
     }
-    // 中止信号（`DE-047`）：与 `source_principal` 同一来源（会话状态），在这里
+    // 中止信号（`DE-047`）：与 `source_principal` 同一来源（智能体状态），在这里
     // 挂进本轮 ctx。环与工具 / 模型执行体都经 `ExecAbortSignal::of(ctx)` 读同一个对象——
     // 不在执行体里各建一个（那正是「每次执行现造死信号」的旧断点）。
     if let Some(signal) = world.abort {
@@ -191,10 +191,10 @@ pub async fn drive_on_new_fact(
 
 // ── 驱动收口：事实写入成功之后踢一次 ────────────────────────────────────
 //
-// 这是**唯一实现**。写口（会话事实源 `append`）经 `drive_entry` 契约调到这
+// 这是**唯一实现**。写口（智能体事实源 `append`）经 `drive_entry` 契约调到这
 // 里；gateway / CLI 都不再各自记得「写完要驱动」。
 
-/// 一份部署根的驱动实例：根 + 按会话的重入位。
+/// 一份部署根的驱动实例：根 + 按智能体的重入位。
 ///
 /// ## 构造只经 [`HostDriveBinding::bind`]（类型上堵住第二份）
 ///
@@ -208,11 +208,11 @@ pub async fn drive_on_new_fact(
 mod host {
     use super::*;
 
-    /// 一份部署根的驱动实例：根 + 按会话的重入位。
+    /// 一份部署根的驱动实例：根 + 按智能体的重入位。
     pub(super) struct HostDrive {
         /// 本实例的部署根（能力收集从这里出发）。
         root: Arc<dyn Plugin>,
-        /// 本根的会话推进状态（**不是进程级表**）。
+        /// 本根的智能体推进状态（**不是进程级表**）。
         kicks: Mutex<HashMap<String, Arc<KickState>>>,
     }
 
@@ -335,7 +335,7 @@ mod host {
     }
 }
 
-/// 本会话的推进状态：两个原子位 + 最新目标槽 + 一个唤醒句柄（**不加锁**）。
+/// 本智能体的推进状态：两个原子位 + 最新目标槽 + 一个唤醒句柄（**不加锁**）。
 struct KickState {
     running: AtomicBool,
     dirty: AtomicBool,
@@ -358,7 +358,7 @@ tokio::task_local! {
     static IN_DRIVE: ();
 }
 
-/// 这一份会话推进状态是否已经空闲：没有在跑的驱动、没有待续的写入，也没有在飞的债。
+/// 这一份智能体推进状态是否已经空闲：没有在跑的驱动、没有待续的写入，也没有在飞的债。
 ///
 /// 三个条件缺一不可：`Waiting`（在飞）时 `running` 为假但应答还没落格，此时放行会让
 /// 调用方在空档里投影（t29：巩固只看到本轮一半的编码，合并被跳过）。
@@ -368,7 +368,7 @@ fn is_settled(state: &KickState) -> bool {
         && !state.in_flight.load(Ordering::Acquire)
 }
 
-/// 等一份会话推进状态空闲（`settled` 的等待体）。
+/// 等一份智能体推进状态空闲（`settled` 的等待体）。
 async fn wait_idle(state: Arc<KickState>) {
     loop {
         let notified = state.idle.notified();
@@ -392,11 +392,11 @@ async fn wait_idle(state: Arc<KickState>) {
 async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) {
     // 每次进入先清位：只有本轮确凿停在在飞才重新置上。
     state.in_flight.store(false, Ordering::Release);
-    // 事实源就是本会话的那一份（打开时绑好，不按 id 反查）。
+    // 事实源就是本智能体的那一份（打开时绑好，不按 id 反查）。
     if target.facts.head() == 0 {
         return;
     }
-    // 会话 metadata 是 `workdir` 的唯一 owner；缺省才回落到进程当前目录。
+    // 智能体 metadata 是 `workdir` 的唯一 owner；缺省才回落到进程当前目录。
     let workdir = target
         .workdir
         .as_deref()
@@ -408,10 +408,10 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
                 .map(|dir| dir.to_string_lossy().into_owned())
         })
         .unwrap_or_default();
-    // 会话主体是装配层打开事实源时取的；推进路径不猜、不回落。
+    // 智能体主体是装配层打开事实源时取的；推进路径不猜、不回落。
     let Some(agent_principal) = target.agent_principal.as_deref() else {
         eprintln!(
-            "驱动失败（{}）：会话主体不可用（事实源未给出主体地址，拒绝回落 agent/main）",
+            "驱动失败（{}）：智能体主体不可用（事实源未给出主体地址，拒绝回落 agent/main）",
             target.agent_adr
         );
         return;
@@ -419,7 +419,7 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
     let world = FactWorld {
         facts: Arc::clone(&target.facts),
         agent_adr: &target.agent_adr,
-        // 模型配置地址随会话 metadata 一并取来（`req > metadata > 默认` 的元数据档）。
+        // 模型配置地址随智能体 metadata 一并取来（`req > metadata > 默认` 的元数据档）。
         model_adr: target.model_adr.as_deref(),
         workdir: &workdir,
         agent_dir: target.agent_dir.as_deref(),
@@ -483,7 +483,7 @@ fn drive_notice(agent_adr: &str, outcome: &super::DriveOutcome) -> Option<String
 /// 步数预算失去意义。
 fn record_stall(agent_adr: &str, principal: &str, outcome: &super::DriveOutcome) {
     let Ok(facts) = open_fact_source(agent_adr) else {
-        // 开面不可用（未装配会话插件）：保持 stderr 路径，不把一次通知失败升级成错误。
+        // 开面不可用（未装配智能体插件）：保持 stderr 路径，不把一次通知失败升级成错误。
         return;
     };
     land_stall(facts.as_ref(), agent_adr, principal, outcome);
@@ -492,7 +492,7 @@ fn record_stall(agent_adr: &str, principal: &str, outcome: &super::DriveOutcome)
 /// 落格本体（`record_stall` 的写入口，装配层测试可直接喂事实源验形状）。
 ///
 /// **归属只有一条规则**：`declared_owner` 从声明表取（`driver.stalled` 声明为
-/// `@principal`）。`@principal` 是「会话主体」这个**哨兵**，由调用方把主体地址原样
+/// `@principal`）。`@principal` 是「智能体主体」这个**哨兵**，由调用方把主体地址原样
 /// 交进来（生产者按自己的域规则算好）——这里不解析地址，也不从 id 二次派生。
 pub fn land_stall(
     facts: &dyn FactSource,

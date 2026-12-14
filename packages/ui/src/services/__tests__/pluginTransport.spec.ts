@@ -5,7 +5,7 @@
  * 1. `callPlugin` 的 invoke 语义走 POST /api/v1/invoke，取回最后一帧；
  * 2. Error 帧优先于 EOF 的失败出口；
  * 3. 超时关连接、请求 settle 后清定时器——不能让定时器把活跃连接关掉；
- * 4. 持久会话走 WS，token 只走子协议不进 URL；远端不可达只报错、不回退。
+ * 4. 持久智能体走 WS，token 只走子协议不进 URL；远端不可达只报错、不回退。
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -118,7 +118,7 @@ describe('callPlugin：invoke 语义', () => {
   })
 })
 
-describe('WS 持久会话', () => {
+describe('WS 持久智能体', () => {
   it('URL 无 token，Bearer 通过子协议传递，http 映射为 ws', async () => {
     S.location = { kind: 'remote', remoteUrl: 'http://remote.test?token=url-key', remoteKey: '' }
     await reloadGatewayTransport()

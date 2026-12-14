@@ -141,7 +141,7 @@ async fn route_message(
     {
         PluginPayload::Data(value) => Ok(PluginPayloadWire::Data(value.serialize()?)),
         PluginPayload::Empty => Ok(PluginPayloadWire::Data(Value::Null)),
-        PluginPayload::Agent(_) => Err("worker 不提供跨进程会话通道".to_string()),
+        PluginPayload::Agent(_) => Err("worker 不提供跨进程智能体通道".to_string()),
     }
 }
 
@@ -238,12 +238,12 @@ impl StdioLauncher {
                 .map_err(|_| "worker 输出通道已关闭".to_string())?;
             let reply = rx
                 .await
-                .map_err(|_| "控制面没有回应子会话启动".to_string())?;
+                .map_err(|_| "控制面没有回应子智能体启动".to_string())?;
             pending.cancel_on_drop = false;
             reply
         };
         let result = tokio::select! {
-            _ = abort.cancelled() => Err("子会话启动已中止".to_string()),
+            _ = abort.cancelled() => Err("子智能体启动已中止".to_string()),
             result = result => result,
         };
         result
@@ -289,7 +289,7 @@ impl PortExecutor for StdioLauncher {
             Err(error) => {
                 return PortOutcome::failed(
                     PortErrorClass::NonRetryable,
-                    format!("子会话启动载荷无效: {error}"),
+                    format!("子智能体启动载荷无效: {error}"),
                 );
             }
         };
@@ -327,7 +327,7 @@ pub async fn run_worker(
     run_worker_with_io(bootstrap, root_factory, stdin(), stdout()).await
 }
 
-/// 会话执行体主循环：stdio 与进程内 duplex 共用同一帧协议与恢复语义。
+/// 智能体执行体主循环：stdio 与进程内 duplex 共用同一帧协议与恢复语义。
 pub(crate) async fn run_worker_with_io<I, O>(
     bootstrap: WorkerBootstrap,
     root_factory: Arc<dyn RootFactory>,
@@ -350,14 +350,14 @@ where
 
     let homedir = std::fs::canonicalize(&homedir)
         .map_err(|error| format!("解析系统目录失败 {}: {error}", homedir.display()))?;
-    // 会话目录由宿主按地址定位后传入；agent_adr（WorkerId 携带）与目录是同一身份的
+    // 智能体目录由宿主按地址定位后传入；agent_adr（WorkerId 携带）与目录是同一身份的
     // 两次传递，这里只做路径规范化与安全边界校验，不再读元数据「校验一致」——
     // 那是把同一件事说两遍的拼接形态。
     let agent_dir = std::fs::canonicalize(&agent_dir)
-        .map_err(|error| format!("解析会话目录失败 {}: {error}", agent_dir.display()))?;
+        .map_err(|error| format!("解析智能体目录失败 {}: {error}", agent_dir.display()))?;
     let agent_root = homedir.join("agent");
     if !agent_dir.starts_with(&agent_root) {
-        return Err("会话目录不在系统会话根内".to_string());
+        return Err("智能体目录不在系统智能体根内".to_string());
     }
     let agent_addr = worker.agent_addr().to_string();
     let root_ctx = Arc::new(PluginSimpleRequest::new(None, None));
@@ -572,7 +572,7 @@ async fn worker_events(
         .await
     {
         Ok(PluginPayload::Agent(channel)) => Ok(channel.rx),
-        Ok(_) => Err("worker 事件订阅未返回会话通道".to_string()),
+        Ok(_) => Err("worker 事件订阅未返回智能体通道".to_string()),
         Err(error) => Err(format!("worker 事件订阅失败: {error}")),
     }
 }

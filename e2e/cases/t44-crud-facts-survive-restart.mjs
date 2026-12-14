@@ -7,7 +7,7 @@ import './_selfrun.mjs';
 //
 // 「变更即事实」只能这样证：把变更做完，**换一个进程重开**——新进程的读不依赖
 // 上一个进程的任何内存态，历史若还能完整地以「变更之后」的形态回来，变更就真的
-// 落在了会话的真源里（而不是只活在上一个进程的缓存里）。
+// 落在了智能体的真源里（而不是只活在上一个进程的缓存里）。
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
@@ -42,7 +42,7 @@ import {
 } from '../helpers.mjs';
 import { modelAdr, agentAdr, trimAddr } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t44';
 
 /** 两轮的触发串（mock 场景 `match` 与用户正文共用同一个词）。 */
@@ -105,7 +105,7 @@ export default defineCase(
     const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
-      // ── 跑两轮成功对话（同一会话 ⇒ 同一份真源）──────────────────────────
+      // ── 跑两轮成功对话（同一智能体 ⇒ 同一份真源）──────────────────────────
       const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q1 });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 400)}）`);
       const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q2 });
@@ -120,7 +120,7 @@ export default defineCase(
         const agentAddr = `${trimAddr(rootPath)}/agent/${AID}`;
 
         /** 读智能体叶子，解出 `{ id, messages, … }`（与前端 `loadMessages` 同一出口）。
-         *  参数带进程与地址：重启判据要对**第二个进程**读同一个会话。 */
+         *  参数带进程与地址：重启判据要对**第二个进程**读同一个智能体。 */
         const readLeaf = async (c, addr, what) => {
           const resp = await c.actionInvoke(addr, 'vdfs.read', { parts: ['body'] });
           assertEq(resp.status, 200, `${what} 应成功（${JSON.stringify(resp.body)?.slice(0, 300)}）`);
@@ -132,7 +132,7 @@ export default defineCase(
           return JSON.parse(text);
         };
 
-        const beforeCrud = await readLeaf(cli, agentAddr, '变更前读会话叶子');
+        const beforeCrud = await readLeaf(cli, agentAddr, '变更前读智能体叶子');
         const q1Node = beforeCrud.messages.find(
           (m) => msgRoleOf(m) === 'user' && contentText(m).includes(Q1),
         );
@@ -143,7 +143,7 @@ export default defineCase(
         assert(q2Node?.id, '应能找到第二问的节点');
         assert(q1Node.id !== q2Node.id, '两条用户消息必须是两个节点');
 
-        // ── ① 编辑：`vdfs.write(<会话>/message/<mid>, { content })` ──────────
+        // ── ① 编辑：`vdfs.write(<智能体>/message/<mid>, { content })` ──────────
         const editResp = await cli.actionInvoke(
           `${agentAddr}/message/${q1Node.id}`,
           'vdfs.write',
@@ -175,7 +175,7 @@ export default defineCase(
         );
 
         // ── 证据 ①：变更**即时可见**（同一进程内读回 = 变更之后的那份）───────
-        const afterCrud = await readLeaf(cli, agentAddr, '变更后读会话叶子');
+        const afterCrud = await readLeaf(cli, agentAddr, '变更后读智能体叶子');
         const afterShape = shapeOf(afterCrud.messages);
         assert(
           afterShape.some((r) => r.includes(Q1_EDITED)),
@@ -191,8 +191,8 @@ export default defineCase(
         );
 
         // ── 证据 ②：**重启进程**（冷开新进程）⇒ 读回的历史仍是变更后的那份 ─────
-        // 新进程与上一个不共享任何内存态：历史能原样回来，变更就真的落在了会话的
-        // 真源里，而不是只活在上一个进程的会话态里。
+        // 新进程与上一个不共享任何内存态：历史能原样回来，变更就真的落在了智能体的
+        // 真源里，而不是只活在上一个进程的智能体态里。
         cli.stop();
         await waitFor(() => cli.out.code !== '', { what: 'CLI #1 退出' });
 
@@ -205,7 +205,7 @@ export default defineCase(
           assert(typeof rootPath2 === 'string' && rootPath2.length > 0, '重启后 vdfs/root 应仍返回根地址');
           const addr2 = `${trimAddr(rootPath2)}/agent/${AID}`;
 
-          const reopened = await readLeaf(cli2, addr2, '重启后读会话叶子');
+          const reopened = await readLeaf(cli2, addr2, '重启后读智能体叶子');
           const reopenedShape = shapeOf(reopened.messages);
           assertEq(
             reopenedShape.join('\n'),

@@ -230,15 +230,15 @@ impl McpToolCapability {
         // 把 MCP 的**内容块形状**压平成本插件内的一步，再以工具结果的通用形状
         // 交出（`{"content": <文本>}`）。
         //
-        // 为什么压平放在这里而不是会话层：`content` 是**内容块数组**（`text` /
-        // `image` / `resource`），那是 MCP 自己的协议形状；会话层只认工具结果的
+        // 为什么压平放在这里而不是智能体层：`content` 是**内容块数组**（`text` /
+        // `image` / `resource`），那是 MCP 自己的协议形状；智能体层只认工具结果的
         // 通用字段名（`content` 为字符串）。跨插件约定越窄越好——把 MCP 的形状
-        // 外泄出去，会话层就得为每个外部协议长一个分支。
+        // 外泄出去，智能体层就得为每个外部协议长一个分支。
         let call_result: McpToolCallResponse =
             serde_json::from_value(result.clone()).unwrap_or_default();
         let text = call_result.text();
         let mut out = serde_json::json!({ "content": text });
-        // 结构化结果（规范可选）一并带上：会话层按 `content` 取正文，
+        // 结构化结果（规范可选）一并带上：智能体层按 `content` 取正文，
         // 其余字段留在存储里供排查。
         if let Some(structured) = call_result.structured_content {
             out["structured_content"] = structured;

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// ## 为什么定义它，而不是直接用 `ChatNode`
 ///
-/// `ChatNode` 是**图语义**（有 `id` / `tool_calls` / `status` / 帧类型），服务于会话与
+/// `ChatNode` 是**图语义**（有 `id` / `tool_calls` / `status` / 帧类型），服务于智能体与
 /// 界面；模型接缝只需要「谁说的、说了什么、关联哪次调用」三个维度。若 adapter 的入口
 /// 就是 `ChatNode`，每个 provider 适配器都被那套图语义绑住——它要么实现一堆用不上的
 /// 字段，要么在边界处现编一份「只取三个维度」的私有类型（那正是本类型要消除的重复）。

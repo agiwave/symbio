@@ -52,7 +52,7 @@ use crate::sdk::plugin::views::ViewUnavailable::{self, NotSealed, Unknown};
 /// 得到同一个容量（既有判据），不必由读方搬运。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReportCtx<'a> {
-    /// 本会话主体：`reputation.ledger` 的 `own` 行取谁。
+    /// 本智能体主体：`reputation.ledger` 的 `own` 行取谁。
     pub principal: &'a str,
     /// 读侧闸的答案：`false` = 不给你看，不是读失败（两者的空形状可以不同）。
     pub readable: bool,
@@ -80,7 +80,7 @@ pub struct ReportDecl {
     pub views: &'static [&'static str],
     /// 实例级落点（叶路径，如 `axes.conation` / `by_tier`）；`None` = 不参与聚合。
     pub fleet: Option<&'static str>,
-    /// 会话级排版：整片视图值进、owner 的形状出（空形状也在这里）。
+    /// 智能体级排版：整片视图值进、owner 的形状出（空形状也在这里）。
     pub render: fn(&[Value], &ReportCtx<'_>) -> Value,
     /// 实例级排版：各视图先走 `ViewDecl::agg`，再交给它。
     pub fleet_render: Option<fn(&[Value], &ReportCtx<'_>) -> Value>,

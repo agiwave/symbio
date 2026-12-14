@@ -105,7 +105,7 @@ const RESERVED = new Set([
   'ext', 'size', 'updated_at', 'children', 'binary', 'schema', 'new_type',
   // `seg` 是节点的**场景语义**（后端 `NODE_KEY_SEG`），与机制字段同格显示——
   // 它回答「这是哪一类东西」，不放进扩展字段里当陌生键。
-  'seg', 'plugin_icon',
+  'seg', 'icon',
 ])
 const attributes = computed(() =>
   Object.entries(props.node)

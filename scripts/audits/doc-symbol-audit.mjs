@@ -108,9 +108,9 @@ const FE_ROOTS = ['packages/ui/src']
 const TOOL_ROOTS = ['scripts', 'e2e']
 /** 裸常量名的形态：全大写、至少一段下划线——单段大写词与普通词无法区分，不查 */
 const CONST_SHAPE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/
-/** walk 时整树跳过的目录。`.symbio` 是运行时产物：每起一个会话就复制一份
+/** walk 时整树跳过的目录。`.symbio` 是运行时产物：每起一个智能体就复制一份
  *  `AGENTS.md` / `SKILL.md`，把它们算进「活跃文档」会让命中数无上界。
- *  `.trae` 是 IDE 会话工作区（对话产物 / 规划草稿）：与临时区同性质，
+ *  `.trae` 是 IDE 智能体工作区（对话产物 / 规划草稿）：与临时区同性质，
  *  不进本仓文档语料（与 registry 的 `SCAN_SKIP_DIRS` 同口径）。 */
 const SKIP_DIRS = new Set(['node_modules', 'target', '.git', TMP_DIR_NAME, '.symbio', '.trae'])
 /** 整目录排除：ADR 记的是**当时**的设计，其中被指认的符号可能早已改名 / 删除，
@@ -348,7 +348,7 @@ function auditRosterAnchors () {
  *   ② RE-009 §1 的承接方 ↔ 真实目录（填了不存在的文件 / 同一模块被两个取值占用 ⇒ 红）；
  *   ③ 真实目录 ↔ RE-009 §1∪§2（新增模块没归类 ⇒ 红——这正是「悄悄多一个投影」的形态）。
  *
- * `—` 行合法：`eval`（平凡值）、`skill_compile`（写侧函数）、`snapshot`（会话侧）、
+ * `—` 行合法：`eval`（平凡值）、`skill_compile`（写侧函数）、`snapshot`（智能体侧）、
  * `display`（已裁决不做）都是**已裁决的现状**，不是待办。本条判覆盖，不判「必须实现」——
  * 要求每个取值都有文件，等于逼着为一个不需要视图的取值造一个空模块。
  *

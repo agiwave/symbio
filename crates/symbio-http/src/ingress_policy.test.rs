@@ -317,7 +317,7 @@ fn model_write_face_is_post_only() {
             "vdfs.write",
             json!({ "content": { "text": "x" } }),
         ),
-        // 投递只能落在自己的域里：别的会话、域外挂载点都拒。
+        // 投递只能落在自己的域里：别的智能体、域外挂载点都拒。
         ("@vfs/agent/s2", "message.post", json!({ "text": "x" })),
         ("@vfs/gateway", "message.post", json!({ "text": "x" })),
         (

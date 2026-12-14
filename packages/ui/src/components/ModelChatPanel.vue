@@ -51,8 +51,8 @@
       @cancel="pendingDelete = null"
     />
 
-    <!-- 消息区：恒为单列——一个会话线程一个显示区域（呈现合流定案：
-         会话里没有第二条线程，收件箱 FIFO + 单写者 + 单转写只允许一条线；
+    <!-- 消息区：恒为单列——一个智能体线程一个显示区域（呈现合流定案：
+         智能体里没有第二条线程，收件箱 FIFO + 单写者 + 单转写只允许一条线；
          完整转发直排：正文 / 思考 / 工具调用与轮次过程在同一列按时间轴展开）。 -->
     <div class="chat-body">
       <section class="chat-column">
@@ -83,7 +83,7 @@
             @edit="handleEdit"
           />
 
-          <!-- 等待提示的**第二个来源**：会话在跑，而流里没有任何在途节点。
+          <!-- 等待提示的**第二个来源**：智能体在跑，而流里没有任何在途节点。
                常规情形下根级骨架节点已到，等待态由 SkeletonNode 挂在骨架容器里；
                这条只在「骨架节点的变更还没到 / 丢了一次」时兜底——否则用户点完
                发送会看到「什么都没发生」。两者互斥，不会同时出现两条。 -->
@@ -103,14 +103,14 @@
 
           <!-- 排队中的用户消息（「待发送」气泡）。
 
-               发送方不止前端自己：CLI / telegram / 心跳 / 别的进程都往同一个会话
-               发送消息。队列里的消息要等会话空闲才被
+               发送方不止前端自己：CLI / telegram / 心跳 / 别的进程都往同一个智能体
+               发送消息。队列里的消息要等智能体空闲才被
                取出、落库、发权威帧——那之前转写里没有它，界面上应当显示「它在排队」，
                而不是「什么都没发生」。落库后同一条消息由转写帧接手（同一个 id），
                本块随之消失，不会出现两份。 -->
           <InboxPending :entries="inboxEntries" />
 
-          <!-- 会话级错误条：本地传输错误或现代失败轮由同一份转写派生；
+          <!-- 智能体级错误条：本地传输错误或现代失败轮由同一份转写派生；
                有节点内恢复入口时不重复显示。位置在流内末尾，重试入口紧跟本轮结果。 -->
           <MessageErrorBox
             v-if="agentError"
@@ -142,7 +142,7 @@
     </div>
 
     <!-- 输入控制区域：输入框 + 选项行由 ChatComposer 唯一装配（不再在此各拼一半）。
-         只读会话（访问位不含 `w`：归档备份 / 子智能体记录）没有输入面——不可写就
+         只读智能体（访问位不含 `w`：归档备份 / 子智能体记录）没有输入面——不可写就
          无处落笔。判据由后端访问位给出，这里只按机制呈现。 -->
     <div v-if="!isReadOnly" class="chat-controls">
       <ChatComposer
@@ -160,7 +160,7 @@
     <div v-else class="chat-readonly">
       <span class="chat-readonly-icon" aria-hidden="true">🔒</span>
       <span class="chat-readonly-text">
-        只读会话，只能查看历史记录。
+        只读智能体，只能查看历史记录。
       </span>
     </div>
   </div>
@@ -209,11 +209,11 @@ import BaseModal from './common/BaseModal.vue'
 import ConfirmDialog from './common/ConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 
-// Props（多会话缩略窗口架构下，ModelChatPanel 只接收智能体身份）
+// Props（多智能体缩略窗口架构下，ModelChatPanel 只接收智能体身份）
 const props = defineProps<{
   /**
-   * 会话**完整 VDFS 地址**：store 键与所有资源动作的唯一落点，按原值使用。
-   * 不同空间可能有同名会话，地址是唯一身份。
+   * 智能体**完整 VDFS 地址**：store 键与所有资源动作的唯一落点，按原值使用。
+   * 不同空间可能有同名智能体，地址是唯一身份。
    */
   agentAdr: string
   /**
@@ -237,15 +237,15 @@ const composerRef = ref<{
   restoreImages: (images: ImageAttachment[]) => boolean
 } | null>(null)
 
-// 会话级纯 UI 状态（按智能体地址记忆）：本面板是按地址**重挂载**的
+// 智能体级纯 UI 状态（按智能体地址记忆）：本面板是按地址**重挂载**的
 // （`ChatMainPanel` 的 `:key`），切走再切回时组件是全新的——草稿与滚动位置
 // 因此不能存在组件里，否则「切一下再回来，刚才写的东西没了」。
 const uiState = useAgentUiStateStore()
 
-/** 输入框初值 = 上次离开时这一会话留下的草稿（无记录 = 空串） */
+/** 输入框初值 = 上次离开时这一智能体留下的草稿（无记录 = 空串） */
 const inputText = ref(uiState.draftOf(props.agentAdr))
 
-// 草稿随输入实时落进按会话的状态（空串 = 清除）。
+// 草稿随输入实时落进按智能体的状态（空串 = 清除）。
 // 不在这里做防抖：键盘输入本来就该即时生效，而写入是一次浅对象替换。
 watch(inputText, (text) => uiState.setDraft(props.agentAdr, text))
 const attachedImages = ref<ImageAttachment[]>([])
@@ -331,7 +331,7 @@ const { isUserAtBottom, scrollToBottom, scrollToGap, gapFromBottom, smartScroll,
 
 /**
  * 滚动事件：先按 `useChatScroll` 的规则重算「是否贴底」，再把位置记进
- * **按会话**的 UI 状态（切回时还原）。
+ * **按智能体**的 UI 状态（切回时还原）。
  *
  * 记的是**离底的距离**而不是 `scrollTop`——本面板的 DOM 起点会随渲染窗口变，
  * 从顶部量的数在下次挂载对不上同一条消息（换算只有一份实现：`gapFromBottom`）。
@@ -351,17 +351,17 @@ const chat = useChatConnection({
 })
 
 // 向下级组件（MessageNode 内联交互卡提问 / 失败工具骨架重试/补充）提供
-// 会话恢复接口（retry_subtree/retry/approve/reject/supply/answer 统一入口）。
+// 智能体恢复接口（retry_subtree/retry/approve/reject/supply/answer 统一入口）。
 // target_id 使用后端声明的用户轮锚、工具骨架或其它稳定节点；子智能体工具调用的
-// 恢复路由仍由 targetAgentAdr 指回子智能体。会话参数由后端按 agent.metadata 解析。
+// 恢复路由仍由 targetAgentAdr 指回子智能体。智能体参数由后端按 agent.metadata 解析。
 provide(RESUME_KEY, (payload: ResumePayload) => chat.resume(payload))
 
 // 骨架惰性重取面（[] 前端半）：折叠态变化 → 释放 / 重取子树。与 RESUME_KEY 同一条
-// 理由用注入而非 props——相遇点（NodeShell 的折叠开关）在组件树深层，而「哪个会话」
+// 理由用注入而非 props——相遇点（NodeShell 的折叠开关）在组件树深层，而「哪个智能体」
 // 只有这里的 useChatConnection 闭包知道。
 provide(SKELETON_LAZY_KEY, chat.skeletonLazy)
 
-// 分支切换面：切换器住在 `NodeShell`（所有渲染器共用的外壳），而「哪个会话、哪个地址」
+// 分支切换面：切换器住在 `NodeShell`（所有渲染器共用的外壳），而「哪个智能体、哪个地址」
 // 只有这里的 useChatConnection 闭包知道——与 RESUME_KEY / SKELETON_LAZY_KEY 同一条理由。
 provide(SWITCH_BRANCH_KEY, (mid: string, to: string) => {
   void chat.switchBranch(mid, to)
@@ -376,7 +376,7 @@ const messageTree = chat.messageTree
  *
  * 转写是整份装载的（权威副本在存储），本窗口**不改数据**、只改这一帧交出去多少
  * 棵子树；为什么按根节点切、为什么起点只往左移都在 `useTranscriptWindow` 的模块头。
- * 上次的条数按会话还原——它与离底的距离是一对，只还原位置不还原窗口，
+ * 上次的条数按智能体还原——它与离底的距离是一对，只还原位置不还原窗口，
  * 往上翻过的位置会因为内容不够而落到窗口顶部。
  */
 const transcriptWindow = useTranscriptWindow(
@@ -414,7 +414,7 @@ useHotkeys('model-chat-panel', [
   {
     id: 'abort',
     keys: 'esc',
-    group: '会话',
+    group: '智能体',
     label: '停止生成',
     allowInInput: true,
     when: () => isLoading.value || isStopping.value,
@@ -425,19 +425,19 @@ useHotkeys('model-chat-panel', [
 // 全局 store 引用：错误状态兜底 / 消息计数
 const agentsStore = useAgentsStore()
 
-// 「本会话放行」：审批卡上的另一档（与「批准执行」并列）。它只做一件事——把
-// **本会话**的执行阈值抬到这次调用的风险档，与 `resume(approve)` 是两笔独立的
+// 「本智能体放行」：审批卡上的另一档（与「批准执行」并列）。它只做一件事——把
+// **本智能体**的执行阈值抬到这次调用的风险档，与 `resume(approve)` 是两笔独立的
 // 事实（见 `ALLOW_FOR_AGENT_KEY` 的文档）。智能体地址取自 props：本面板就是
-// 「一个会话的视图」，不让渲染器传地址——那会出现「两个来源」，而错的那一个
+// 「一个智能体的视图」，不让渲染器传地址——那会出现「两个来源」，而错的那一个
 // 恰好是子智能体地址。
 provide(ALLOW_FOR_AGENT_KEY, async (risk: AgentRiskLevel) => {
   await agentsStore.raiseAgentRiskLevel(props.agentAdr, risk)
 })
 
 // 「永久放行」：把某个工具在审批卡绑定的沙箱档案里的授权上限抬到这次的风险档。
-// 与上一档的分工见 `ALLOW_FOREVER_KEY` 的文档：一个改本会话的阈值，一个改 sandbox
+// 与上一档的分工见 `ALLOW_FOREVER_KEY` 的文档：一个改本智能体的阈值，一个改 sandbox
 // 按档案保存的授权清单。档案地址只由渲染器从 `prompt.policy.sandbox_adr` 传入，提供方
-// 不读取会话选择、不补 default；`tool` 是能力名，由审批卡原样回传。
+// 不读取智能体选择、不补 default；`tool` 是能力名，由审批卡原样回传。
 provide(ALLOW_FOREVER_KEY, async (sandboxAdr: string, tool: string, risk: AgentRiskLevel) => {
   await grantSandboxToolForever(props.agentAdr, sandboxAdr, tool, risk)
 })
@@ -456,7 +456,7 @@ const optionDefinition = computed<DetailDefinition | null>(
   () => (optionItem.value?.schema as DetailDefinition | undefined) ?? null
 )
 
-/** 当前字段值 = 会话 metadata（键 = 定义里的字段 key） */
+/** 当前字段值 = 智能体 metadata（键 = 定义里的字段 key） */
 const optionValues = computed<Record<string, unknown>>(
   () => (optionItem.value?.metadata ?? {}) as Record<string, unknown>,
 )
@@ -470,19 +470,19 @@ const optionScope = computed<Record<string, unknown>>(() => ({
  * 只读：没有写能力（访问位不含 `w`，由智能体详情传入）。
  *
  * 机制判据只有这一条：**节点不可写 ⇒ 没有输入面**。它同时覆盖归档备份、子智能体
- * 记录等一切只读会话——不需要前端认识 `packed` 之类的业务标记。
+ * 记录等一切只读智能体——不需要前端认识 `packed` 之类的业务标记。
  */
 const isReadOnly = computed(() => props.readOnly === true)
 
 // --- 计算属性 ---
-  // 会话级错误条（"错误是状态、不是节点"的兜底展示）。
+  // 智能体级错误条（"错误是状态、不是节点"的兜底展示）。
   //
   // 两个来源：智能体节点的 `attributes.error`（服务端权威）与 send / resume 的本地乐观
   // 错误。已有可恢复动作的失败节点时由节点承载；现代失败轮只有 body 节点，
   // 因此从同一份转写补出流内错误条，避免“有失败事实但没有重试入口”。
   //
   // 呈现位置是**流尾**（模板里紧跟消息列表，与「等待骨架」同排），不是页面顶部：
-  // 它是「这一轮的结果」，属于会话流的时间轴。
+  // 它是「这一轮的结果」，属于智能体流的时间轴。
   //
   // 这个判定放在**渲染时**（从节点表算出）而不是事件到达时：事件时判定隐含
   // "错误事件到达的那一刻恰好能看到失败节点"，而两条通道的先后无法保证。
@@ -532,7 +532,7 @@ const isReadOnly = computed(() => props.readOnly === true)
    *
    * ## 它在**发出后那一瞬**是常态，不是兜底
    *
-   * 发言只是往会话收件箱写一条（见 `useChatConnection.send`），消息要等后端空闲时
+   * 发言只是往智能体收件箱写一条（见 `useChatConnection.send`），消息要等后端空闲时
    * 取出、落库、才发权威帧。因此"已置 working 而流里还没有自己的消息"是**预期**
    * 状态——用户看到的是"已发出，等待处理"。随后骨架节点（或用户消息帧本身）
    * 到达，本行自然消失。
@@ -547,13 +547,13 @@ const isReadOnly = computed(() => props.readOnly === true)
   /**
    * 排队中的消息（「待发送」气泡的数据源）。
    *
-   * 自己从 store 取，不靠 props 传：队列是**会话级**状态，而本面板按地址重挂载
+   * 自己从 store 取，不靠 props 传：队列是**智能体级**状态，而本面板按地址重挂载
    * （`ChatMainPanel` 的 `:key`），来回切换不该让队列显示与否变得不确定——
    * 只要 store 里还有，切回来就还在。空数组时组件自行不渲染。
    */
   const inboxEntries = computed(() => agentsStore.getInboxItems(props.agentAdr))
 
-  /** 会话级错误重试：未入队失败重发原消息；已落库失败对用户轮锚执行建支重试。 */
+  /** 智能体级错误重试：未入队失败重发原消息；已落库失败对用户轮锚执行建支重试。 */
   function handleAgentRetry() {
     if (agentRetryBusy.value) return
     agentsStore.setAgentError(props.agentAdr, null)
@@ -621,8 +621,8 @@ onMounted(() => {
     handleScroll()
   })
 
-  // 懒创建闭环：新建会话流程中排队的首条消息（文本 + 可选图片附件；
-  // 用户在"新建详情"输入、创建完成后经机制选中切到本会话），挂载即注入并发送。
+  // 懒创建闭环：新建智能体流程中排队的首条消息（文本 + 可选图片附件；
+  // 用户在"新建详情"输入、创建完成后经机制选中切到本智能体），挂载即注入并发送。
   // 注意：图片的 thumbnailUrl 是 object URL，所有权随载荷转移，此处**不可 revoke**。
   const pending = agentsStore.consumePendingFirstMessage(props.agentAdr)
   if (pending) {
@@ -696,7 +696,7 @@ async function handleSend() {
     timestamp: Date.now()
   }
 
-  // 先把附件所有权交给面板，再清空预览。这样发送期间切换会话不会把 URL
+  // 先把附件所有权交给面板，再清空预览。这样发送期间切换智能体不会把 URL
   // 丢给已卸载的输入区；失败时由 returnClaimedImages 原样接回。
   claimImages(images)
   inputText.value = ''
@@ -906,7 +906,7 @@ watch(
   }
 )
 
-// 会话级错误条也要被滚进视野。它**不经过消息提交**（错误是会话状态，不是节点），
+// 智能体级错误条也要被滚进视野。它**不经过消息提交**（错误是智能体状态，不是节点），
 // `transcriptVersion` 因此不会变，上面那个 watcher 管不到它。
 watch(agentError, (now) => {
   if (!now) return
@@ -976,7 +976,7 @@ watch(agentError, (now) => {
   /* 关掉浏览器的滚动锚定：它会在上方内容插入时自己挪 `scrollTop`，而展开更早的轮次
      时面板**已经**按高度差补过一次（`handleShowEarlier`）。两层各补一次就是补两倍，
      表现为「点一下往下窜一大截」。滚动位置由本面板一处负责。
-     代价说清：其余「上方高度变了」的情形也不再由浏览器兜底——但会话流里剩下的那些
+     代价说清：其余「上方高度变了」的情形也不再由浏览器兜底——但智能体流里剩下的那些
      变化都是**用户自己点的**（展开一张卡片：卡片在它正看着的位置之下，卡片本身不动），
      而流式增长恒在**尾部**（窗口保证最新一条总在 DOM 里），不在视口上方。 */
   overflow-anchor: none;
@@ -1064,7 +1064,7 @@ watch(agentError, (now) => {
   flex-shrink: 0;
 }
 
-/* 归档会话的只读条：占据输入区的位置，说明「为什么没有输入框」 */
+/* 归档智能体的只读条：占据输入区的位置，说明「为什么没有输入框」 */
 .chat-readonly {
   display: flex;
   align-items: center;
@@ -1086,7 +1086,7 @@ watch(agentError, (now) => {
   line-height: var(--line-height-normal);
 }
 
-/* 注：会话级错误条不再在此处持有样式——它现在与容器级错误条、工具级错误条
+/* 注：智能体级错误条不再在此处持有样式——它现在与容器级错误条、工具级错误条
    共用同一个组件（`message/MessageErrorBox.vue`）。三处各自维护一份 `.error-box`
    的写法正是它被抽出来要消除的东西（改一处不改另一处不会报错，只会观感不一致）。 */
 

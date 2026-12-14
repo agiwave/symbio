@@ -1,6 +1,6 @@
-//! 会话引擎（[`PersistentChatAgent`]，唯一实现）。
+//! 智能体引擎（[`PersistentChatAgent`]，唯一实现）。
 //!
-//! 会话只有磁盘一种驻留：无事实源的临时会话壳已退场——它既读不到历史，
+//! 智能体只有磁盘一种驻留：无事实源的临时智能体壳已退场——它既读不到历史，
 //! 也落不进格。存储的构造见 `super::store::AgentStore::new`。
 //!
 //! ## 模块分工
@@ -77,8 +77,8 @@ impl PersistentChatAgent {
     }
 }
 
-/// 委派链上的**父主体**：子智能体的 parent_agent_adr 指向父会话，
-/// 父会话的 principal_adr 是授权主体地址。
+/// 委派链上的**父主体**：子智能体的 parent_agent_adr 指向父智能体，
+/// 父智能体的 principal_adr 是授权主体地址。
 pub(super) async fn delegating_principal_in(
     store: &AgentStore,
     agent: &super::types::Agent,

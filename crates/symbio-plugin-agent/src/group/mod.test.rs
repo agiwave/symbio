@@ -393,7 +393,7 @@ fn member_description_does_not_swallow_chat_previews() {
     // description 流进成员/候选清单并写进房间成员条目，界面把它渲染成成员
     // 副标题：只认 metadata.description。`summary.summary` 是「聊到哪了」的
     // 预览（最新回复首行，归智能体列表），混进来会让成员看起来在说话，还把
-    // 别的会话的片段泄漏进群聊候选。
+    // 别的智能体的片段泄漏进群聊候选。
     use crate::types::{Agent, AgentSummary, ChatNode};
     use symbio_platform::kernel::chat::chat_node::{MessageContent, NodeStatus};
     let mut agent = Agent::new("a1");
@@ -408,13 +408,13 @@ fn member_description_does_not_swallow_chat_previews() {
     assert_eq!(
         bare_summary.summary.as_deref(),
         Some("好的，马上处理。"),
-        "夹具应先产出会话预览"
+        "夹具应先产出智能体预览"
     );
 
     let bare = GroupAgent::from_summary(&bare_summary).expect("from_summary 应成功");
     assert_eq!(
         bare.description, "",
-        "metadata 没写 description 就留空，不拿会话预览顶替"
+        "metadata 没写 description 就留空，不拿智能体预览顶替"
     );
 
     agent.metadata["description"] = serde_json::json!("一句话职责");

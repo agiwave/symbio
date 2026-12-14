@@ -31,8 +31,8 @@ import {
  *
  * - `dir`        目录 → 中栏列表 / 树
  * - `form`       定义驱动表单（解析 node.schema）
- * - `agent`    会话工作区
- * - `room`       群聊房间工作区（消息流 + 成员 + 输入面，与会话同构）
+ * - `agent`    智能体工作区
+ * - `room`       群聊房间工作区（消息流 + 成员 + 输入面，与智能体同构）
  * - `agent`      智能体对话工作区（节点流 + 输入面，与 room 同构）
  * - `message`    单条对话消息（**转写列表项**的只读视图）
  * - `markdown` / `json` / `text` 文本类编辑器
@@ -115,12 +115,12 @@ export function isMessageExt(ext: string | null | undefined): boolean {
   return MESSAGE_EXTENSIONS.has(ext ?? '')
 }
 
-/** 节点的项级类型是不是会话（ext 判据的唯一出处，框架层只问这个谓词）。 */
+/** 节点的项级类型是不是智能体（ext 判据的唯一出处，框架层只问这个谓词）。 */
 export function isAgentExt(ext: string | null | undefined): boolean {
   return ext === VDFS_EXT_AGENT
 }
 
-/** 该节点是不是一个会话（列表筛选 / 挂载点认领共用同一判据）。 */
+/** 该节点是不是一个智能体（列表筛选 / 挂载点认领共用同一判据）。 */
 export function isAgentNode(node: AdrNode): boolean {
   return isAgentExt(adrExtOf(node))
 }
@@ -146,7 +146,7 @@ export function isInboxSeg(node: AdrNode): boolean {
  * `text`，前端 parse 成对象后作为显式入参交给渲染器）；外观面板的偏好值来自
  * `ui_prefs` 的配置文档（一份 JSON 正文），同样必须先读。
  * 其余（`dir` / `agent` / `room` / `market` / `fallback`）各有自己的数据来源——
- * 会话与房间读的是「整份工作区载荷」（消息 / 成员 / 候选），由渲染器自己按地址
+ * 智能体与房间读的是「整份工作区载荷」（消息 / 成员 / 候选），由渲染器自己按地址
  * 取一次并自管加载态，机制替它们读正文只会多出一份白读的数据和第二个失败态；
  * 市场的候选随 `new_type.schema` 下发（见 `rendererReadsNodeSchema`），替它们读正文
  * 是白读。

@@ -90,7 +90,7 @@ describe('readingSectionOf：任意来源的一格读数在边界收成可用形
 
 describe('readingPanelOf：状态页正文收口', () => {
   it('节点正文（JSON 文本）与对象都收成同一份面板', () => {
-    const panel = { title: '会话读数', sections: [{ title: '上下文', rows: [row()] }] }
+    const panel = { title: '智能体读数', sections: [{ title: '上下文', rows: [row()] }] }
     expect(readingPanelOf(JSON.stringify(panel))).toEqual(panel)
     expect(readingPanelOf(panel)).toEqual(panel)
   })

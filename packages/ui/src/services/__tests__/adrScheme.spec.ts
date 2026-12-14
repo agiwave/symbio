@@ -12,7 +12,7 @@
  *
  * 另有一组锁**按挂载目录缓存**：智能体挂载不止一份（根空间 / 各子智能体空间各
  * 一棵完整子树），「住在哪个空间」是地址的一部分，缓存成一份全局的就会把
- * 子空间的会话算到根空间头上。
+ * 子空间的智能体算到根空间头上。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -60,7 +60,7 @@ function node(over: Partial<AdrNode> & { name: string }): AdrNode {
 function rootListing() {
   return [
     node({ name: 'model', new_type: { ext: 'model', title: '模型' } }),
-    node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '会话' } }),
+    node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '智能体' } }),
   ]
 }
 
@@ -113,7 +113,7 @@ describe('ensureAgentMountDir：按 new_type 认挂载点', () => {
       items: [node({ name: 'model' })],
     })
 
-    await expect(ensureAgentMountDir()).rejects.toThrow(/会话挂载点未找到/)
+    await expect(ensureAgentMountDir()).rejects.toThrow(/智能体挂载点未找到/)
   })
 })
 
@@ -124,7 +124,7 @@ describe('ensureAgentScheme：按 seg 认两个集合段', () => {
     vdfs.statAdr.mockReset()
   })
 
-  it('取会话内部 kind = messages / inbox 的两个子目录（与子会话 / 工作目录区分开）', async () => {
+  it('取智能体内部 kind = messages / inbox 的两个子目录（与子智能体 / 工作目录区分开）', async () => {
     vdfs.listAdr
       .mockResolvedValueOnce({ path: '@vfs', node: node({ name: '' }), items: rootListing() })
       .mockResolvedValueOnce({ path: '@vfs/agent', node: node({ name: 'agent' }), items: agentListing() })
@@ -167,15 +167,15 @@ describe('ensureAgentScheme：按 seg 认两个集合段', () => {
     })
   })
 
-  it('零会话时抛错（集合段在会话内部，推导不出来）', async () => {
+  it('零智能体时抛错（集合段在智能体内部，推导不出来）', async () => {
     vdfs.listAdr
       .mockResolvedValueOnce({ path: '@vfs', node: node({ name: '' }), items: rootListing() })
       .mockResolvedValueOnce({ path: '@vfs/agent', node: node({ name: 'agent' }), items: [] })
 
-    await expect(ensureAdrAgentScheme()).rejects.toThrow(/没有任何会话可供推导/)
+    await expect(ensureAdrAgentScheme()).rejects.toThrow(/没有任何智能体可供推导/)
   })
 
-  it('会话内部没有 kind=messages 的子目录时抛错', async () => {
+  it('智能体内部没有 kind=messages 的子目录时抛错', async () => {
     vdfs.listAdr
       .mockResolvedValueOnce({ path: '@vfs', node: node({ name: '' }), items: rootListing() })
       .mockResolvedValueOnce({ path: '@vfs/agent', node: node({ name: 'agent' }), items: agentListing() })
@@ -252,7 +252,7 @@ describe('地址拼接：后端两种口径都不能拼重', () => {
       node: node({ name: '' }),
       // 真实口径：根清单里挂载点的 path 就是展示全路径
       items: [
-        node({ name: 'agent', path: '@vfs/agent', new_type: { ext: VDFS_EXT_AGENT, title: '会话' } }),
+        node({ name: 'agent', path: '@vfs/agent', new_type: { ext: VDFS_EXT_AGENT, title: '智能体' } }),
       ],
     })
 
@@ -264,14 +264,14 @@ describe('地址拼接：后端两种口径都不能拼重', () => {
       path: '@vfs',
       node: node({ name: '' }),
       items: [
-        node({ name: 'agent', path: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '会话' } }),
+        node({ name: 'agent', path: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '智能体' } }),
       ],
     })
 
     await expect(ensureAgentMountDir()).resolves.toBe('@vfs/agent')
   })
 
-  it('会话节点的 path 是全路径时不再拼挂载目录', async () => {
+  it('智能体节点的 path 是全路径时不再拼挂载目录', async () => {
     vdfs.listAdr
       .mockResolvedValueOnce({ path: '@vfs', node: node({ name: '' }), items: rootListing() })
       .mockResolvedValueOnce({
@@ -286,7 +286,7 @@ describe('地址拼接：后端两种口径都不能拼重', () => {
       messagesSeg: 'message',
       inboxSeg: 'inbox',
     })
-    // 列智能体内部用的是会话自己的全路径，不是把它再挂到挂载目录下
+    // 列智能体内部用的是智能体自己的全路径，不是把它再挂到挂载目录下
     expect(vdfs.listAdr.mock.calls[2][1]).toBe('@vfs/agent/s1')
   })
 })
@@ -325,12 +325,12 @@ describe('adrAgentScheme：同步读（事件回调用）', () => {
  * `isAgentMountDir` —— 判断「这个地址是不是智能体挂载目录」。
  *
  * 它存在的理由是一类**地址形态混淆**：智能体节点自己的 `ext` 也是 `agent`
- * （所以都归会话渲染器），但只有挂载目录的 `new_type.ext` 是 `agent`。
+ * （所以都归智能体渲染器），但只有挂载目录的 `new_type.ext` 是 `agent`。
  * 把这个判据写错，前端就会拿 `<挂载目录>/<id>`（甚至 `<id>/subagent`）当空间，
  * 后续每次寻址都按 `<那个地址>/<id>/…` 拼，得到一串
  * 「智能体内部不存在该路径」「没有 kind=messages 的子节点」。
  */
-describe('isAgentMountDir：按父目录自述分辨挂载目录与会话叶子', () => {
+describe('isAgentMountDir：按父目录自述分辨挂载目录与智能体叶子', () => {
   beforeEach(() => {
     resetAdrAgentScheme()
     vdfs.listAdr.mockReset()
@@ -339,14 +339,14 @@ describe('isAgentMountDir：按父目录自述分辨挂载目录与会话叶子'
 
   it('声明 new_type.ext = agent 的目录 = 挂载目录', async () => {
     vdfs.statAdr.mockResolvedValue(
-      node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '会话' } }),
+      node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '智能体' } }),
     )
 
     await expect(isAgentMountDir('@vfs/agent')).resolves.toBe(true)
     expect(vdfs.statAdr).toHaveBeenCalledWith(READBACK_REASON.BOOTSTRAP, '@vfs/agent')
   })
 
-  it('会话节点（ext = agent 但不是目录）与子会话清单都不是挂载目录', async () => {
+  it('智能体节点（ext = agent 但不是目录）与子智能体清单都不是挂载目录', async () => {
     // 智能体叶子：ext 撞了，但没有 new_type（new_type 是「这里能新建什么」的声明）
     vdfs.statAdr.mockResolvedValueOnce(node({ name: 's1', kind: 'agent', ext: VDFS_EXT_AGENT }))
     await expect(isAgentMountDir('@vfs/agent')).resolves.toBe(false)
@@ -356,7 +356,7 @@ describe('isAgentMountDir：按父目录自述分辨挂载目录与会话叶子'
     await expect(isAgentMountDir('@vfs/agent/s1/subagent')).resolves.toBe(false)
   })
 
-  it('自述读不到时返回 null（不否决）—— 一次 IPC 抖动不该把正常会话判成不可用', async () => {
+  it('自述读不到时返回 null（不否决）—— 一次 IPC 抖动不该把正常智能体判成不可用', async () => {
     vdfs.statAdr.mockResolvedValueOnce(null)
     await expect(isAgentMountDir('@vfs/agent')).resolves.toBeNull()
   })
@@ -371,26 +371,26 @@ describe('isAgentMountDir：按父目录自述分辨挂载目录与会话叶子'
 })
 
 /**
- * `agentSpaceOf` —— 一个会话条目**属于哪个空间**。
+ * `agentSpaceOf` —— 一个智能体条目**属于哪个空间**。
  *
  * 这是「子智能体打不开」的修复点：子智能体的地址是
- * `<挂载目录>/<父会话>/subagent/<子>`，比普通会话多嵌两段。若拿父目录当空间
+ * `<挂载目录>/<父智能体>/subagent/<子>`，比普通智能体多嵌两段。若拿父目录当空间
  * （`parseAdrAgentAddr` 的机械切分就是这样），后续每一次寻址都按一个不存在的
  * 空间拼，得到「智能体内部不存在该路径」「没有 kind=messages 的子节点」。
  *
  * 判据必须只靠**节点自述**（`new_type` 只有挂载目录才有）——前端不认识
  * `subagent` 这个段名，也不该认识。
  */
-describe('agentSpaceOf：从条目向上认它所属的会话空间', () => {
+describe('agentSpaceOf：从条目向上认它所属的智能体空间', () => {
   beforeEach(() => {
     resetAdrAgentScheme()
     vdfs.listAdr.mockReset()
     vdfs.statAdr.mockReset()
   })
 
-  it('普通会话：父目录就是挂载目录（一次 stat 即可）', async () => {
+  it('普通智能体：父目录就是挂载目录（一次 stat 即可）', async () => {
     vdfs.statAdr.mockResolvedValueOnce(
-      node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '会话' } }),
+      node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '智能体' } }),
     )
 
     await expect(agentSpaceOf('@vfs/agent/s1')).resolves.toBe('@vfs/agent')
@@ -398,16 +398,16 @@ describe('agentSpaceOf：从条目向上认它所属的会话空间', () => {
     expect(vdfs.statAdr).toHaveBeenCalledWith(READBACK_REASON.BOOTSTRAP, '@vfs/agent')
   })
 
-  it('子会话：越过 `subagent` 与父会话两层，落到挂载目录', async () => {
+  it('子智能体：越过 `subagent` 与父智能体两层，落到挂载目录', async () => {
     // 第一跳：子智能体清单目录（没有 new_type ⇒ 不是空间）
     vdfs.statAdr.mockResolvedValueOnce(node({ name: 'subagent', kind: 'subagent' }))
-    // 第二跳：父会话（ext = agent 但**没有** new_type，仍不是空间）
+    // 第二跳：父智能体（ext = agent 但**没有** new_type，仍不是空间）
     vdfs.statAdr.mockResolvedValueOnce(
       node({ name: 'p1', kind: 'agent', ext: VDFS_EXT_AGENT }),
     )
     // 第三跳：挂载目录
     vdfs.statAdr.mockResolvedValueOnce(
-      node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '会话' } }),
+      node({ name: 'agent', new_type: { ext: VDFS_EXT_AGENT, title: '智能体' } }),
     )
 
     await expect(agentSpaceOf('@vfs/agent/p1/subagent/s2')).resolves.toBe('@vfs/agent')

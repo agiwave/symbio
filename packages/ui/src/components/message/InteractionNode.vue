@@ -8,9 +8,9 @@
 
   授权范围为什么是平级按钮，而不是「批准」加一个「以后别再问」的复选框：
   `once` 记的是「用户批了**这一次**」（`authz.granted`，一次调用一笔）；
-  `agent` 改的是**会话的执行阈值**（同档及以下的工具在本会话里从此不再问）；
+  `agent` 改的是**智能体的执行阈值**（同档及以下的工具在本智能体里从此不再问）；
   `permanent` 改的是**当前审批卡绑定沙箱档案里的工具授权上限**，同一档案的后续
-  会话共享，撤销在沙箱设置中进行。三笔事实的生命周期分别是「一次调用 / 一个会话 /
+  智能体共享，撤销在沙箱设置中进行。三笔事实的生命周期分别是「一次调用 / 一个智能体 /
   一份沙箱档案」，做成复选框就把后两档藏在一次批准里——用户点的是「批准」，后果却是
   「以后都别再问」。分档也决定了误点的代价：越宽的档，按钮的视觉重量越轻。
 
@@ -19,11 +19,11 @@
   刷新 / 重发提示，绝不回落到 `default`，也不把点击静默降级成仅本次批准。
 
   **已回答态**（`status` 不再是 `waiting_user_action`）不再隐藏表单，而是整体降透明度
-  并禁用控件：用户事后回看会话时，仍能看到自己当初选了什么。
+  并禁用控件：用户事后回看智能体时，仍能看到自己当初选了什么。
 
   提交都经 `RESUME_KEY` 注入的动作打到**父骨架**（`parent_id`）——提问与确认都是
   某个工具调用的一部分，锚点必须是父容器骨架而不是本节点自身。子智能体审批卡的
-  续跑参数带 `child_agent_adr`，恢复据此回到子智能体。「本会话放行」另走
+  续跑参数带 `child_agent_adr`，恢复据此回到子智能体。「本智能体放行」另走
   `ALLOW_FOR_AGENT_KEY`，「永久放行」另走 `ALLOW_FOREVER_KEY`：它们改的是
   阈值与授权清单，不是这条消息的恢复。
 -->
@@ -136,7 +136,7 @@
             :disabled="isAnswered"
             @click="submitAllowForAgent"
           >
-            {{ isAnswered ? '已处理' : '本会话同档免问' }}
+            {{ isAnswered ? '已处理' : '本智能体同档免问' }}
           </button>
           <!-- 永久授权按当前审批卡绑定的沙箱档案保存；无效绑定必须禁用，不能静默
                回落 default 或降级为仅本次批准。 -->
@@ -158,7 +158,7 @@
         <!-- 后果优先：按钮文字只说做什么，作用域在这里一次说清。 -->
         <p v-if="approvalReason" class="up-approval-reason">{{ approvalReason }}</p>
         <p class="up-scope-hint">
-          仅批准只对这一次调用生效，不改变后续权限<template v-if="showAgentScope">；本会话同档免问仅持续到当前会话结束</template><template v-if="showPermanentScope">；此工具永久免问同档会保存到当前审批卡绑定的沙箱档案<template v-if="!confirmPolicy">（当前绑定无效，暂不可保存）</template>，跨会话生效，可在沙箱设置中撤销</template>。
+          仅批准只对这一次调用生效，不改变后续权限<template v-if="showAgentScope">；本智能体同档免问仅持续到当前智能体结束</template><template v-if="showPermanentScope">；此工具永久免问同档会保存到当前审批卡绑定的沙箱档案<template v-if="!confirmPolicy">（当前绑定无效，暂不可保存）</template>，跨智能体生效，可在沙箱设置中撤销</template>。
         </p>
         <!-- 审批控制的是「让不让做」，不是「在隔离环境里做」；未选档使用 default，
              显式 none 才不限制。容器隔离是否成立取决于实际启用的 worker 环境。 -->
@@ -219,7 +219,7 @@ const emit = defineEmits<{
 
 const resume = inject(RESUME_KEY)
 const { showToast } = useToast()
-/** 「本会话放行」（审批卡第二档）；无人提供时按「没有这一档」处理 */
+/** 「本智能体放行」（审批卡第二档）；无人提供时按「没有这一档」处理 */
 const allowForAgent = inject(ALLOW_FOR_AGENT_KEY, null)
 /** 「永久放行」（审批卡第三档）；同样可缺席（嵌入式只读视图） */
 const allowForever = inject(ALLOW_FOREVER_KEY, null)
@@ -286,7 +286,7 @@ const permanentBlockReason = computed(() => {
     return '当前审批卡缺少工具名，无法保存永久授权。请刷新审批卡或重新发起工具调用后再试；仍可仅本次批准。'
   }
   if (!allowForever) {
-    return '当前视图未连接永久授权入口，无法保存永久授权。请回到会话审批卡重试；仍可仅本次批准。'
+    return '当前视图未连接永久授权入口，无法保存永久授权。请回到智能体审批卡重试；仍可仅本次批准。'
   }
   return ''
 })
@@ -351,9 +351,9 @@ function submitConfirm(approved: boolean) {
 }
 
 /**
- * 「本会话放行」= **先抬阈值，再批准这一次**。
+ * 「本智能体放行」= **先抬阈值，再批准这一次**。
  *
- * 两步是两笔独立的事实，顺序不能反：抬阈值先落定（会话 metadata + store 镜射），
+ * 两步是两笔独立的事实，顺序不能反：抬阈值先落定（智能体 metadata + store 镜射），
  * 恢复载荷里的 `risk_level` 才读得到新档（`useChatConnection.resume` 从 store 取值）
  * ——否则本次恢复仍按旧阈值判，用户会觉得「点了放行又弹了一次」。
  *
@@ -372,8 +372,8 @@ async function submitAllowForAgent() {
     await allowForAgent(risk)
   } catch (e) {
     // 抬阈值失败不拦本次批准（理由见函数文档），但必须让用户知道
-    // 「本会话放行」没写进去——否则界面照常推进，用户误以为以后都不问了。
-    showToast('error', `本次已批准，但「本会话放行」未生效：${e instanceof Error ? e.message : String(e)}`)
+    // 「本智能体放行」没写进去——否则界面照常推进，用户误以为以后都不问了。
+    showToast('error', `本次已批准，但「本智能体放行」未生效：${e instanceof Error ? e.message : String(e)}`)
   }
   submitConfirm(true)
 }
@@ -381,9 +381,9 @@ async function submitAllowForAgent() {
 /**
  * 「永久放行」= 先把**这个工具在当前卡绑定档案里**的上限抬到本次风险档，再批准这一次。
  *
- * 与会话放行同一条两步纪律、同一个顺序理由：抬上限必须在恢复之前落定，否则后端的
+ * 与智能体放行同一条两步纪律、同一个顺序理由：抬上限必须在恢复之前落定，否则后端的
  * 授权级联读到的还是旧上限。档案名只取 `prompt.policy.sandbox_adr`，前端不选择、不翻译，
- * 也不从会话设置补 `default`；`revision` 由读侧守卫校验，`sandbox/grant` 请求只发
+ * 也不从智能体设置补 `default`；`revision` 由读侧守卫校验，`sandbox/grant` 请求只发
  * `{sandbox_adr, tool, risk}`。
  *
  * 绑定缺失 / 畸形时**整次动作停止**：既不写授权，也不把「永久放行」静默降级成一次批准。
@@ -402,7 +402,7 @@ async function submitAllowForever() {
   try {
     await allowForever(policy.sandbox_adr, tool, risk)
   } catch (e) {
-    // 写失败不拦本次批准，但这是跨会话授权：必须如实告知没写进去，
+    // 写失败不拦本次批准，但这是跨智能体授权：必须如实告知没写进去，
     // 用户不能以为「永久放行」已生效。
     showToast('error', `本次已批准，但「永久放行」未生效：${e instanceof Error ? e.message : String(e)}`)
   }
@@ -635,9 +635,9 @@ function submitQuestions() {
   background: var(--success-solid);
   color: var(--text-on-accent);
 }
-/* 「本会话放行」与「永久放行」都比「批准执行」弱一档：它们放开的是一整档 / 一个
+/* 「本智能体放行」与「永久放行」都比「批准执行」弱一档：它们放开的是一整档 / 一个
    工具的长期免问，比批一次更宽，不该和主按钮抢同一种视觉重量（也避免误点）。
-   两档之间不再分视觉层级：它们的作用域不同（会话 / 跨会话），不是一个比另一个
+   两档之间不再分视觉层级：它们的作用域不同（智能体 / 跨智能体），不是一个比另一个
    「更危险」的简单序——把宽度压成灰度只会诱导用户点那个看起来更轻的。 */
 .up-allow-agent,
 .up-allow-forever {

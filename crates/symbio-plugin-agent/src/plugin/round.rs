@@ -1,4 +1,4 @@
-//! 一轮的两半——**会话侧**的写方与投影。
+//! 一轮的两半——**智能体侧**的写方与投影。
 //!
 //! - 收件箱队首 → 一条 `user.message` 事实（开轮）。收件箱归本插件，智能体身份也归
 //!   本插件，因此这条事实的写方在这里，不在宿主。
@@ -7,7 +7,7 @@
 //!
 //! 本插件**不调** `drive`（那会变成插件调插件）：它只写事实 / 读事实，宿主看到
 //! 新事实再单次驱动那一轮。两半之间的唯一接口是**事实源 + 开轮事实的身份**：
-//! 事实源在打开时就绑定会话，`user.message` 的 `seq` / `event_id` 就是这一轮的名字。
+//! 事实源在打开时就绑定智能体，`user.message` 的 `seq` / `event_id` 就是这一轮的名字。
 
 use super::*;
 use crate::chat_agent::Carrier;
@@ -102,11 +102,11 @@ fn dedup_declared_twins(
 ///
 /// - 有效绑定取装配期收集容器 `PortBindings` 的 `bound()`只有描述行、
 ///   没有执行体的孤儿行不进清单；只有绑定、没有描述行的内部端口也不进清单。
-///   作用域允许由 `AGENT_KEY` 的地址段在同一次收集里保证（会话即智能体）。
+///   作用域允许由 `AGENT_KEY` 的地址段在同一次收集里保证（智能体即智能体）。
 /// - **本插件不算别名**：候选集合交给 `model/project_tools`，取回
 ///   `{ exposed, aliases, collisions }` 原样落 `agent.config`。协议字符集是模型
-///   侧的知识，会话不认识 `_` 替换，也不替碰撞做「优先匹配」——碰撞整组退出由投影
-///   回答，会话只按回答过滤。
+///   侧的知识，智能体不认识 `_` 替换，也不替碰撞做「优先匹配」——碰撞整组退出由投影
+///   回答，智能体只按回答过滤。
 fn candidate_tools(
     metas: Vec<symbio_platform::kernel::capability::CapabilityMeta>,
     bound: &std::collections::HashSet<String>,
@@ -184,7 +184,7 @@ impl AgentPlugin {
     /// 开轮与恢复动作共用的执行上下文准备；返回值供开轮装配系统提示词与工具表。
     ///
     /// 来源主体和 Agent 权限都是进程内状态，worker 重启后必须从本次可信请求与
-    /// 会话绑定重新发布，且必须早于第一条会踢驱动的事实。恢复动作只复用这段准备，
+    /// 智能体绑定重新发布，且必须早于第一条会踢驱动的事实。恢复动作只复用这段准备，
     /// 不新建中止信号——中止仍归正在运行的那一轮所有。
     pub(crate) async fn prepare_execution_context(
         &self,
@@ -209,11 +209,11 @@ impl AgentPlugin {
             Arc::new(host_bindings),
         );
 
-        // 会话级数据目录：智能体存储布局的唯一 owner 是本插件，收集期把**作用域**
-        // 按值递上请求 ctx（memory 的会话记忆据此落位）。地址是身份，目录只在
+        // 智能体级数据目录：智能体存储布局的唯一 owner 是本插件，收集期把**作用域**
+        // 按值递上请求 ctx（memory 的智能体记忆据此落位）。地址是身份，目录只在
         // 本插件内部用来构造视图——不再作为独立键递给别的插件。
         let agent_dir = store.agent_dir(agent_id);
-        // 作用域 VDFS provider：在真实能力收集前挂上工作区 / 会话两层。
+        // 作用域 VDFS provider：在真实能力收集前挂上工作区 / 智能体两层。
         // 智能体作用域只在 ctx 还没有绑定时补一份——子空间开轮时 ctx 可能已经被
         // 子智能体插件重挂到该子智能体地址，这里不能覆盖，否则子智能体会注入顶层的
         // 人格而不是自己的（T15）。
@@ -470,7 +470,7 @@ impl AgentPlugin {
             .map(|c| c.to_text())
             .unwrap_or_default();
         // `meta` 必须随用户格事实入格：读路径由 `rebuild::user_node` 从载荷复刻，
-        // 落在节点上而不在载荷里就等于只有实时面看得到——重开会话后合并标记消失，
+        // 落在节点上而不在载荷里就等于只有实时面看得到——重开智能体后合并标记消失，
         // 同一条发言在两面成了两个身份（t19 的 A 线读的就是重建面）。
         let payload = match item.message.meta.as_ref() {
             Some(meta) => json!({ "text": text, "id": item.id, "meta": meta }),
@@ -521,7 +521,7 @@ impl AgentPlugin {
 
             // 轮首装配的收尾：`agent.config`（系统提示词 + 工具表 + 本轮生效设置）。
             //
-            // 写方是本插件（会话编排权归 agent）：模型端口只读「最近一条 agent.config」，
+            // 写方是本插件（智能体编排权归 agent）：模型端口只读「最近一条 agent.config」，
             // 读不到就退化为空提示词。提示词里的 VDFS 地址由收集期的 `descend_addr` 归一
             // （根名取自 vdfs 插件的装配期声明，不是本插件里的字面量），**不是**在这里把
             // 绝对路径再相对化。
@@ -637,7 +637,7 @@ impl AgentPlugin {
             } else {
                 None
             };
-            // 当轮配置快照 = 会话基底格 + 能力包在开轮 traverse 里各自贡献的格。
+            // 当轮配置快照 = 智能体基底格 + 能力包在开轮 traverse 里各自贡献的格。
             //
             // 两半的分工就是「谁的真源谁写」：真源在本插件
             // （实现体也仍在本插件，归属裁决见 DE-055 ），
@@ -656,7 +656,7 @@ impl AgentPlugin {
             // 兜底表达：空表原因 / 收集错误明细（均为既有 config 载荷的字段，
             // 不是新事件类型）。非空表时前者为 null，后者为空数组。
             config_payload.insert("tools_empty_reason".to_string(), json!(tools_empty_reason));
-            // 工作目录属于会话而不属于模型配置（DE-066 §3.1）：CLI 型 provider 拿它
+            // 工作目录属于智能体而不属于模型配置（DE-066 §3.1）：CLI 型 provider 拿它
             // 当子进程 cwd。请求级优先，缺席回落运行环境的 WORKDIR。
             config_payload.insert(
                 "workdir".to_string(),
@@ -684,7 +684,7 @@ impl AgentPlugin {
                 // 溯源指同一轮刚落的 `user.message`（seq 就是它的号）。
                 produced_by: Some(seq),
             };
-            // 轮首召回：跨会话枚举 + 可见域收放（宿主侧隔离面）→ 检索面 → 一格读数。
+            // 轮首召回：跨智能体枚举 + 可见域收放（宿主侧隔离面）→ 检索面 → 一格读数。
             //
             // 段 → provider → 落点的实际收集路径（以后加段照抄这一条）：
             // 1. **本插件**在轮首取快照、按可见域收放（`recall_snapshots` 只在这里读，`pub(crate)`）；
@@ -695,7 +695,7 @@ impl AgentPlugin {
             // `plugin-model` 不认识任何段名：加一段 = 加一个 provider + 它在轮首的那一格读数。
             //
             // **先于 `agent.config` 落格**：config 是这一轮模型债的 `when`，而模型执行体
-            // 只读事实。若 config 先落，驱动可能在读数落格之前就发出本轮请求——新会话首轮
+            // 只读事实。若 config 先落，驱动可能在读数落格之前就发出本轮请求——新智能体首轮
             // 没有上一轮读数可借，请求包里就整段缺席。
             self.append_recall(agent_id, source, &item.id, seq, &text)
                 .await?;
@@ -886,7 +886,7 @@ impl AgentPlugin {
     /// 轮首召回读数：可见切片 → 检索面 → 一格 `agent.recall` 事实。
     ///
     /// 读数（而不是切片）落格：条目带着来源 `seq`、正文与认知标签，能力包的 provider
-    /// 据此渲染段；别的会话的原始事件集不进本会话 WAL。
+    /// 据此渲染段；别的智能体的原始事件集不进本智能体 WAL。
     async fn append_recall(
         &self,
         agent_id: &str,
@@ -968,11 +968,11 @@ impl AgentPlugin {
     }
 }
 
-/// 可见切片：跨会话快照 → **收放之后**的事件集（新近在前）。
+/// 可见切片：跨智能体快照 → **收放之后**的事件集（新近在前）。
 ///
-/// 快照是存储层交回的值（枚举平级会话、mtime 新近优先、文件数与字节双预算都在
+/// 快照是存储层交回的值（枚举平级智能体、mtime 新近优先、文件数与字节双预算都在
 /// `AgentStore::recall_snapshots`）；这里只做隔离面那一步——逐条按读方主体收放，
-/// 交出去的是**收放之后**的切片，检索面不需要、也拿不到「哪个会话是谁的」。
+/// 交出去的是**收放之后**的切片，检索面不需要、也拿不到「哪个智能体是谁的」。
 fn recall_visible_slice(snapshots: Vec<FleetSnapshot>, viewer: &str) -> Vec<Event> {
     let mut events: Vec<Event> = Vec::new();
     for snap in snapshots {
@@ -989,7 +989,7 @@ fn recall_visible_slice(snapshots: Vec<FleetSnapshot>, viewer: &str) -> Vec<Even
 
 /// 一条记忆事件对 `viewer` 可见吗——读侧预过滤的**唯一判定点**。
 ///
-/// 本会话自己的内容恒可见；别的会话的 `shared` / `public` 走 core 的读侧闸
+/// 本智能体自己的内容恒可见；别的智能体的 `shared` / `public` 走 core 的读侧闸
 /// （`content_visible`，与 `stats` 同一份判据）。缺省（无 `vis_scope`）= 私有。
 fn memory_visible(e: &Event, own: bool, viewer: &str) -> bool {
     use symbio_platform::sdk::governance::VisScope;

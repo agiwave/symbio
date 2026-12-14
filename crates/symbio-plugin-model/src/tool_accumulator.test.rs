@@ -134,7 +134,7 @@ fn finish_sorts_by_wire_index() {
 }
 
 /// 回归（本次迁移的根因之一）：跨轮复用同一 provider id 的两个累积器
-/// （模拟同一会话的两轮 LLM 请求）必须产生**不同的节点 id**——否则第二轮
+/// （模拟同一智能体的两轮 LLM 请求）必须产生**不同的节点 id**——否则第二轮
 /// 的工具调用会更新到第一轮的老节点。
 #[test]
 fn reused_wire_id_across_turns_yields_distinct_node_ids() {
@@ -219,9 +219,9 @@ fn only_first_args_fragment_requires_snapshot() {
 
 // ==================== 重试播种（流中途断线后原样重发） ====================
 //
-// 会话 `c2a87a21`：5 个工具跑完后，后续请求被 AMD 网关掐断
+// 智能体 `c2a87a21`：5 个工具跑完后，后续请求被 AMD 网关掐断
 // （`UND_ERR_SOCKET` / 502 Upstream Stream Terminated）。请求级重试只管响应头
-// 之前，流一旦建立就再无重试 ⇒ 整轮失败、会话停在错误态。修法是在流层原样
+// 之前，流一旦建立就再无重试 ⇒ 整轮失败、智能体停在错误态。修法是在流层原样
 // 重发（`bound_provider::round_trip` 的 `MAX_STREAM_RETRIES`），本组用例钉住
 // 那个重试轴赖以成立的两条不变量。
 

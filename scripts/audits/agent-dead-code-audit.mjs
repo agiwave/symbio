@@ -39,7 +39,7 @@
  */
 
 // 判据码命名空间（登记表 docs/004-ref/GATE_CODES.md 由这些行生成，判据见 gate-codes-audit.mjs）
-// @ns SD 会话死码台账（B 类能力待接入）
+// @ns SD 智能体死码台账（B 类能力待接入）
 // @codes SD-001 SD-002
 // @gate test
 

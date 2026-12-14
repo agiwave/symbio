@@ -121,7 +121,7 @@ describe('affects —— 变更是否影响目录的条目集合', () => {
   })
 
   it.each([
-    ['孙辈（会话转写的逐帧变更）', '@vfs/agent/s1/message/m1'],
+    ['孙辈（智能体转写的逐帧变更）', '@vfs/agent/s1/message/m1'],
     ['兄弟目录', '@vfs/model'],
   ])('不命中%s', (_label, changePath) => {
     expect(affects(dir, changePath)).toBe(false)
@@ -149,13 +149,13 @@ describe('draftNodeOf —— 新建草稿节点', () => {
   })
 
   it('node_ext 缺省时渲染器键回落到 ext', () => {
-    expect(draftNodeOf({ ext: 'agent', title: '会话' }).ext).toBe('agent')
+    expect(draftNodeOf({ ext: 'agent', title: '智能体' }).ext).toBe('agent')
   })
 
   it('呈现描述 / 说明 / 图标键随类型下发', () => {
     const draft = draftNodeOf(type)
     expect(draft.schema).toBe(type.schema)
     expect(draft.description).toBe(type.description)
-    expect(draft.plugin_icon).toBe(type.icon)
+    expect(draft.icon).toBe(type.icon)
   })
 })

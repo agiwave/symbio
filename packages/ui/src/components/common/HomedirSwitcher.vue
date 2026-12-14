@@ -71,7 +71,7 @@
           </div>
 
           <p class="hint">
-            切换后将从新位置加载模型、会话等数据，当前对话会结束并回到首页。
+            切换后将从新位置加载模型、智能体等数据，当前对话会结束并回到首页。
           </p>
         </div>
       </template>
@@ -128,7 +128,7 @@
     @select="onDirectorySelected"
   />
 
-  <!-- 二次确认：提示活跃 chat 会话将被关闭。
+  <!-- 二次确认：提示活跃 chat 智能体将被关闭。
        与 BaseModal 平级，用 `v-if="open"` 保持「父弹窗关了它也走」的原行为。 -->
   <ConfirmDialog
     v-if="open"
@@ -285,7 +285,7 @@ function handleSubmit() {
   }
 
   confirmMessage.value =
-    '切换后当前对话会结束，模型、会话等数据将从新位置加载。是否继续？'
+    '切换后当前对话会结束，模型、智能体等数据将从新位置加载。是否继续？'
   confirmOpen.value = true
 }
 

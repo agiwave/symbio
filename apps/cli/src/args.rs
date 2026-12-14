@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-/// CLI 默认会话运行模式。
+/// CLI 默认智能体运行模式。
 ///
 /// `auto`（无人值守）：CLI 没有交互卡的应答入口，遇到需审批的工具时
 /// 应让后端返回友好错误继续，而不是挂起等待一个永远不会到来的点击。
@@ -34,13 +34,13 @@ pub struct ServeArgs {
 pub struct Args {
     /// 一次性消息（`-m` 或位置参数）。非空即进入非交互模式。
     pub message: Option<String>,
-    /// 复用 / 继续的完整智能体地址；缺省时新建一个会话。
+    /// 复用 / 继续的完整智能体地址；缺省时新建一个智能体。
     pub agent_adr: Option<String>,
     /// 模型配置完整地址；`None` 表示交由 model owner 解析有效默认配置。
     pub model_adr: Option<String>,
-    /// 会话运行模式：auto / interactive。
+    /// 智能体运行模式：auto / interactive。
     pub mode: String,
-    /// 会话工作目录（工具调用的上下文根）。
+    /// 智能体工作目录（工具调用的上下文根）。
     pub workdir: PathBuf,
     /// 系统目录（homedir）：插件配置与智能体存储的根。
     pub homedir: PathBuf,
@@ -54,14 +54,14 @@ pub struct Args {
     ///
     /// 默认行为是「stdin 不是终端 ⇒ 走管道非交互模式」，这对 `echo x | cli`
     /// 是正确的，但会挡住两类场景：① 终端不支持 TTY 时仍想用 REPL；
-    /// ② 用脚本喂多轮输入来自动化验证会话。给一个显式开关即可两全。
+    /// ② 用脚本喂多轮输入来自动化验证智能体。给一个显式开关即可两全。
     pub repl: bool,
     /// 心跳守护模式：常驻宿主插件树里的心跳调度插件（可选装配）。
     ///
     /// 心跳机制完全在后端闭环（配置存 `Agent.metadata.heartbeat`，调度循环随插件树
-    /// 构建启动，判空闲与开轮各住心跳调度插件与会话插件（实现锚点见各插件自述文档）。CLI 只需
-    /// 保持进程存活，调度器就会按各会话的空闲节奏自动触发心跳对话；本进程同时渲染
-    /// 事件总线上的会话活动。
+    /// 构建启动，判空闲与开轮各住心跳调度插件与智能体插件（实现锚点见各插件自述文档）。CLI 只需
+    /// 保持进程存活，调度器就会按各智能体的空闲节奏自动触发心跳对话；本进程同时渲染
+    /// 事件总线上的智能体活动。
     pub heartbeat: bool,
 }
 
@@ -76,15 +76,15 @@ symbio-cli — Symbio 命令行前端（纯 Rust）
 
 选项:
   -m, --message <文本>    发送单条消息后退出（等价于位置参数）
-      --agent-adr <ADR>   复用既有会话的完整地址（默认新建）
+      --agent-adr <ADR>   复用既有智能体的完整地址（默认新建）
       --model-adr <ADR>   模型配置完整地址（默认由 model owner 选择；
                           default 表示清除本次显式选择）
-      --mode <MODE>       会话运行模式 auto|interactive（默认 auto）
-      --workdir <路径>    会话工作目录（默认当前目录）
+      --mode <MODE>       智能体运行模式 auto|interactive（默认 auto）
+      --workdir <路径>    智能体工作目录（默认当前目录）
       --homedir <路径>    系统目录（默认 <当前目录>/.symbio）
       --principal-adr <ADR>  发言主体完整地址（可选）
   -i, --repl              强制进入交互式 REPL（即使 stdin 不是终端）
-      --heartbeat         心跳守护模式：常驻宿主后台心跳调度器（会话空闲达到
+      --heartbeat         心跳守护模式：常驻宿主后台心跳调度器（智能体空闲达到
                           设定间隔后自动触发对话），Ctrl+C 退出
   -q, --quiet             非交互模式下只输出模型文本
   -v, --verbose           打印模型推理内容与更多诊断
@@ -96,12 +96,12 @@ Server 模式:
 
 交互模式内置命令:
   /help                   显示命令列表
-  /new                    新建会话
-  /agent-adr [ADR]        查看或切换/续接完整会话地址
+  /new                    新建智能体
+  /agent-adr [ADR]        查看或切换/续接完整智能体地址
   /model-adr [ADR]        查看或切换模型配置（default = 系统默认）
   /principal-adr [ADR]    查看或切换发言主体完整地址
   /workdir <路径>         切换工作目录
-  /stats                  查看当前会话读数
+  /stats                  查看当前智能体读数
   /transport              查看本机传输指标（路由/帧/resync/超时，仅进程内）
   /exit, /quit            退出
 

@@ -154,7 +154,7 @@ impl ShellTool {
     /// 返回 `(command, risk)`。
     ///
     /// 限流从「超限即报错」改为「等到窗口释放后继续」：等待由调用方的 `abort` 打断，
-    /// 不会把会话挂死。先验证命令再占名额——非法命令不该消耗用户的限流额度。
+    /// 不会把智能体挂死。先验证命令再占名额——非法命令不该消耗用户的限流额度。
     async fn prepare(
         &self,
         args: &Value,
@@ -653,7 +653,7 @@ impl ShellTool {
 
         // 执行期双原语 + 快照身份，全部由编排层经 ctx 注入；**缺席即降级**：
         // `ExecEventSink::Null`（不发增量）、永不中止的信号、`None` 快照身份。
-        // 于是「会话里跑」与「被 route() 直连调用」共用同一条代码路径——
+        // 于是「智能体里跑」与「被 route() 直连调用」共用同一条代码路径——
         // 不再有第二条分支、不再需要后台 spawn（没有通道容量可阻塞）。
         let sink = ExecEventSink::of(&*ctx);
         let abort = ExecAbortSignal::of(&*ctx);

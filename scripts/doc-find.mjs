@@ -10,7 +10,7 @@
  * 用法：
  *   node scripts/doc-find.mjs 三层记忆
  *   node scripts/doc-find.mjs canonicalize_loose --rs      # 只搜源码注释
- *   node scripts/doc-find.mjs "会话标题" --limit 5
+ *   node scripts/doc-find.mjs "智能体标题" --limit 5
  *   node scripts/doc-find.mjs 闸门 --context 2             # 多带 2 行上下文
  *
  * 覆盖：

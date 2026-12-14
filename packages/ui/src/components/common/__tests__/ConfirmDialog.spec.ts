@@ -35,7 +35,7 @@ describe('ConfirmDialog — 显隐与结构', () => {
   })
 
   it('role=alertdialog 且标题/正文都挂上 aria 关联', () => {
-    const w = mountDialog({ title: '删除会话' })
+    const w = mountDialog({ title: '删除智能体' })
     const dialog = w.find('.confirm-dialog')
     expect(dialog.attributes('role')).toBe('alertdialog')
     expect(dialog.attributes('aria-labelledby')).toBeTruthy()

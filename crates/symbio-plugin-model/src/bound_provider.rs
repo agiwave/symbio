@@ -111,7 +111,7 @@ impl ModelProvider for BoundProvider {
         tools: &[CapabilityMeta],
         aliases: &BTreeMap<String, String>,
         root_id: &str,
-        // `http` 型不读运行期环境：无 CLI 会话可续，工作目录是子进程概念。
+        // `http` 型不读运行期环境：无 CLI 智能体可续，工作目录是子进程概念。
         _runtime: &super::provider::RoundRuntime,
         env: &ExecEnv,
     ) -> Result<RoundOutput, PluginError> {
@@ -230,7 +230,7 @@ impl ModelProvider for BoundProvider {
         // 连接、拿不到 2xx 才重发。但上游常见故障发生在**流已建立之后**——网关读到一半
         // 把 TCP 关掉（`UND_ERR_SOCKET` / 502 Upstream Stream Terminated），此时
         // `PostResult` 早已是 `Ok`，请求级重试一次都不会触发，`parse_sse_stream` 直接
-        // `Err` ⇒ 整轮失败、会话停在错误态，用户只能手动重发。`c2a87a21` 号会话正是
+        // `Err` ⇒ 整轮失败、智能体停在错误态，用户只能手动重发。`c2a87a21` 号智能体正是
         // 这个形态（5 个工具跑完后，后续请求被上游掐断）。
         //
         // 重发是安全的，因为副作用都在**流层**且可被覆盖：

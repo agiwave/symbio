@@ -24,8 +24,8 @@ use serde_json::{Map, Value};
 /// `<!-- vocab:KIND_ -->` 标记，由 `plugin-entry-audit` 的 E-008 与代码**双向**比对；
 /// 「发布点写裸字面量」由 `grep-audit` 的 S-009 拦。
 ///
-/// `KIND_AGENT`（会话域专用事件频道）**已废除**：会话状态与转写都是 VDFS 节点，
-/// 走 `EVENT_BUS_KIND_VDFS`。常量留在词表里只会让「再发一条会话事件」看起来仍合法。
+/// `KIND_AGENT`（智能体域专用事件频道）**已废除**：智能体状态与转写都是 VDFS 节点，
+/// 走 `EVENT_BUS_KIND_VDFS`。常量留在词表里只会让「再发一条智能体事件」看起来仍合法。
 pub const EVENT_BUS_KIND_SYSTEM: &str = "system";
 
 /// VDFS 变更频道 —— **资源实时的唯一频道**。

@@ -38,7 +38,7 @@
  *
  * ## 为什么 SC-006 反向：逐处基线，每处写明当前理由
  *
- * 架构面里「工具名一次都不出现」在迁移期做不到——存量是会话写路径读取
+ * 架构面里「工具名一次都不出现」在迁移期做不到——存量是智能体写路径读取
  * 心跳插件的 metadata 命名空间。故 SC-006 用**逐处基线**
  * （`scripts/baselines/tool-names.json`：文件 + 工具名 + 处数），并且：
  *
@@ -83,7 +83,7 @@ const walk = (dir) =>
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
 
-/** 会话插件：工具执行流程的所在地（SC-001 的扫描根）。 */
+/** 智能体插件：工具执行流程的所在地（SC-001 的扫描根）。 */
 const DEFAULT_AGENT = path.join('crates', 'symbio-plugin-agent', 'src')
 /** 模型协议层（SC-002 / SC-003 / SC-004 的扫描根）。 */
 const DEFAULT_PROTOCOLS = path.join('crates', 'symbio-plugin-model', 'src', 'protocols')

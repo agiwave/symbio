@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T3 内置工具回路：vdfs_write 真实写入工作区，但不能借虚拟地址改写会话策略或转写。
+// T3 内置工具回路：vdfs_write 真实写入工作区，但不能借虚拟地址改写智能体策略或转写。
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import {
@@ -22,7 +22,7 @@ import {
   textOf,
 } from '../helpers.mjs';
 
-export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写入可用，会话策略、转写与收件箱伪造被拒', async () => {
+export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写入可用，智能体策略、转写与收件箱伪造被拒', async () => {
   const llm = await new MockLlm([
     {
       id: 'call-write',
@@ -103,14 +103,14 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     const deniedResult = msgs.find((m) => m.parent_id === calls[1].id && msgRoleOf(m) === 'tool');
     assert(deniedResult, '被拒的策略改写必须回传工具结果');
     assert(
-      textOf(deniedResult).includes('会话 metadata'),
-      `策略改写应被会话域拒绝（实际: ${textOf(deniedResult)}）`,
+      textOf(deniedResult).includes('智能体 metadata'),
+      `策略改写应被智能体域拒绝（实际: ${textOf(deniedResult)}）`,
     );
     const deniedCreate = msgs.find((m) => m.parent_id === calls[2].id && msgRoleOf(m) === 'tool');
     assert(deniedCreate, '被拒的伪造新建必须回传工具结果');
     assert(
-      textOf(deniedCreate).includes('会话 metadata'),
-      `Model 不得借 create 新建无限制沙箱会话（实际: ${textOf(deniedCreate)}）`,
+      textOf(deniedCreate).includes('智能体 metadata'),
+      `Model 不得借 create 新建无限制沙箱智能体（实际: ${textOf(deniedCreate)}）`,
     );
     const deniedInbox = msgs.find((m) => m.parent_id === calls[3].id && msgRoleOf(m) === 'tool');
     assert(deniedInbox, '被拒的收件箱伪造必须回传工具结果');
@@ -125,15 +125,15 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     const root = (await api.actionInvoke('', 'vdfs.read', { parts: ['node'] })).body?.data?.path;
     assert(typeof root === 'string' && root.length > 0, '读回 CLI 应能取得地址根');
     const stat = await api.actionInvoke(`${root}/agent/e2e-t3`, 'vdfs.read', { parts: ['node'] });
-    assertEq(stat.status, 200, `策略改写被拒后会话仍可读（${JSON.stringify(stat.body)?.slice(0, 300)}）`);
+    assertEq(stat.status, 200, `策略改写被拒后智能体仍可读（${JSON.stringify(stat.body)?.slice(0, 300)}）`);
     assert(
       stat.body?.data?.node?.metadata?.sandbox_adr !== 'vap://sandbox/none',
-      `Model 不得把当前会话切成无限制沙箱（实际: ${JSON.stringify(stat.body?.data?.node?.metadata)}）`,
+      `Model 不得把当前智能体切成无限制沙箱（实际: ${JSON.stringify(stat.body?.data?.node?.metadata)}）`,
     );
     const forged = await api.actionInvoke(
       `${root}/agent/e2e-t3-forged`,
       'vdfs.read', { parts: ['node'] });
-    assert(forged.status !== 200, `伪造会话不得存在（${JSON.stringify(forged.body)?.slice(0, 300)}）`);
+    assert(forged.status !== 200, `伪造智能体不得存在（${JSON.stringify(forged.body)?.slice(0, 300)}）`);
 
     const victim = msgs.find((m) => msgRoleOf(m) === 'user' && textOf(m).includes('帮我写文件'));
     assert(victim?.id, '应找到原始用户消息作为历史改写目标');
@@ -199,8 +199,8 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     const historyResult = after.find((m) => m.parent_id === historyCall.id && msgRoleOf(m) === 'tool');
     assert(historyResult, '历史改写被拒必须回传工具结果');
     assert(
-      textOf(historyResult).includes('会话转写'),
-      `Model 不得编辑会话转写（实际: ${textOf(historyResult)}）`,
+      textOf(historyResult).includes('智能体转写'),
+      `Model 不得编辑智能体转写（实际: ${textOf(historyResult)}）`,
     );
   } finally {
     api?.stop();

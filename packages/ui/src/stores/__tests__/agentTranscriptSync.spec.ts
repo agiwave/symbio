@@ -2,7 +2,7 @@
  * `agentTranscriptSync` 的单元测试。
  *
  * 断言的是**最终信封形状**（收口：`path` 恒为**被变更节点自身的地址**，
- * `data` = 业务载荷，没有操作枚举）：会话是容器，其下是若干并列的集合，集合项
+ * `data` = 业务载荷，没有操作枚举）：智能体是容器，其下是若干并列的集合，集合项
  * 形状统一为 `<aid>/<集合段>/<项 id>`——**身份就是地址末段**，不在载荷里。
  *
  * 语义全在字段上：`delta` 追加 / `content` 整条替换 / `status = removed` 移除 /
@@ -80,7 +80,7 @@ function messageNode(over: Partial<AdrNode> & Record<string, unknown>): AdrNode 
   } as AdrNode
 }
 
-/** 会话完整地址（与生产 store 的唯一键同形） */
+/** 智能体完整地址（与生产 store 的唯一键同形） */
 const ADR = (aid: string) => `${MOUNT}/${aid}`
 
 /** 记录落地动作的假 sink。
@@ -135,8 +135,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('零会话冷启动', () => {
-  it('没有会话时静默等待；首个会话出现后可登记并接收首帧', async () => {
+describe('零智能体冷启动', () => {
+  it('没有智能体时静默等待；首个智能体出现后可登记并接收首帧', async () => {
     const spy = spySink()
     vi.mocked(ensureAgentScheme).mockRejectedValueOnce(new NoAgentForSchemeError(MOUNT))
     await expect(startAgentTranscriptSync(spy.sink)).resolves.toBeUndefined()
@@ -170,7 +170,7 @@ describe('订阅生命周期', () => {
 })
 
 describe('消息帧：语义全在 data 的字段上（信封没有操作枚举）', () => {
-  it('落地键是**会话完整地址**：裸 id 只用于回读寻址，不能当 store 键', async () => {
+  it('落地键是**智能体完整地址**：裸 id 只用于回读寻址，不能当 store 键', async () => {
     vi.useFakeTimers()
     const spy = spySink()
     await startAgentTranscriptSync(spy.sink)
@@ -264,7 +264,7 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     // 骨架根节点的首帧：后端写死「组合节点无正文」
     // ⇒ 帧里没有 `content`，形状与「状态帧」逐字相同。但它**不是**「本端缺基线」：
     // 身份（principal / type / meta）已在载荷里，而正文从来不存在——回读只会拿到一份
-    // 帧里已有的 JSON 视图。这一对 `stat` + `read` 曾**每轮会话**白跑一次。
+    // 帧里已有的 JSON 视图。这一对 `stat` + `read` 曾**每轮智能体**白跑一次。
     dispatch!(
       frame('s1', 'T1', {
         id: 'T1',
@@ -440,7 +440,7 @@ describe('读与流的协调（appendGuard 的代际记法）', () => {
   })
 })
 
-describe('职责边界：会话节点与别的集合归各自的消费端', () => {
+describe('职责边界：智能体节点与别的集合归各自的消费端', () => {
   it('`<aid>`（恰一段）不归本模块：运行态 / 资源信号都交给 agentNodeSync', async () => {
     vi.useFakeTimers()
     const spy = spySink()
@@ -451,7 +451,7 @@ describe('职责边界：会话节点与别的集合归各自的消费端', () =
     await settle()
 
     expect(spy.calls).toEqual([])
-    expect(mocks.statAdr, '会话节点的那次 stat 归 agentNodeSync，本模块不再重复').not.toHaveBeenCalled()
+    expect(mocks.statAdr, '智能体节点的那次 stat 归 agentNodeSync，本模块不再重复').not.toHaveBeenCalled()
   })
 
   it('集合目录（两段）/ 更深层级（四段）/ 非消息集合段 / 别的挂载都不认', async () => {
@@ -475,7 +475,7 @@ describe('职责边界：会话节点与别的集合归各自的消费端', () =
 })
 
 describe('作用域与 resync', () => {
-  it('旧订阅的 resync 回调跨越重启后不得重读新会话', async () => {
+  it('旧订阅的 resync 回调跨越重启后不得重读新智能体', async () => {
     const oldSpy = spySink()
     const newSpy = spySink([ADR('new')])
     await startAgentTranscriptSync(oldSpy.sink)
@@ -489,7 +489,7 @@ describe('作用域与 resync', () => {
     expect(newSpy.reloaded).toEqual([])
   })
 
-  it('resync ⇒ 按见过的会话整份重读，并丢弃待落地增量', async () => {
+  it('resync ⇒ 按见过的智能体整份重读，并丢弃待落地增量', async () => {
     vi.useFakeTimers()
     const spy = spySink()
     await startAgentTranscriptSync(spy.sink)
@@ -518,7 +518,7 @@ describe('作用域与 resync', () => {
     expect([...spy.reloadRaw].sort()).toEqual([ADR('a'), ADR('b')])
   })
 
-  it('resync 覆盖断线期间从未收到帧的会话（allAgentAdrs 与 seenAgents 取并集）', async () => {
+  it('resync 覆盖断线期间从未收到帧的智能体（allAgentAdrs 与 seenAgents 取并集）', async () => {
     vi.useFakeTimers()
     const spy = spySink([ADR('b'), ADR('c')]) // c 从没发过帧，不在 seenAgents 里
     await startAgentTranscriptSync(spy.sink)

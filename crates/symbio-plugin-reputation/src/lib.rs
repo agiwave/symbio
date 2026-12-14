@@ -10,7 +10,7 @@
 //!
 //! 它**只写一种事实**：`commitment.*` 四格的 owner 仍是 `loop`，写方是效果通路与 `agent`
 //! 的立约效果；本包自己的写面只有淘汰裁决 `verdict.asserted`（[`crate::elimination`]），
-//! 归属按声明 `@principal` 由会话装配解析。`PLUGIN.yml` 里因此仍没有 `shared_events`——
+//! 归属按声明 `@principal` 由智能体装配解析。`PLUGIN.yml` 里因此仍没有 `shared_events`——
 //! 裁决单消费方，名字随本包走。
 //!
 //! 没有工具、没有路由、没有行为、没有新端口——`kernel` / `sdk` / `loop` / `agent` 一行

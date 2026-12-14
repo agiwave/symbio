@@ -91,7 +91,7 @@ async fn empty_registration_yields_no_rows() {
 /// 生效者**必须是目录里的一员**：生效地址不在目录里（未启用 / 协议工厂不可用）
 /// ⇒ 没有任何行带位 ⇒ 没有生效者，**不**替调用方挑一个别的
 ///
-/// 静默换模型比没有模型更难查——会话会用另一个模型跑完一整轮，而配置里那个坏条目
+/// 静默换模型比没有模型更难查——智能体会用另一个模型跑完一整轮，而配置里那个坏条目
 /// 永远不会被注意到。目录本身照常可用（一个配坏的条目不该把其余可用的模型一起带走）。
 #[tokio::test]
 async fn active_absent_from_catalog_leaves_no_slot() {
@@ -449,7 +449,8 @@ async fn configurable_declaration_keeps_order_and_overwrites_same_name() {
     ))))
     .await;
     mgr.put(CapabilityRow::configurable(capability_entry_of(&config(
-        "agent", "会话",
+        "agent",
+        "智能体",
     ))))
     .await;
     mgr.put(CapabilityRow::configurable(capability_entry_of(&config(

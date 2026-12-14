@@ -160,7 +160,7 @@ pub fn clear_invoke_dispatcher() {
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
 }
 
-/// `None` = 该分发器不接管这条会话调用；调用方保留自己的控制面边界。
+/// `None` = 该分发器不接管这条智能体调用；调用方保留自己的控制面边界。
 pub async fn dispatch_agent_invoke(
     message: PluginMessageWire,
     caller: VdfsCaller,

@@ -37,7 +37,7 @@ const OUT_REL = "crates/symbio-platform/src/sdk/authz/rows.gen.rs";
 // - `symbio-sdk` 的 `keys` 域：机制层要用的主体名（`agent/main` / `person/local` /
 //   `scheduler/main`）。它们被 VDFS 地址装配、消息主体回填这些**不认容器概念**的代码
 //   引用，随  一起搬出 core。
-// - `core` 的 `authz` 域：授权表自己的主体名（工具主体与各会话角色）。它们与
+// - `core` 的 `authz` 域：授权表自己的主体名（工具主体与各智能体角色）。它们与
 //   `governance` 的能力闭集同住一棵模块树——表与判定分家，就会出现「表授予 A、
 //   闸门判 B」而没有任何东西变红的错位。
 //

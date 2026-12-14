@@ -37,7 +37,7 @@ export const PRINCIPAL_KINDS = [
 export type PrincipalKind = (typeof PRINCIPAL_KINDS)[number]
 
 /**
- * 本机会话属主的**完整主体地址**——后端 `PRINCIPAL_USER` 的镜像。
+ * 本机智能体属主的**完整主体地址**——后端 `PRINCIPAL_USER` 的镜像。
  * 用户发言没有别的地址可给；构造时直接写它。
  */
 // grep-audit-allow S-010: 系统主体地址常量的前端镜像（后端 sdk/keys::PRINCIPAL_USER 的同一串）
@@ -254,7 +254,7 @@ export function isUnsettledNodeStatus(status?: NodeStatus | null): boolean {
 // ==================== 恢复动作 ====================
 
 /**
- * 会话恢复动作（后端 `ResumeAction` 的**线格式词**）。
+ * 智能体恢复动作（后端 `ResumeAction` 的**线格式词**）。
  *
  * ## 为什么它也需要一张词表
  *
@@ -330,7 +330,7 @@ export function isApprovalScope(value: unknown): value is ApprovalScope {
  * 读取可选 `approval_scopes`：只接收已知词，未知值和畸形值一律忽略。
  *
  * 这是严格读侧而非整卡拒绝：未来服务端增加范围时，旧前端仍保留 `once`，
- * 也不会把未知词误显示成会话或永久授权。
+ * 也不会把未知词误显示成智能体或永久授权。
  */
 export function approvalScopesOf(value: unknown): ApprovalScope[] {
   if (!Array.isArray(value)) return []
@@ -441,9 +441,9 @@ export function replaceMessageText(
 }
 
 /**
- * 会话消息（后端 `symbio_platform::kernel::chat::chat_node::ChatNode` 的镜像）。
+ * 智能体消息（后端 `symbio_platform::kernel::chat::chat_node::ChatNode` 的镜像）。
  *
- * **本接口没有会话归属 / `prompt` 顶层字段**——它们曾在此声明，但后端
+ * **本接口没有智能体归属 / `prompt` 顶层字段**——它们曾在此声明，但后端
  * `ChatNode` 从不下发；子智能体恢复地址只出现在 `meta.prompt.args.child_agent_adr`
  * （见 `registry/messageFacts.messageResumeAgentAdr`）。
  * `prompt` 在后端是 `#[serde(skip_serializing)]`（内容在 `meta.prompt`）。
@@ -531,7 +531,7 @@ export interface ChatNode {
    * 遍历行、拼标签与值，一个业务词都不认（G 组要求它有直接消费者）。
    * 值里的单位与精度是后端定的（同一个数字两处格式化早晚不一致），前端不做数值格式化。
    *
-   * 形状复用只读读数的宿主方言 `ReadingSection`（`schemas/reading.ts`，与会话读数面板
+   * 形状复用只读读数的宿主方言 `ReadingSection`（`schemas/reading.ts`，与智能体读数面板
    * 同一个形状、同一批镜像守卫）；缺省 = 这个节点没有可报的数（不是「读不到」）。
    */
   stats?: ReadingSection;
@@ -540,7 +540,7 @@ export interface ChatNode {
   /** 树形展开：前端按 `parent_id` 组装的子列表（后端只给扁平列表） */
   children?: ChatNode[];
   /**
-   * 会话内消息的**唯一权威顺序锚点**：后端写入时分配单调自增序号，
+   * 智能体内消息的**唯一权威顺序锚点**：后端写入时分配单调自增序号，
    * 父节点序号 < 子节点，按根级骨架（一轮）追加顺序递增；前端对实时流式/乐观消息
    * 也用同一字段的单调计数器续接。前端排序只用 `seq`，不再依赖 timestamp
    * （timestamp 是"业务时刻"而非"顺序"，旧数据还可能缺失，用作排序键会错乱）。

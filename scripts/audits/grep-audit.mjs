@@ -251,7 +251,7 @@ console.log()
 
 // ── S-008: VdfsNode.status 不得用裸字面量 ──────────────────────────────
 //
-// 词表只有一套：`symbio_platform::sdk::vdfs::VDFS_STATUS_*`（`docs/003-design/009-VDFS规范.md`
+// 词表只有一套：`symbio_platform::sdk::vdfs::VDFS_STATUS_*`（`docs/003-design/009-资源树规范.md`
 // §3.2）。裸字面量的危险不是拼错（那会立刻看见），而是**改名时不会编译失败**——
 // `status` 是跨进程边界的字符串，改了常量而漏掉字面量，前端只会静默认不出状态。
 //
@@ -366,12 +366,12 @@ const S010_EXTS = new Set(['.rs', '.ts', '.vue', '.md'])
 // 跳过的是**非源码树**：构建产物 + 依赖 + 运行期数据目录。
 // `.symbio` 是运行期 homedir（插件树落在磁盘上的那份，见 `DEFAULT_HOMEDIR`），
 // 已被 `.gitignore` 忽略——**它不在版本控制里，也就不是本规则的对象**。
-// 漏掉它会让规则去审计「agent 自己写下的记忆」：实测一次会话把 `.vdfs` 字面量
+// 漏掉它会让规则去审计「agent 自己写下的记忆」：实测一次智能体把 `.vdfs` 字面量
 // 写进 `.symbio/agent/<id>/MEMORY.md`（模型在正文里引用挂载路径），
 // 门禁于是因为**运行期数据**判红——源码一个字节没改。
 // 临时区同理：`.gitignore` 的忽略区（报告草稿 / 迁移备份的落点），不在版本控制里，
 // 与登记机制的 `SCAN_SKIP_DIRS` 同一口径——分析稿里引用挂载路径不算源码树的违规。
-// `.trae` 是 IDE 会话工作区（需求 / 计划草稿），与临时区同性质、同样被
+// `.trae` 是 IDE 智能体工作区（需求 / 计划草稿），与临时区同性质、同样被
 // `.gitignore` 忽略：规划稿里引用挂载路径不算源码树违规（同 `doc-symbol-audit` 的
 // `SKIP_DIRS`）。
 const S010_SKIP_DIRS = new Set([
@@ -868,7 +868,7 @@ runLineRule({
     if (n > 0) {
       err(
         `S-018 违例：白名单外出现收件箱地址写入（${n} 处）——` +
-          '投递走 `message.post`（房间 / 会话两种地址），`<A>/inbox` 的写面已关闭，' +
+          '投递走 `message.post`（房间 / 智能体两种地址），`<A>/inbox` 的写面已关闭，' +
           '只留 agent 自己的实现本体。命中：' + list.join('、'),
       )
     } else {

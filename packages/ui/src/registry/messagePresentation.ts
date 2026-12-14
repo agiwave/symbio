@@ -256,7 +256,7 @@ const TYPE_PRESENTATION: Record<NodeKind, TypePresentation> = {
 /**
  * 未登记类型的兜底呈现：按**正文**呈现，只是渲染器走通用兜底
  * （不假装它是已知形态）。这样「后端先行上线新 `type`、前端还是旧版」
- * 不会把会话流渲染成空白。
+ * 不会把智能体流渲染成空白。
  */
 const FALLBACK_PRESENTATION: TypePresentation = {
   ...TYPE_PRESENTATION[NODE_KIND_BODY],
@@ -457,7 +457,7 @@ export function messageDefaultOpen(f: MessageFacets): boolean {
   if (isWaitingStatus(f.status)) return true
   // 容器内含待审批子节点：审批入口不能被折叠隐藏（容器的展开例外之一）。
   if (f.hasWaitingChild) return true
-  // 可恢复失败：会话因该失败暂停，用户需要就地看到原因与重试入口。
+  // 可恢复失败：智能体因该失败暂停，用户需要就地看到原因与重试入口。
   if (f.recoverable) return true
   if (f.role === CHAT_ROLE_USER) return true
   return presentationOf(f.type).defaultOpen(f)

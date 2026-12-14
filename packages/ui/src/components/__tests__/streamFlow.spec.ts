@@ -3,7 +3,7 @@
  * 流式端到端复现测试：真实 store → 实时变更收敛 → 树构建（复刻
  * useChatConnection.messageTree 的分形逻辑）→ MessageNode 渲染。
  *
- * 目的：复现"长会话流模式下折叠叶不结束 / 后续内容显示进折叠叶 / 根级骨架不显示"
+ * 目的：复现"长运行智能体流模式下折叠叶不结束 / 后续内容显示进折叠叶 / 根级骨架不显示"
  * 的纯前端可见结果，并作为修复的回归锚。
  *
  * 帧按**前端自己的词汇**构造（wire `type` 就是 `NodeKind` 五值：`skeleton` /
@@ -57,7 +57,7 @@ function feed(message: Omit<ChatNode, 'type'> & { type?: string }): void {
   useAgentsStore().applyTranscriptMessages(AID, [message as ChatNode])
 }
 
-/** 根级骨架：会话流的根（`type = skeleton`、无父），与后端首帧 / finalize 同构 */
+/** 根级骨架：智能体流的根（`type = skeleton`、无父），与后端首帧 / finalize 同构 */
 function rootSkeleton(id: string, status: ChatNode['status'] = 'streaming'): ChatNode {
   return { id, principal: AS_AGENT, type: 'skeleton', status } as unknown as ChatNode
 }
@@ -287,7 +287,7 @@ describe('渲染层回归：增量必须进 DOM（不只进 store）', () => {
   const Panel = defineComponent({
     props: { agentAdr: { type: String, required: true } },
     setup(props) {
-      // `agentAdr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
+      // `agentAdr` 是智能体的完整地址（`<挂载目录>/<id>`）；本组用例只走
       // `messageTree` 派生，不发出站请求，故按根空间的形状合成一个即可。
       const chat = useChatConnection({
         agentAdr: props.agentAdr,
@@ -399,7 +399,7 @@ describe('渲染层回归：工具子骨架按帧即时可见（对照 e2e 实�
   const Panel = defineComponent({
     props: { agentAdr: { type: String, required: true } },
     setup(props) {
-      // `agentAdr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
+      // `agentAdr` 是智能体的完整地址（`<挂载目录>/<id>`）；本组用例只走
       // `messageTree` 派生，不发出站请求，故按根空间的形状合成一个即可。
       const chat = useChatConnection({
         agentAdr: props.agentAdr,
@@ -492,7 +492,7 @@ describe('渲染层回归：收起态摘要在流式中显示最新内容', () =
   const Panel = defineComponent({
     props: { agentAdr: { type: String, required: true } },
     setup(props) {
-      // `agentAdr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
+      // `agentAdr` 是智能体的完整地址（`<挂载目录>/<id>`）；本组用例只走
       // `messageTree` 派生，不发出站请求，故按根空间的形状合成一个即可。
       const chat = useChatConnection({
         agentAdr: props.agentAdr,

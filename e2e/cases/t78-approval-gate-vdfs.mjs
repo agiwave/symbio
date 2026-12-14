@@ -73,7 +73,7 @@ const SID_AUTO = 'e2e-t78-auto';
 const SID_GRANTED = 'e2e-t78-granted';
 const SID_STRICT = 'e2e-t78-strict';
 
-/** 待删文件相对 vdfs 根的路径（vdfs 根 = 会话 `workdir`；与 T10 `vdfs_write` 同一条根）。 */
+/** 待删文件相对 vdfs 根的路径（vdfs 根 = 智能体 `workdir`；与 T10 `vdfs_write` 同一条根）。 */
 const VICTIM_REL = 't78-junk.txt';
 const GRANTED_REL = 't78-granted.txt';
 const GRANTED_RESTART_REL = 't78-granted-after-restart.txt';
@@ -119,7 +119,7 @@ export default defineCase(
           },
         ],
       },
-      // D 幕：同工作区、同工具/风险，但独立 strict 会话；default 的永久授权不得继承。
+      // D 幕：同工作区、同工具/风险，但独立 strict 智能体；default 的永久授权不得继承。
       {
         id: 'strict-write',
         match: '严格沙箱写入第三个标记',
@@ -149,7 +149,7 @@ export default defineCase(
       },
       // 恢复后的收尾轮：不再请求工具 ⇒ 本轮收束。
       { id: 'after-approve', content: '已按批准删除。' },
-      // B 幕（auto）：同一工具场景在**自动模式**会话里命中；闸门返回 permission_denied，
+      // B 幕（auto）：同一工具场景在**自动模式**智能体里命中；闸门返回 permission_denied，
       // 模型看到错误后直接结束本轮（不再重试）。
       {
         id: 'ask-delete-auto',
@@ -194,7 +194,7 @@ export default defineCase(
       grantFile,
       JSON.stringify({ version: 1, profiles: { default: { vdfs_write: 'medium' } } }),
     );
-    // 预置两份待删文件（A/B 幕各一）；两幕走两个独立会话、同一 workdir——**每次跑之前重铺**。
+    // 预置两份待删文件（A/B 幕各一）；两幕走两个独立智能体、同一 workdir——**每次跑之前重铺**。
     // `vdfs_delete` 的 `path` 是 vdfs 根相对路径（与 T10 `vdfs_write` 同一条根），
     // 落盘位置即 `<workdir>/<path>`；`tmp/` 段需要先建目录。
     const seedVictim = () => {
@@ -212,7 +212,7 @@ export default defineCase(
     //   ① 批级 `request` 的 `request_id` 指向的 `tool.requested`，其调用清单里含该调用 id；
     //   ② 该调用自己有留痕（`artifact.added.tool_call_id` 或同 id 的 `authz.denied`）。
     // 裸 `request` 不顶账；「没放行 ⇒ 没派发」仍按该调用 id 查 `sent`。
-    // 直接读会话 WAL，不经过转写（转写是投影，不是事实源）。
+    // 直接读智能体 WAL，不经过转写（转写是投影，不是事实源）。
     const readWal = (aid) =>
       readFileSyncSafe(join(hd.homedir, 'agent', aid, 'v2-events.wal'))
         .split('\n')
@@ -271,7 +271,7 @@ export default defineCase(
     let api = null;
     try {
       // ── C 幕：default 档案永久授权自动消费 → 跨重启再消费 ──────
-      // 会话偏好刻意压到 low：否则 Medium <= Medium 会走 threshold，无法证明免问确实
+      // 智能体偏好刻意压到 low：否则 Medium <= Medium 会走 threshold，无法证明免问确实
       // 来自永久授权。CLI 每次启动会补写自己的 Medium 偏好，所以重启后要再次压低。
       let live = await liveAgent(hd.homedir, hd.workdir, SID_GRANTED, 'auto', GATEWAY_PORT);
       api = live.cli;
@@ -316,10 +316,10 @@ export default defineCase(
       api.stop();
       api = null;
 
-      // ── D 幕：同工作区独立 strict 会话，default 授权不继承，偏好也不能破档案上限 ──
+      // ── D 幕：同工作区独立 strict 智能体，default 授权不继承，偏好也不能破档案上限 ──
       live = await liveAgent(hd.homedir, hd.workdir, SID_STRICT, 'interactive', GATEWAY_PORT);
       api = live.cli;
-      // 反例偏好开到 high：若消费端错误地信任会话偏好，Medium 写入会直接穿过 strict。
+      // 反例偏好开到 high：若消费端错误地信任智能体偏好，Medium 写入会直接穿过 strict。
       await createAgent(api, SID_STRICT, {
         workdir: hd.workdir,
         sandbox_adr: 'vap://sandbox/strict',
@@ -372,7 +372,7 @@ export default defineCase(
         modelAdr: modelAdr(PROVIDER_ID),
         agentAdr: agentAdr(SID_INTERACTIVE),
         mode: 'interactive',
-        // 会话 metadata 里 CLI 写死 `risk_level: medium`（`apps/cli/src/client.rs:373`）；
+        // 智能体 metadata 里 CLI 写死 `risk_level: medium`（`apps/cli/src/client.rs:373`）；
         // High > Medium ⇒ 必拦。
       });
       assertEq(
@@ -609,7 +609,7 @@ export default defineCase(
         !msgsB.some(
           (m) => msgTypeOf(m) === 'user_prompt' && m.status === 'waiting_user_action',
         ),
-        'auto 模式不得产卡（无人可批 ⇒ 产卡等于把会话钉死在等待态）',
+        'auto 模式不得产卡（无人可批 ⇒ 产卡等于把智能体钉死在等待态）',
       );
       // auto 幕的拒绝理由：权限不足（不是「等用户」）。同样不得有 `sent`。
       assertDeniedWithoutSent(SID_AUTO, 'permission_denied');

@@ -1,7 +1,7 @@
 // T9 gateway WS 实时面：前端同构边界上的「变更帧序 + 增量拼接」契约。
 import './_selfrun.mjs';
 //
-// `WS /api/v1/ws` 是浏览器前端「会话实时面」的真实等价物：首帧发
+// `WS /api/v1/ws` 是浏览器前端「智能体实时面」的真实等价物：首帧发
 // `PluginMessageWire`（与 invoke 同线格式），此后这条连接只承载该频道的帧。
 //
 // ## 实时面**只有一条通道**（`event_bus` 的 `vdfs` 帧）
@@ -20,7 +20,7 @@ import './_selfrun.mjs';
 // | 首帧 content + Σdelta == 完整正文 | 增量不丢不重 |
 // | 同一节点的 `seq` 是节点位置（非投递序号） | 顺序由单一订阅 FIFO 给出 |
 // | 全部变更 `path` 在智能体作用域内 | 广播语义下消费端按地址归属 |
-// | 离开 working 的会话帧**到达晚于**全部消息帧 | 「不忙 ⇒ 本轮已终态」的唯一依据 |
+// | 离开 working 的智能体帧**到达晚于**全部消息帧 | 「不忙 ⇒ 本轮已终态」的唯一依据 |
 //
 // 相对 cases/：上两层即仓库根（ws 依赖来自 packages/ui 的 node_modules）
 import {
@@ -85,14 +85,14 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
     // ① 订阅实时面（**发消息之前**，不漏首帧）
     rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr('e2e-t9'), gatewayPort: GATEWAY_PORT });
 
-    // ② 会话先建出来：收件箱是智能体内部的集合，会话不在就没有它可写
+    // ② 智能体先建出来：收件箱是智能体内部的集合，智能体不在就没有它可写
     //    （曾经的 `agent/chat/send` 会顺手 `get_or_create`，地址面要求显式创建）
     await createAgent(cli, 'e2e-t9', { workdir: hd.workdir });
 
     // ③ 经 HTTP 边界发起对话：投递协议 `message.post` @ 智能体地址
     //    （输入面双轨退役后唯一入口；`agent/chat/send` 已移除）
     //    `workdir` 仍是**调用级**字段：它是 `start_turn` 回退链的第一档
-    //    （ctx > 会话 metadata > 报错），与「随消息携带的运行选项」不是一回事。
+    //    （ctx > 智能体 metadata > 报错），与「随消息携带的运行选项」不是一回事。
     const send = await postMessage(cli, 'e2e-t9', '流式说', { workdir: hd.workdir });
     assert(send.status === 200, `写收件箱应受理（${send.status}: ${JSON.stringify(send.body)?.slice(0, 150)}）`);
 
@@ -115,10 +115,10 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
       );
     await waitFor(isDone, { what: '实时面收敛（assistant text 终态）', timeoutMs: 20_000 });
 
-    // ④ 再等**会话收尾那一帧**（离开 working）。它是本轮实时面的最后一帧，
+    // ④ 再等**智能体收尾那一帧**（离开 working）。它是本轮实时面的最后一帧，
     //    也是 ⑧ 那条结构性断言的锚点——不等它就关连接会偶发漏掉它。
     await waitFor(() => rt.agentNode() != null && rt.agentNode()?.status !== 'working', {
-      what: '会话运行态收尾帧（离开 working）',
+      what: '智能体运行态收尾帧（离开 working）',
       timeoutMs: 20_000,
     });
 
@@ -126,7 +126,7 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
     const msgs = rt.messages();
     const timeline = changes.map(
       (c, i) =>
-        `#${i} ${c.path.slice(rt.scope.length + 1) || '<会话>'} ` +
+        `#${i} ${c.path.slice(rt.scope.length + 1) || '<智能体>'} ` +
         `[${c.data?.type ?? '-'}/${c.data?.role ?? '-'}/${c.data?.status ?? '-'}]` +
         `${c.data?.delta != null ? ` +${JSON.stringify(c.data.delta)}` : ''}` +
         `${c.data?.content != null ? ` =${JSON.stringify(c.data.content).slice(0, 20)}` : ''}`,
@@ -140,14 +140,14 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
         `作用域外的路径 ${rt.outOfScope.length} 条、时间线:\n${timeline.join('\n')}`,
     );
 
-    // ⑥ 归属：变更落点即地址，消息是 `<会话>/message/<mid>`
+    // ⑥ 归属：变更落点即地址，消息是 `<智能体>/message/<mid>`
     assert(
       msgs.length > 0,
-      `应有消息节点的变更（落点 <会话>/${SEG_MESSAGES}/<mid>）\n时间线:\n${timeline.join('\n')}`,
+      `应有消息节点的变更（落点 <智能体>/${SEG_MESSAGES}/<mid>）\n时间线:\n${timeline.join('\n')}`,
     );
     assert(
       changes.every((c) => c.path === rt.scope || c.path.startsWith(`${rt.scope}/`)),
-      '全部变更都应落在会话作用域内（广播语义下消费端按地址归属）',
+      '全部变更都应落在智能体作用域内（广播语义下消费端按地址归属）',
     );
 
     // ⑦ 帧形态：同一正文节点的「首帧全量（身份 + 正文）→ 窄增量*」
@@ -191,7 +191,7 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
     );
     assertEq(rebuilt, '第一第二第三第四完成', '首帧正文 + delta 拼接应等于模型产出的完整正文');
 
-    // ⑩ **核心断言**：会话报"不忙"的那一帧必须**到达晚于**本轮全部消息帧。
+    // ⑩ **核心断言**：智能体报"不忙"的那一帧必须**到达晚于**本轮全部消息帧。
     //
     // 后端在「清在途 → 复位 is_working」**之后**才发运行态帧，而两者走同一条订阅
     // （单一 FIFO），因此「读到 status != working」蕴含「本轮全部消息帧都已在其之前
@@ -204,10 +204,10 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
       .filter(({ c }) => c.path === rt.scope && c.data?.status !== 'working')
       .map(({ i }) => i)
       .pop();
-    assert(idleArrival != null, '应观察到会话离开 working（收尾那一帧）');
+    assert(idleArrival != null, '应观察到智能体离开 working（收尾那一帧）');
     assert(
       idleArrival > lastMsgArrival,
-      `会话报"不忙"的那一帧必须排在全部消息帧之后（idle@${idleArrival} > 末条消息@${lastMsgArrival}）` +
+      `智能体报"不忙"的那一帧必须排在全部消息帧之后（idle@${idleArrival} > 末条消息@${lastMsgArrival}）` +
         '——否则「不忙 ⇒ 本轮已终态」推不出来',
     );
 

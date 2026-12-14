@@ -3,9 +3,9 @@
 //! ## 为什么这段代码不住在心跳里
 //!
 //! 心跳回答的是「**什么时候**该开一轮」（间隔、抖动、空闲基线）；本文件回答的是
-//! 「这一次开轮是一次**自主触发**，先把三格事实（触发 / 健康 / 欲）落进这个会话的事实源，
+//! 「这一次开轮是一次**自主触发**，先把三格事实（触发 / 健康 / 欲）落进这个智能体的事实源，
 //! 落成了才准开」。升格不在本文件：那是由 conation 申报的债与执行体。
-//! 后者不是定时器的属性——它回答的是**谁有资格开这个会话的事实源、在什么时刻开**，
+//! 后者不是定时器的属性——它回答的是**谁有资格开这个智能体的事实源、在什么时刻开**，
 //! 那是存储所有者的写窗口纪律，不是某个触发器的私事（归属裁决见
 //!  裁决一 #5/#6）。
 //!
@@ -37,10 +37,10 @@ impl AgentPlugin {
     /// 调用方据此**不要**推进任何「已触发」的簿记；返回 `Some(条目)` = 已入队，
     /// 什么时候真跑由收件箱消费者决定。
     ///
-    /// 运行参数（`mode` / `include_history`）在这里由**服务端按会话自己的数据**推导，
+    /// 运行参数（`mode` / `include_history`）在这里由**服务端按智能体自己的数据**推导，
     /// 不从调用方随身带（地址写入面不承载运行选项，见
     ///  决策 4）：
-    /// 会话 metadata 是这两格唯一的 owner，与 `resolve_agent_params` 的元数据回退同一口径
+    /// 智能体 metadata 是这两格唯一的 owner，与 `resolve_agent_params` 的元数据回退同一口径
     /// （`orchestrator/entry.rs` 的 `req > metadata > 默认`）。
     ///
     /// `iid` 透传给 [`Self::enqueue_inbox`]：收件箱的两种地址形态（写目录自身 = 条目名
@@ -76,10 +76,10 @@ impl AgentPlugin {
         let params = agent_chat::Request {
             agent_adr: Some(crate::identity::agent_adr(agent_id)),
             include_history: Some(include_history),
-            // 运行选项唯一真源是会话 metadata；自主触发不得在消息级 Request 里
-            // 另选 sandbox_adr / mode，否则同一会话会随触发来源出现两套安全语义。
+            // 运行选项唯一真源是智能体 metadata；自主触发不得在消息级 Request 里
+            // 另选 sandbox_adr / mode，否则同一智能体会随触发来源出现两套安全语义。
             // `principal_adr` / `model_adr` / `sandbox_adr` 均由 resolve_agent_params
-            // 回退到会话 metadata，工作目录同（`start_turn` 的 `ctx > metadata > 报错`
+            // 回退到智能体 metadata，工作目录同（`start_turn` 的 `ctx > metadata > 报错`
             // 第一档之前没有更早的来源）。自主触发是**本机**路径，无「来源声明」。
             ..Default::default()
         };
@@ -95,18 +95,18 @@ impl AgentPlugin {
     ///
     /// ## 三种不触发，各说各的
     ///
-    /// 1. **有写方在写**——事实源是同一会话的唯一写入口（`WalStore::open` 各自
+    /// 1. **有写方在写**——事实源是同一智能体的唯一写入口（`WalStore::open` 各自
     ///    replay，两个写方并存会重复 `head` ⇒ 盘上出现重复 seq、`seq_monotonic`
     ///    直接变红）。见下「谁有资格写」；
     /// 2. **没有事实源 / 事实源为空**——溯源锚是"上一格的 seq"，一格都没有就无处
     ///    可指。I2 要求触发事件带 `produced_by`（DE-042 §5 第 3 行：自主发起的工作
-    ///    必须可追溯），**宁可不触发也不写一条来路不明的触发**；新会话收到第一条
+    ///    必须可追溯），**宁可不触发也不写一条来路不明的触发**；新智能体收到第一条
     ///    消息后事实源自然就有了，下一趟就成；
     /// 3. **开档失败**——存储层问题，记错误。
     ///
     /// ## 谁有资格写
     ///
-    /// 会话事实源在空闲分支只剩这一个写窗口，本函数把互斥条件检查掉：
+    /// 智能体事实源在空闲分支只剩这一个写窗口，本函数把互斥条件检查掉：
     ///
     /// - 收束期写方（v2 运行器的轮末收束）跑在 `is_working` 复位**之前** ⇒ 要求
     ///   `is_working == false`。本函数只判这一条：抢占面已删，收件箱侧
@@ -127,7 +127,7 @@ impl AgentPlugin {
                 if inner.is_working() {
                     symbio_plugin_api::plugin_info!(
                         "agent",
-                        "[Autonomous] 会话 {} 有写方在写，本次触发不落格（下个 tick 重试）",
+                        "[Autonomous] 智能体 {} 有写方在写，本次触发不落格（下个 tick 重试）",
                         agent_id
                     );
                     return false;
@@ -135,13 +135,13 @@ impl AgentPlugin {
             }
         }
 
-        // 事实源句柄由存储层构造一次并按会话缓存（
+        // 事实源句柄由存储层构造一次并按智能体缓存（
         let store = match self.get_store().await {
             Ok(store) => store,
             Err(e) => {
                 symbio_plugin_api::plugin_error!(
                     "agent",
-                    "[Autonomous] 会话 {} 存储句柄不可用：{}",
+                    "[Autonomous] 智能体 {} 存储句柄不可用：{}",
                     agent_id,
                     e
                 );
@@ -150,13 +150,13 @@ impl AgentPlugin {
         };
         // 溯源锚 = 上一格的 seq：触发是"从当时的状态出发"的，指过去的事件而不是
         // 指自己。`head == 0` 既包含"事实源不存在"也包含"空文件"——两种都没有上一格。
-        // 会话目录不存在 ⇒ `Ok(None)`：同样没有事实源，不触发。
+        // 智能体目录不存在 ⇒ `Ok(None)`：同样没有事实源，不触发。
         let store = match store.facts(agent_id) {
             Ok(Some(store)) => store,
             Ok(None) => {
                 symbio_plugin_api::plugin_info!(
                     "agent",
-                    "[Autonomous] 会话 {} 还没有事实源，本次不触发（无可指的溯源锚）",
+                    "[Autonomous] 智能体 {} 还没有事实源，本次不触发（无可指的溯源锚）",
                     agent_id
                 );
                 return false;
@@ -164,7 +164,7 @@ impl AgentPlugin {
             Err(e) => {
                 symbio_plugin_api::plugin_error!(
                     "agent",
-                    "[Autonomous] 会话 {} 事实源开档失败：{}",
+                    "[Autonomous] 智能体 {} 事实源开档失败：{}",
                     agent_id,
                     e
                 );
@@ -175,7 +175,7 @@ impl AgentPlugin {
         if head == 0 {
             symbio_plugin_api::plugin_info!(
                 "agent",
-                "[Autonomous] 会话 {} 还没有事实源，本次不触发（无可指的溯源锚）",
+                "[Autonomous] 智能体 {} 还没有事实源，本次不触发（无可指的溯源锚）",
                 agent_id
             );
             return false;
@@ -188,7 +188,7 @@ impl AgentPlugin {
             Err(e) => {
                 symbio_plugin_api::plugin_error!(
                     "agent",
-                    "[Autonomous] 触发事实未入格（会话 {}）：{:?}",
+                    "[Autonomous] 触发事实未入格（智能体 {}）：{:?}",
                     agent_id,
                     e
                 );
@@ -199,7 +199,7 @@ impl AgentPlugin {
         if let Err(e) = store.append(initiator.health_event(triggered_seq, idle_ms)) {
             symbio_plugin_api::plugin_warn!(
                 "agent",
-                "[Autonomous] 健康自检未入格（会话 {}）：{:?}",
+                "[Autonomous] 健康自检未入格（智能体 {}）：{:?}",
                 agent_id,
                 e
             );
@@ -209,7 +209,7 @@ impl AgentPlugin {
         if let Err(e) = store.append(initiator.express_intent(goal, triggered_seq)) {
             symbio_plugin_api::plugin_warn!(
                 "agent",
-                "[Autonomous] 意图未入格（会话 {}）：{:?}",
+                "[Autonomous] 意图未入格（智能体 {}）：{:?}",
                 agent_id,
                 e
             );

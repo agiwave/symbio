@@ -1,4 +1,4 @@
-//! # 注册口的封闭性：`seal` 消耗 `Builder`，会话只持 `Arc<Frozen>`
+//! # 注册口的封闭性：`seal` 消耗 `Builder`，智能体只持 `Arc<Frozen>`
 //!
 //! 判据来源：DE-051 的端口面与装载期判据——声明在装载期进表，装载完就是**只读的表**；
 //! 「运行期不能注册」不能是一条靠人自觉的纪律，它必须写在类型上。
@@ -12,12 +12,12 @@
 //!   2. 装载有任何缺口 ⇒ `Err(Vec<Gap>)`，且**没有表产出**：`seal(self)` 把 `self`
 //!      吃掉了，失败分支里那两张 `Vec` 随 `self` 一起 drop——「半张表继续跑」在
 //!      这台机器上写不出来；
-//!   3. 会话手里那份表是 `Arc<Frozen>`，`Frozen` 只有 `&self` 方法 ⇒ 连 `&mut Frozen`
-//!      都拿不到（多会话共享下 `Arc::get_mut` 恒 `None`）。
+//!   3. 智能体手里那份表是 `Arc<Frozen>`，`Frozen` 只有 `&self` 方法 ⇒ 连 `&mut Frozen`
+//!      都拿不到（多智能体共享下 `Arc::get_mut` 恒 `None`）。
 //!
 //! 反面（`should_not_compile` feature 里，必须编译失败）：
 //!   (a) `seal()` 之后再注册一格 ⇒ use-after-move（E0382）；
-//!   (b) 经会话持有的表调一个注册方法（`frozen.row(..)`）⇒ 没有这个方法（E0599）；
+//!   (b) 经智能体持有的表调一个注册方法（`frozen.row(..)`）⇒ 没有这个方法（E0599）；
 //!   (c) 即便独占拿到 `&mut Frozen`，直写表字段也不可达 ⇒ 字段私有（E0616）。
 //!
 //! ## 一条刻意保留的边界（**编译得过**，所以它不是本文件的断言对象）
@@ -131,7 +131,7 @@ pub mod decl {
         }
     }
 
-    /// 一个会话——它从构造那一刻起手里就只有一张 `Arc<Frozen>`（「按会话注入」
+    /// 一个智能体——它从构造那一刻起手里就只有一张 `Arc<Frozen>`（「按智能体注入」
     /// 与进程级记忆化只在开幕时机上有分歧，这一格类型两边相同）。
     pub struct Agent {
         table: Arc<Frozen>,
@@ -234,7 +234,7 @@ fn main() {
     // 到这里 `bad` 已被消耗：既没有表，也没有剩下的注册口——「部分成功」无处可去。
     println!("  正面：装载失败带 {} 条缺口，表未产出（`Builder` 随 seal 消耗）", gaps.len());
 
-    // ── 4. 会话手里的表连 &mut 都拿不到 ──
+    // ── 4. 智能体手里的表连 &mut 都拿不到 ──
     let mut b3 = Builder::new();
     b3.fact(FactDecl {
         name: "user.message",
@@ -248,18 +248,18 @@ fn main() {
     let agents: Vec<Agent> = (0..3)
         .map(|_| Agent::new(Arc::clone(&shared)))
         .collect();
-    assert_eq!(Arc::strong_count(&shared), 4, "1 份原表 + 3 场会话");
+    assert_eq!(Arc::strong_count(&shared), 4, "1 份原表 + 3 场智能体");
     // `Arc::get_mut` 是拿到 `&mut Frozen` 的**唯一**类型面通道；共享之下恒 `None`。
-    // 会话侧同理：想把表改成可写的，第一步就迈不出去。
+    // 智能体侧同理：想把表改成可写的，第一步就迈不出去。
     let mut handle = Arc::clone(&shared);
     assert!(
         Arc::get_mut(&mut handle).is_none(),
-        "多会话共享下拿不到 &mut Frozen ⇒ 注册口在运行期不可达"
+        "多智能体共享下拿不到 &mut Frozen ⇒ 注册口在运行期不可达"
     );
     for s in &agents {
-        assert_eq!(s.table().rows().len(), 1, "每一场会话读到的都是同一张冻结表");
+        assert_eq!(s.table().rows().len(), 1, "每一场智能体读到的都是同一张冻结表");
     }
-    println!("  正面：3 场会话共享一张表，&mut 通道恒不可达（strong_count=4）");
+    println!("  正面：3 场智能体共享一张表，&mut 通道恒不可达（strong_count=4）");
 
     // ── 5. 边界：类型面看不见侧表 ──
     {
@@ -277,7 +277,7 @@ fn main() {
     println!("\n═══ 编译期强制的反向用例 ═══");
     println!("  本文件的 `should_not_compile` feature 里有三段代码：");
     println!("    (a) `seal()` 之后再注册一格 → 必须编译失败（E0382 use-after-move）");
-    println!("    (b) 经会话持有的表调注册方法 `table().row(..)` → 必须编译失败（E0599 无此方法）");
+    println!("    (b) 经智能体持有的表调注册方法 `table().row(..)` → 必须编译失败（E0599 无此方法）");
     println!("    (c) 独占取到 `&mut Frozen` 后直写私有字段 `f.rows.push(..)` → 必须编译失败（E0616 字段私有）");
     println!("  验证命令（应当以非 0 退出）：");
     println!("    rustc --edition 2021 --check-cfg 'cfg(feature)' \\");
@@ -311,7 +311,7 @@ mod must_fail {
         });
     }
 
-    /// (b) 经会话持有的表注册——E0599：`Frozen` 没有 `row` 方法（读侧只有 `&self`）。
+    /// (b) 经智能体持有的表注册——E0599：`Frozen` 没有 `row` 方法（读侧只有 `&self`）。
     pub fn register_through_agent(s: &Agent) {
         s.table().row(RowDecl {
             name: "late-row",
@@ -321,7 +321,7 @@ mod must_fail {
 
     /// (c) 拿到 `&mut Frozen` 后直写表字段——E0616：`rows` 是 `decl` 的私有字段。
     ///
-    /// 这一格的前提（`strong_count == 1`）在正常档跑不到：会话表恒为共享。它要判的是
+    /// 这一格的前提（`strong_count == 1`）在正常档跑不到：智能体表恒为共享。它要判的是
     /// 「就算拿到可变引用，字段也不可达」——只读不是靠约定，也不靠拿不到引用。
     pub fn write_the_private_table() {
         let mut b = Builder::new();

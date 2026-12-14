@@ -198,7 +198,7 @@ fn merge_aggregates_numerator_and_denominator() {
     assert!((sum["adoption_rate"].as_f64().unwrap() - 2.0 / 3.0).abs() < 1e-9);
 }
 
-/// 空输入 ⇒ 有据的空（0.0），不是 0/0 的 `NaN`：读方不该因为「一个会话都没扫到」而拿到
+/// 空输入 ⇒ 有据的空（0.0），不是 0/0 的 `NaN`：读方不该因为「一个智能体都没扫到」而拿到
 /// 一个 `null` 或 `NaN`——那两样都会被下游渲染成「未知」，而答案是「没有」。
 #[test]
 fn merging_nothing_is_a_zero_not_a_division() {
@@ -253,7 +253,7 @@ fn report_ctx() -> symbio_plugin_api::reports::ReportCtx<'static> {
     }
 }
 
-/// `slot = autonomy` 已登记：带跨会话轴，出口就是视图值**本身**（不加键、不改名）。
+/// `slot = autonomy` 已登记：带跨智能体轴，出口就是视图值**本身**（不加键、不改名）。
 #[test]
 fn the_autonomy_report_hands_back_the_view_value_untouched() {
     let reports = symbio_plugin_api::reports::reports().expect("登记表应合法");
@@ -266,7 +266,7 @@ fn the_autonomy_report_hands_back_the_view_value_untouched() {
     assert_eq!(
         report.fleet,
         Some("axes.autonomy"),
-        "跨会话那一格由本包的 agg 合并"
+        "跨智能体那一格由本包的 agg 合并"
     );
 
     let sample = json!({ "closed": 3, "unattended": 2, "unattended_rate": 2.0 / 3.0 });
@@ -318,7 +318,7 @@ fn the_intents_report_drops_the_owners_intermediate_cells() {
     );
 
     // 实例级那一格是 `agg` 之后的值本身（两格计数 + 率），与单片列不同形是有意的：
-    // 跨会话没有统一的意图流，那一格只报可加的量。
+    // 跨智能体没有统一的意图流，那一格只报可加的量。
     let merged = json!({ "expressed": 2, "escalated": 1, "adoption_rate": 0.5 });
     assert_eq!(
         intents_fleet(std::slice::from_ref(&merged), &report_ctx()),

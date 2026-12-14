@@ -1,7 +1,7 @@
-//! 会话与消息的**变更入口**（agent 域内的写语义）
+//! 智能体与消息的**变更入口**（agent 域内的写语义）
 //!
-//! 「改写一条消息 / 截断 / 清空 / 切换分支 / 新建或覆盖一个会话 / 删除会话」
-//! 这六件事——**它们的实现住在这里**，是「谁能改会话」这个问题的唯一答案。
+//! 「改写一条消息 / 截断 / 清空 / 切换分支 / 新建或覆盖一个智能体 / 删除智能体」
+//! 这六件事——**它们的实现住在这里**，是「谁能改智能体」这个问题的唯一答案。
 //!
 //! ## 它不是什么
 //!
@@ -46,9 +46,9 @@ use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{plugin_error_as_vdfs, VdfsCaller, VDFS_CALLER};
 
 impl AgentPlugin {
-    // ==================== 会话本体：新建 / 覆盖 ====================
+    // ==================== 智能体本体：新建 / 覆盖 ====================
 
-    /// 会话写入（`<id>` 具名覆盖 / 挂载根新建）——**同一份 upsert 实现**。
+    /// 智能体写入（`<id>` 具名覆盖 / 挂载根新建）——**同一份 upsert 实现**。
     ///
     /// 覆盖分支的浅合并与 `agent/update` 路由**共用**
     /// [`Agent::merge_metadata_object`]（不是"语义相同"，是同一份代码）。
@@ -64,11 +64,11 @@ impl AgentPlugin {
         let internal_create =
             caller == Some(VdfsCaller::Model) && ctx.get(TRUSTED_VDFS_WRITE).is_some();
         // 工具面创建：模型的 `vdfs_write(create=true)`（如群聊里增补角色）。
-        // 它只能新建具名会话且只写角色字段（见下面的白名单），运行姿态仍由本域定。
+        // 它只能新建具名智能体且只写角色字段（见下面的白名单），运行姿态仍由本域定。
         let tool_create = caller == Some(VdfsCaller::Model) && ctx.get(TOOL_VDFS_WRITE).is_some();
         if !manager && !internal_create && !tool_create {
             return Err(VdfsError::Forbidden(
-                "只有管理界面或会话内部编排可以写会话 metadata".into(),
+                "只有管理界面或智能体内部编排可以写智能体 metadata".into(),
             ));
         }
         let text = content.text.as_deref().unwrap_or("");
@@ -76,19 +76,19 @@ impl AgentPlugin {
             json!({})
         } else {
             serde_json::from_str(text)
-                .map_err(|e| VdfsError::invalid(format!("会话写入需要合法 JSON：{e}")))?
+                .map_err(|e| VdfsError::invalid(format!("智能体写入需要合法 JSON：{e}")))?
         };
         let obj = value
             .as_object()
-            .ok_or_else(|| VdfsError::invalid("会话写入需要 JSON 对象"))?;
+            .ok_or_else(|| VdfsError::invalid("智能体写入需要 JSON 对象"))?;
 
-        // 寻址：**具名目标的地址末段就是会话 id**；写挂载根（无名目标）没有 id。
-        // 会话 id 从来就是路径末段原样，这里只是把「怎么从地址得到 id」收成一处
+        // 寻址：**具名目标的地址末段就是智能体 id**；写挂载根（无名目标）没有 id。
+        // 智能体 id 从来就是路径末段原样，这里只是把「怎么从地址得到 id」收成一处
         // ——两处各写一遍，改地址方案时必漏一边。
         let named = agent_id_from_new_path(path);
         // 目标已存在吗？判据就用 `agent_of`——磁盘 / 内存 / 嵌套三种驻留它都认，
         // 不另立一份「存在性探测」（那会与寻址逻辑分叉，且漏掉内存驻留）。
-        // `NotFound` 之外的错误照实上抛：一次 IO 抖动不该被讲成「会话不存在」。
+        // `NotFound` 之外的错误照实上抛：一次 IO 抖动不该被讲成「智能体不存在」。
         let existing = match named.as_deref() {
             Some(id) => match self.agent_of(id).await {
                 Ok(agent) => Some(agent),
@@ -99,7 +99,7 @@ impl AgentPlugin {
         };
         if !manager && (existing.is_some() || !content.create || named.is_none()) {
             return Err(VdfsError::Forbidden(
-                "会话创建凭据只能新建具名会话，不能覆盖或匿名创建".into(),
+                "智能体创建凭据只能新建具名智能体，不能覆盖或匿名创建".into(),
             ));
         }
 
@@ -115,9 +115,9 @@ impl AgentPlugin {
         // - **具名目标**（`<根>/agent/<名字>`）：**就地创建**，名字就是 id
         //   ——这是 VDFS 的通用规则（`vdfs_service::entry::id_of` 同义：
         //   「有名字时 id 来自地址，没名字时 id 由 provider 生成」）。CLI 的
-        //   「客户端指定会话 id」正是靠它表达，不再需要一条专用路由。
+        //   「客户端指定智能体 id」正是靠它表达，不再需要一条专用路由。
         // - **目录自身**（写挂载根，无名字）：名字由 provider 生成。这是前端的
-        //   「新建会话」——它只说建在哪个目录，不说叫什么。
+        //   「新建智能体」——它只说建在哪个目录，不说叫什么。
         if existing.is_none() && content.create {
             // 名字是不是**本插件生成的**——决定回执里要不要交回它
             // （见 [`symbio_plugin_api::vdfs_write::Response::name`]）。
@@ -144,7 +144,7 @@ impl AgentPlugin {
                         .find(|key| !ROLE_KEYS.contains(&key.as_str()))
                     {
                         return Err(VdfsError::Forbidden(format!(
-                            "会话内部创建不能写会话 metadata 的其他键（{bad}）：\
+                            "智能体内部创建不能写智能体 metadata 的其他键（{bad}）：\
                              只能给 title / description / instructions"
                         )));
                     }
@@ -164,7 +164,7 @@ impl AgentPlugin {
             }
             meta.entry("created_via".to_string())
                 .or_insert_with(|| Value::String("vdfs".to_string()));
-            // 模型经工具面新建的会话（如群聊里增补角色）没有别的来源知道
+            // 模型经工具面新建的智能体（如群聊里增补角色）没有别的来源知道
             // 「默认启用、自动回复、沿用当前工作目录」这三件事：它们是群聊成员的
             // 运行前提，而模型只说得出 title / description / instructions。
             // 缺省在这里补齐（显式写了就照写），不交给调用方各自记。
@@ -189,7 +189,7 @@ impl AgentPlugin {
             self.save_agent(&agent)
                 .await
                 .map_err(plugin_error_as_vdfs)?;
-            // 创建即登记：会话诞生的那一刻声明主体行，运行期装配点
+            // 创建即登记：智能体诞生的那一刻声明主体行，运行期装配点
             // 只在身份被显式改写时做幂等兜底。
             self.bind_agent_identity(&agent).await;
             self.notify_change(&id);
@@ -207,11 +207,11 @@ impl AgentPlugin {
         let has_meta = obj.contains_key("metadata");
         if !has_title && !has_meta {
             return Err(VdfsError::invalid(
-                "会话写入支持 metadata / title 字段；消息请走聊天协议",
+                "智能体写入支持 metadata / title 字段；消息请走聊天协议",
             ));
         }
         let id = named.ok_or_else(|| {
-            VdfsError::invalid("写会话挂载根需要 create 意图：目录自身没有可覆盖的目标")
+            VdfsError::invalid("写智能体挂载根需要 create 意图：目录自身没有可覆盖的目标")
         })?;
         // 前面已经取过一次（存在性判据），这里复用同一份，不重复读盘
         let mut agent = match existing {
@@ -246,27 +246,27 @@ impl AgentPlugin {
         }))
     }
 
-    /// 新会话 id —— 短 GUID（8 位十六进制）。
+    /// 新智能体 id —— 短 GUID（8 位十六进制）。
     ///
     /// **只在「目录自身」新建时用**（写挂载根，使用方没给名字）：具名目标的名字
     /// 就是身份，由地址给出，不走这里（见 `write` 的 `create` 分支）。
     ///
     /// ## 为什么是短 id
     ///
-    /// 会话 id 会**直接出现在用户视野里**：它是 VDFS 的目录名（`.symbio/agent/<id>`），
-    /// 会话列表、地址栏、分享时都要读它。此前用 `Uuid::new_v4().to_string()`（36 字符
+    /// 智能体 id 会**直接出现在用户视野里**：它是 VDFS 的目录名（`.symbio/agent/<id>`），
+    /// 智能体列表、地址栏、分享时都要读它。此前用 `Uuid::new_v4().to_string()`（36 字符
     /// 带连字符），既难读也难抄。
     ///
     /// 项目早已有一致的短 id 约定，这里只是不再例外：
     /// - `symbio_platform::sdk::turn::llm_short_id()`（消息节点 id）
     /// - `vdfs_service::entry::auto_id()`（无名字新建的条目 id，`<kind>-<8位>`）
     ///
-    /// 后端**没有任何地方** `Uuid::parse_str` 会话 id（已全仓核对），因此改格式安全；
-    /// 已存在的长 id 会话照旧按原 id 寻址，不受影响。
+    /// 后端**没有任何地方** `Uuid::parse_str` 智能体 id（已全仓核对），因此改格式安全；
+    /// 已存在的长 id 智能体照旧按原 id 寻址，不受影响。
     ///
     /// ## 碰撞
     ///
-    /// 8 位十六进制 = 32 bit。桌面应用的会话量级（数百）碰撞概率可忽略，但 id
+    /// 8 位十六进制 = 32 bit。桌面应用的智能体量级（数百）碰撞概率可忽略，但 id
     /// 同时是**磁盘目录名**——撞上就是新建失败，属于用户可见错误。故生成后查一次
     /// 目录，命中则重摇（上限内），把概率问题变成确定性检查。
     pub(crate) async fn new_agent_id(&self) -> String {
@@ -410,7 +410,7 @@ impl AgentPlugin {
     ///
     /// 消息列表已按时间 / 顺序排好序，因此只需按列表顺序定位目标，然后把
     /// 「它及其之后的所有消息」整段 `drain` 掉——无需任何 `parent_id` 级联逻辑。
-    /// 这样既保证会话消息的连续性（不会出现孤立的后半截助手回复），又足够简单直接。
+    /// 这样既保证智能体消息的连续性（不会出现孤立的后半截助手回复），又足够简单直接。
     ///
     /// 目标**不存在**时返回空列表且**不发任何变更**：「什么都没删」不该在 VDFS 上
     /// 留下痕迹（发了 `truncated` 会让消费者从一条并不存在的节点起截断，把整个列表清空）。
@@ -525,7 +525,7 @@ impl AgentPlugin {
                 "分支选择未能入格：切片里没有可用的溯源锚".to_string(),
             ));
         };
-        // 幂等键里的 `n` = 本会话已落的分支格数：同一次选择的重复提交命中
+        // 幂等键里的 `n` = 本智能体已落的分支格数：同一次选择的重复提交命中
         // `Duplicate`（按下不表），而「切回去再切回来」是两次不同的动作、各有各的号。
         let n = snapshot
             .iter()
@@ -647,15 +647,15 @@ impl AgentPlugin {
 
     // ==================== 创建即登记 ====================
 
-    /// **绑定智能体身份**：会话创建时登记，身份被 metadata 改写时换行。
+    /// **绑定智能体身份**：智能体创建时登记，身份被 metadata 改写时换行。
     ///
-    /// 根会话声明会话面缺省行；委派子智能体声明「父行 ∩ 自己的声明」——父主体的
+    /// 根智能体声明主智能体缺省行；委派子智能体声明「父行 ∩ 自己的声明」——父主体的
     /// 取值与运行期 `delegating_principal_in` 共用同一份实现（
     /// [`super::chat_agent::delegating_principal_in`]），两处不会分叉成
     /// 「登记挂 A、运行期判 B」。
     ///
-    /// 登记以**会话 id** 为持有人：同一会话换主体只替换这一条（旧行先撤），
-    /// 删除会话时整册回收（[`Self::delete_agent_internal`]）。
+    /// 登记以**智能体 id** 为持有人：同一智能体换主体只替换这一条（旧行先撤），
+    /// 删除智能体时整册回收（[`Self::delete_agent_internal`]）。
     async fn bind_agent_identity(&self, agent: &Agent) {
         let principal = agent
             .metadata
@@ -681,7 +681,7 @@ impl AgentPlugin {
         }
     }
 
-    /// worker 进程从持久化委派链恢复本会话的有效身份行。
+    /// worker 进程从持久化委派链恢复本智能体的有效身份行。
     pub(crate) async fn restore_agent_identity(&self, agent_id: &str) -> Result<(), PluginError> {
         let store = self.get_store().await?;
         let mut chain = Vec::new();
@@ -689,11 +689,11 @@ impl AgentPlugin {
         let mut current = store
             .load_agent_checked(agent_id)
             .await?
-            .ok_or_else(|| PluginError::NotFound(format!("会话不存在: {agent_id}")))?;
+            .ok_or_else(|| PluginError::NotFound(format!("智能体不存在: {agent_id}")))?;
         loop {
             if !seen.insert(current.id.clone()) {
                 return Err(PluginError::ValidationError(format!(
-                    "会话 {agent_id} 的委派链存在环"
+                    "智能体 {agent_id} 的委派链存在环"
                 )));
             }
             let parent_adr = current.parent_agent_adr().map(str::to_string);
@@ -702,12 +702,11 @@ impl AgentPlugin {
                 break;
             };
             let parent_key = crate::identity::id_of(&parent_adr).ok_or_else(|| {
-                PluginError::ValidationError(format!("父会话地址不属于 agent: {parent_adr}"))
+                PluginError::ValidationError(format!("父智能体地址不属于 agent: {parent_adr}"))
             })?;
-            current = store
-                .load_agent_checked(parent_key)
-                .await?
-                .ok_or_else(|| PluginError::NotFound(format!("委派父会话不存在: {parent_adr}")))?;
+            current = store.load_agent_checked(parent_key).await?.ok_or_else(|| {
+                PluginError::NotFound(format!("委派父智能体不存在: {parent_adr}"))
+            })?;
         }
 
         let mut parent: Option<&Agent> = None;
@@ -744,7 +743,7 @@ impl AgentPlugin {
         Ok(())
     }
 
-    /// 会话的**全部后代 id**——删除父会话时整棵子树一并消失，登记面按同一棵树回收。
+    /// 智能体的**全部后代 id**——删除父智能体时整棵子树一并消失，登记面按同一棵树回收。
     ///
     /// 子智能体按 `metadata.parent_agent_adr` 声明归属，存储可在父目录的 `agents/` 下嵌套；
     /// 枚举失败只跳过该层（回收尽力而为，不影响删除本身）。
@@ -769,11 +768,11 @@ impl AgentPlugin {
         ids
     }
 
-    // ==================== 会话本体的删除（会话本体与子智能体两条 Delete 分支共用） ====================
+    // ==================== 智能体本体的删除（智能体本体与子智能体两条 Delete 分支共用） ====================
 
-    /// 删除会话的统一内部实现（abort 活跃任务 → 清活跃条目 → 存储删除）。
+    /// 删除智能体的统一内部实现（abort 活跃任务 → 清活跃条目 → 存储删除）。
     ///
-    /// 唯一入口是 vdfs 动作分发的两条 delete 分支（会话本体与 `sub_agent_at`
+    /// 唯一入口是 vdfs 动作分发的两条 delete 分支（智能体本体与 `sub_agent_at`
     /// 的子智能体），两者语义相同，共用这一份实现。
     ///
     /// ## 为什么没有第二条删除路径
@@ -781,7 +780,7 @@ impl AgentPlugin {
     /// `agent/clear` 路由已退役（它曾是第二个消费方）——两个入口对同一件事
     /// 就是两条会各自漂移的实现，VDFS 侧本来就已经完整具备这个能力。
     pub(crate) async fn delete_agent_internal(&self, agent_id: &str) -> Result<(), PluginError> {
-        // 删除前先 abort 该会话的活跃任务
+        // 删除前先 abort 该智能体的活跃任务
         let state = self.active_mgr.get_or_create(agent_id).await;
         // 删除是终态：这里可以直接取走信号（与中止动作不同——中止只置位，
         // 因为本轮之后还有派发；删除之后没有下一笔）。
@@ -796,20 +795,20 @@ impl AgentPlugin {
         // 清理活跃条目
         self.active_mgr.agents.write().await.remove(agent_id);
 
-        // 子智能体随父目录一起删除：登记面也按会话回收，所以在删除**前**
+        // 子智能体随父目录一起删除：登记面也按智能体回收，所以在删除**前**
         // 先把后代 id 记下来——删完之后磁盘上不再有可枚举的来源。
         let descendants = self.descendant_agent_ids(agent_id).await;
 
         let store = self.get_store().await?;
         store.delete_agent(agent_id).await?;
-        // 登记行随会话同寿：删除成功后才回收（删除失败时会话仍在，行也该仍在）。
+        // 登记行随智能体同寿：删除成功后才回收（删除失败时智能体仍在，行也该仍在）。
         symbio_platform::sdk::authz::unbind_agent(&crate::identity::agent_adr(agent_id));
         for id in descendants {
             symbio_platform::sdk::authz::unbind_agent(&crate::identity::agent_adr(&id));
         }
 
         // VDFS 实时链路（provider 侧变更广播 → watch 的 sink → 总线 kind="vdfs"）：
-        // 前端据此把该会话从清单移除。agent/clear 与 VDFS 删除两条删除路径共用此处。
+        // 前端据此把该智能体从清单移除。agent/clear 与 VDFS 删除两条删除路径共用此处。
         // 作用域按**路径前缀**分流（子智能体落在 `<aid>/subagent/…` 之下），因此这里
         // 不再需要实体时代的 `parent_id` 载荷——也不必为发事件多读一次盘。
         self.notify_change(agent_id);

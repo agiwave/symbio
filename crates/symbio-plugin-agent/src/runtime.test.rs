@@ -134,7 +134,7 @@ fn fallback_settles_failed_with_the_why() {
         Some(RuntimeOutcome::Failed {
             error: Some("首轮失败".to_string())
         }),
-        "兜底话术递给用户的那一轮在会话层是失败结局"
+        "兜底话术递给用户的那一轮在智能体层是失败结局"
     );
 }
 

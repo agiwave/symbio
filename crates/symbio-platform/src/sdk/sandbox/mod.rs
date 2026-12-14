@@ -19,7 +19,7 @@
 //! |---|---|---|---|
 //! | [`SandboxFace::intercept`] | 执行隔离（where） | 转发式拦截，载荷不透明透传 | `None` 放行 / `Some(载荷)` 拦下 |
 //! | [`SandboxFace::permits`] | 能力约束（what） | 查询式，工具提交意图事实 | `bool` 许可 / 不许可 |
-//! | [`SandboxFace::approval_params`] | 会话承接（裁决 B） | 只读查询，装配期取一次 | `(模式, 阈值)` 通用字符串 |
+//! | [`SandboxFace::approval_params`] | 智能体承接（裁决 B） | 只读查询，装配期取一次 | `(模式, 阈值)` 通用字符串 |
 //!
 //! `ask`（询问用户）**不在工具侧实现**：工具查询只拿 bool；需要用户确认时，
 //! 由沙箱插件在拦截点统一产出审批载荷。这是用户裁决的精确化（讨论稿 §8.1）。
@@ -30,7 +30,7 @@
 //! 一份 ctx，发布方（sandbox 插件）和消费方（tool / 各工具）在收集期彼此不可见，
 //! 因此用 `Arc<OnceLock<..>>` 做一次写入的共享槽：
 //! 收集方在 traverse 前 [`sandbox_init_slot`]、发布方在 traverse 里 [`sandbox_publish`]、
-//! 收集结束后由会话把同一个 Arc 挂回轮 ctx，执行期 [`sandbox_of`] 即可读到。
+//! 收集结束后由智能体把同一个 Arc 挂回轮 ctx，执行期 [`sandbox_of`] 即可读到。
 //!
 //! **缺席语义**：旧查询句柄缺席只影响仍使用 `SandboxFace` 的兼容消费方；工具执行的
 //! 新审批路径以 [`crate::sdk::collectors::ApprovalPolicy`] 为判据，策略缺席必须拒绝执行。
@@ -94,7 +94,7 @@ impl SandboxDecision {
 
 /// 沙箱向其它插件提供的**通用能力句柄**（机制侧不认业务）。
 ///
-/// 实现方是沙箱插件；消费方是会话/编排层（拦截）与工具执行体（查询）。
+/// 实现方是沙箱插件；消费方是智能体/编排层（拦截）与工具执行体（查询）。
 /// 消费方只依赖这个 trait，看不到任何沙箱实现、配置项或工具清单。
 pub trait SandboxFace: Send + Sync {
     /// 工具查询：提交本次调用的意图事实，问「这一笔许可吗」。
@@ -115,7 +115,7 @@ pub trait SandboxFace: Send + Sync {
         None
     }
 
-    /// 拦截点：会话/编排层在工具执行前调用。
+    /// 拦截点：智能体/编排层在工具执行前调用。
     ///
     /// `tool_name` / `args` 是**不透明透传**——本 trait 与调用方都不认识工具名，
     /// 也不解释载荷；沙箱插件内部决定是转发进虚拟环境、还是产出审批/拒绝载荷。
@@ -123,7 +123,7 @@ pub trait SandboxFace: Send + Sync {
     fn intercept(&self, tool_name: &str, args: &Value) -> Option<Value>;
 
     /// 本句柄绑定的沙箱档案的**审批参数**（`审批模式`, `风险阈值`），供装配期写进
-    /// 通用 `MODE` / `RISK_LEVEL` ctx 键（会话只选 sandbox_adr，语义由沙箱承接）。
+    /// 通用 `MODE` / `RISK_LEVEL` ctx 键（智能体只选 sandbox_adr，语义由沙箱承接）。
     ///
     /// 返回的是引擎**算出的通用值**（两个普通字符串），不是沙箱配置结构——调用方
     /// 看不到白名单、工具清单或任何内部开关。`None` = 兼容查询不提供此项；新审批

@@ -103,11 +103,11 @@ fn agent_node_carries_renderer_ext_and_presentation() {
         Some(PLUGIN_ID_AGENT),
         "「这是智能体」挂 seg，不在 kind 上"
     );
-    assert_eq!(idle.kind, "file", "kind 是形态位：会话是文件");
+    assert_eq!(idle.kind, "file", "kind 是形态位：智能体是文件");
     assert_eq!(idle.status, VDFS_STATUS_ACTIVE);
     assert_eq!(idle.updated_at, Some(1_700_000_000_000));
-    assert_eq!(idle.access.flags(), "rw", "会话可读可写");
-    assert!(!idle.is_dir(), "会话是文档而非目录");
+    assert_eq!(idle.access.flags(), "rw", "智能体可读可写");
+    assert!(!idle.is_dir(), "智能体是文档而非目录");
     assert_eq!(
         idle.attributes.get("has_first_exchange"),
         Some(&json!(false))
@@ -164,7 +164,7 @@ fn agent_node_projects_runtime_state() {
 /// 1. 存的是数据（`AgentSummary::context` = 最近一轮骨架的 `meta.context`），
 ///    属性里出现的是**宿主方言的一格读数**（排好的行 + 已除好的 `bar` 几何）——
 ///    前端拿到就渲染，不认业务词也不再除第二次；
-/// 2. 没跑过一轮 / 存量会话没有水位 ⇒ 整条属性不出现（不是 0，也不是空对象）。
+/// 2. 没跑过一轮 / 存量智能体没有水位 ⇒ 整条属性不出现（不是 0，也不是空对象）。
 ///
 /// **本用例只钉读方**：骨架与 `meta.context` 都是手工构造的，证明「有数就能排、
 /// 缺数就不出现」；它不覆盖生产写方（模型执行体 → 终答载荷 `context` → 重建）。
@@ -200,7 +200,7 @@ fn agent_node_publishes_the_context_watermark_reading() {
     let wm = node
         .attributes
         .get("context_watermark")
-        .expect("带水位的会话必须发布这一格属性");
+        .expect("带水位的智能体必须发布这一格属性");
     assert_eq!(wm["rows"][0]["label"], "已用");
     assert_eq!(wm["rows"][0]["value"], "45k / 128k");
     assert_eq!(wm["rows"][1]["value"], "89.6k");
@@ -233,7 +233,7 @@ fn vdfs_internal_path_parsing() {
     assert!(matches!(parse_agent_path("").unwrap(), Root));
     assert!(matches!(parse_agent_path("/").unwrap(), Root));
     assert!(matches!(parse_agent_path("abc").unwrap(), Agent("abc")));
-    // 会话记忆已 归 memory 插件（<根>/memory/AGENT.md），
+    // 智能体记忆已 归 memory 插件（<根>/memory/AGENT.md），
     // agent 地址面不再解析这个集合段
     assert!(parse_agent_path("abc/MEMORY.md").is_err());
     // 转写列表：目录本身与列表项两级
@@ -288,7 +288,7 @@ fn vdfs_internal_path_parsing() {
             rel: "src/lib.rs"
         }
     ));
-    // 定义页 / 状态页：会话自己的两个叶子，不带子路径。
+    // 定义页 / 状态页：智能体自己的两个叶子，不带子路径。
     assert!(matches!(
         parse_agent_path("abc/definition").unwrap(),
         Definition("abc")
@@ -376,12 +376,15 @@ fn message_schema_node_is_readonly_and_hidden() {
 }
 
 /// 智能体内部的虚拟子目录：转写列表、收件箱、定义 / 状态页、子智能体恒在，
-/// 工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
+/// 工作目录按智能体是否声明 workdir 出现；记忆已迁到 memory 插件。
 #[test]
 fn vdfs_internal_dirs_conditional() {
     let without = internal_dirs("abc", false);
     assert_eq!(without.len(), 5);
-    assert_eq!(without[0].name, SEG_MESSAGES, "转写列表恒在（会话的本体）");
+    assert_eq!(
+        without[0].name, SEG_MESSAGES,
+        "转写列表恒在（智能体的本体）"
+    );
     assert_eq!(
         without[0].name, "message",
         "路径段一律 ASCII（地址要能安全地进 URL / 命令行 / 日志）"
@@ -397,9 +400,9 @@ fn vdfs_internal_dirs_conditional() {
     assert_eq!(
         without[1].seg(),
         Some(KIND_INBOX),
-        "收件箱的 seg 是稳定协议词（与会话转写消息区分开）"
+        "收件箱的 seg 是稳定协议词（与智能体转写消息区分开）"
     );
-    // 左栏只列**用户要浏览的资源**：转写已在会话正文显示，收件箱是内部机制，
+    // 左栏只列**用户要浏览的资源**：转写已在智能体正文显示，收件箱是内部机制，
     // 两者都不该在导航里再出现一次。`hidden` 只挡清单，寻址与 seg 发现照常。
     assert!(
         without[0].hidden && without[1].hidden,
@@ -468,7 +471,7 @@ fn vdfs_message_node_splits_text_and_structure() {
     assert_eq!(n.updated_at, Some(1_700_000_000_000));
     assert_eq!(
         n.status, "completed",
-        "消息状态**直通**，不再坍缩成会话态 active——\
+        "消息状态**直通**，不再坍缩成智能体态 active——\
          坍缩会把 completed / failed 两种结局压成同一个值，消费端再也猜不回来"
     );
     // 没写 status 的历史消息（老数据）默认已结束：缺省不等于「未开始」
@@ -712,7 +715,7 @@ fn vdfs_agent_node_carries_list_fields() {
         VDFS_STATUS_FAILED,
         "以错误结束是一个独立状态：空闲但上次失败"
     );
-    // 正常收尾 → 回到空闲（不是第三个「已完成」态：会话是长驻容器，不是一次性任务）
+    // 正常收尾 → 回到空闲（不是第三个「已完成」态：智能体是长驻容器，不是一次性任务）
     assert_eq!(
         agent_node(
             &AgentSummary::of(&s),
@@ -723,7 +726,7 @@ fn vdfs_agent_node_carries_list_fields() {
     );
 }
 
-/// 会话内容（VDFS `read`）：转写全文 + 元数据，JSON
+/// 智能体内容（VDFS `read`）：转写全文 + 元数据，JSON
 #[test]
 fn vdfs_agent_content_is_json() {
     let mut s = Agent::new("abc");
@@ -742,7 +745,7 @@ fn vdfs_agent_content_is_json() {
     assert!(v.get("messages").is_some(), "聊天转写随内容下发");
 }
 
-/// 会话内容必须**叠加在途消息**，与转写列表同源。
+/// 智能体内容必须**叠加在途消息**，与转写列表同源。
 ///
 /// 前端 `loadMessages` 读的是叶子（`fetchTranscript` → `readAdr(<agent adr>)`），
 /// 不是专用读协议（`agent/get_messages` 已于 2026-09-23 退役）。若叶子只序列化存储，

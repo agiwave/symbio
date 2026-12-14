@@ -1,11 +1,11 @@
-//! memory 插件本体 —— **智能体 / 工作区 / 会话三层文件记忆**（机制与配置面见
+//! memory 插件本体 —— **智能体 / 工作区 / 智能体三层文件记忆**（机制与配置面见
 //! [`super`] 的模块文档 / `README.md`）。
 //!
 //! 本插件只有一件事：让模型**记得住**长期有效的东西，并且**改得动**它们。因此它在
 //! `traverse` 里同时交出——
 //!
 //! 1. **系统提示词**（`CapabilityRow::prompt`，三段）：三层记忆的正文 + 文件地址 +
-//!    容量与写法，由会话侧按注册顺序拼接后送达模型；
+//!    容量与写法，由智能体侧按注册顺序拼接后送达模型；
 //! 2. **VDFS 挂载点**（`<根>/memory`）：三份记忆文件本体（物理均 `MEMORY.md`，
 //!    挂载名 `MEMORY.md` / `WORKSPACE.md` / `AGENT.md`），模型用 `vdfs_read` / `vdfs_write` 读写，用户
 //!    在界面上也能直接编辑。
@@ -18,12 +18,12 @@
 //! | 作用域 | 物理落位 | 作用域来源 | 挂载名 |
 //! |---|---|---|---|
 //! | 智能体自身 | `{agent_dir}/MEMORY.md` | **装配**（本插件目录的父目录，分形） | `MEMORY.md` |
-//! | 工作区 | `{work_dir}/MEMORY.md` | **会话**（`ctx[WORKDIR]`，可选） | `WORKSPACE.md` |
-//! | 会话 | `{agent_dir}/MEMORY.md` | **会话**（`ctx[AGENT_KEY]`，可选） | `AGENT.md` |
+//! | 工作区 | `{work_dir}/MEMORY.md` | **智能体**（`ctx[WORKDIR]`，可选） | `WORKSPACE.md` |
+//! | 智能体 | `{agent_dir}/MEMORY.md` | **智能体**（`ctx[AGENT_KEY]`，可选） | `AGENT.md` |
 //!
 //! 工作区腿的闸门（没选工作区 → 无作用域；`workspace_enabled` 关 → 不注入）在
 //! [`Self::workspace_store_of`] / [`Self::contribute_workspace_prompt`] 两处收口；
-//! 会话腿的作用域闸门在 [`Self::agent_store_of`] / [`Self::contribute_agent_prompt`]
+//! 智能体腿的作用域闸门在 [`Self::agent_store_of`] / [`Self::contribute_agent_prompt`]
 //! 两处收口。
 //!
 //! ## 本插件不认识「系统」与「子智能体」
@@ -151,7 +151,7 @@ impl MemoryPlugin {
     pub fn metadata() -> PluginMeta {
         PluginMeta::new(PLUGIN_ID_MEMORY, PLUGIN_TITLE)
             .with_description(
-                "记忆：智能体自身 / 工作区 / 本会话三个作用域的长期记忆，模型可读写。",
+                "记忆：智能体自身 / 工作区 / 本智能体三个作用域的长期记忆，模型可读写。",
             )
             .with_version("0.2.0")
             // 在既有挂载点之后（agent 1 / model 2 / agent 3 / skill 4 / mcp 5 /
@@ -168,7 +168,7 @@ impl MemoryPlugin {
     /// 依生效配置构造**智能体记忆**门面（两道闸门在此注入，调用点不必各自判断）。
     ///
     /// 作用域来自 `ctx[AGENT_KEY]`（智能体作用域缺失 / 无目录 = 无此层），
-    /// 不再由插件目录反推物理路径，也不再单独持有「会话目录」键。
+    /// 不再由插件目录反推物理路径，也不再单独持有「智能体目录」键。
     pub(crate) async fn store(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> MemoryFile {
         let cfg = self.config.read().await;
         memory::store(
@@ -181,7 +181,7 @@ impl MemoryPlugin {
 
     /// 由请求上下文 + 生效配置构造**工作区记忆**门面。
     ///
-    /// **作用域闸门**（会话没有工作区视图 → 无作用域）与**两道容量闸门**
+    /// **作用域闸门**（智能体没有工作区视图 → 无作用域）与**两道容量闸门**
     /// 都在这一处注入，因此调用点不必各自判断。
     pub(crate) async fn workspace_store_of(
         &self,

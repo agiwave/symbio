@@ -55,7 +55,7 @@ cd ../.. && cargo build -p symbio-cli -p symbio-desktop
 - Anthropic: `sk-ant-...`
 
 > 模型配置不是「设置」页里的一项：设置页列的是**各插件自己交出来的配置文档**
-> （会话 / 网络工具 / 本地工具 / 开放接口 / Telegram），模型这类「资源型」插件的
+> （智能体 / 网络工具 / 本地工具 / 开放接口 / Telegram），模型这类「资源型」插件的
 > 配置就是它的资源树本身（`<根>/model/<id>`）。
 
 或直接编辑配置文件：
@@ -80,9 +80,9 @@ cd ../.. && cargo build -p symbio-cli -p symbio-desktop
 
 ### 4. 开始对话
 
-> **先选工作目录**：会话绑定一个工作目录，工具在其中读写你的项目文件。新建会话若没带目录，
+> **先选工作目录**：智能体绑定一个工作目录，工具在其中读写你的项目文件。新建智能体若没带目录，
 > 界面会引导你用原生对话框选一个；输入框下方的智能体选项栏里也能随时改。
-> 这一步是会话的前置条件——不设置，工具调用会落到默认路径而不是你的项目。
+> 这一步是智能体的前置条件——不设置，工具调用会落到默认路径而不是你的项目。
 
 1. 在左侧面板选择或创建一个 Agent
 2. 点击 "New Agent"，按引导选择工作目录
@@ -128,7 +128,7 @@ cargo clippy --all-targets --workspace -- -D warnings -A dead_code
 ├── <插件>/ # agent · model · agent · mcp · skill · plugin_manager …
 │ ├── PLUGIN.yml # 该插件的配置（对外地址 <根>/<插件>/PLUGIN.yml）
 │ └── <id>/<主文件> # 资源条目：model/<id>/provider.json、mcp/<id>/server.json…
-├── agent/<id>/ # 会话：agent.json（元数据）+ messages.json（消息）
+├── agent/<id>/ # 智能体：agent.json（元数据）+ messages.json（消息）
 ├── agent/<id>/ # Agent 目录（工作区级 + 全局级）
 └── cache/ # 可重建的缓存（如代码索引）
 ```

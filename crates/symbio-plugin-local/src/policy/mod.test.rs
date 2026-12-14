@@ -406,7 +406,7 @@ fn test_each_subcommand_must_pass_whitelist() {
 }
 
 /// fd 重定向（`2>&1`）不是命令分隔符——当分隔符会把 `1` 切成独立「命令」，
-/// 整条命令被误拒（实测会话 `09d74431` 有 43 次这样的假阳性拒绝）
+/// 整条命令被误拒（实测智能体 `09d74431` 有 43 次这样的假阳性拒绝）
 #[test]
 fn test_fd_redirection_is_not_a_separator() {
     let p = whitelisted(&["node", "findstr"]);
@@ -561,7 +561,7 @@ async fn test_acquire_action_slot_waits_then_resumes() {
     );
 }
 
-/// 等待期间中止：立即返回 `PluginError::Aborted`，不把会话挂死。
+/// 等待期间中止：立即返回 `PluginError::Aborted`，不把智能体挂死。
 #[tokio::test]
 async fn test_acquire_action_slot_aborts_while_waiting() {
     let p = SecurityPolicy {

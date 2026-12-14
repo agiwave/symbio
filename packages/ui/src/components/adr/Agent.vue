@@ -1,15 +1,15 @@
 <!--
   Agent — 智能体详情（VDFS 下由 `ext = agent` 选中，AdrAgentDetail 薄适配）
 
-  会话在后端就是一组动作提供的节点：清单来自 `<根>/agent` 的
+  智能体在后端就是一组动作提供的节点：清单来自 `<根>/agent` 的
   `vdfs.read`（节点自带 message_count / metadata / meta_tags），正文是智能体叶子的
-  内容（`<根>/agent/<id>` 的 `vdfs.read`）。本组件只承载会话的"详情差异化"：
+  内容（`<根>/agent/<id>` 的 `vdfs.read`）。本组件只承载智能体的"详情差异化"：
 
   - node 有 id（选中态）：聊天工作区 = ChatMainPanel（工作目录的层级浏览不在
-    详情页——经动作「进入下一级」进入会话同名目录
-    `<id>/workdir[/<rel>]`，与子智能体并列，见 docs/003-design/009-VDFS规范.md）；
-  - node 无 id（机制「新建」态 = **草稿节点**，见 `useAdr.startNew`）：新建会话
-    引导——输入区与现有会话完全一致（`ChatComposer` 草稿态：目录/模型/模式/
+    详情页——经动作「进入下一级」进入智能体同名目录
+    `<id>/workdir[/<rel>]`，与子智能体并列，见 docs/003-design/009-资源树规范.md）；
+  - node 无 id（机制「新建」态 = **草稿节点**，见 `useAdr.startNew`）：新建智能体
+    引导——输入区与现有智能体完全一致（`ChatComposer` 草稿态：目录/模型/模式/
     风险等级/心跳均可选，由智能体选项栏（后端随节点下发定义）渲染，暂存于机制内部的 metadata 缓冲，
     发送首条消息时经 `createAgentWithFirstMessage` **一次 `vdfs.write`** 创建并
     落库——id 由后端生成）。
@@ -18,10 +18,10 @@
   含「住在哪个空间」）→ store.selectAgent。
 
   动作**只有一个来源**：节点自述 `schema.actions`（后端声明；可写节点通常由
-  访问层注入「删除」，而会话的定义自己声明——它两处投递、须逐字节一致）。本组件
+  访问层注入「删除」，而智能体的定义自己声明——它两处投递、须逐字节一致）。本组件
   不解释动作语义，统一上抛 `action(id, payload)`；执行后的后续动作（刷新列表 /
-  选中新会话 / 打开地址）由后端 `data.effects` 决定。
-  创建会话是渲染器自己完成的事，经 `effect` 事件交回同一执行入口。
+  选中新智能体 / 打开地址）由后端 `data.effects` 决定。
+  创建智能体是渲染器自己完成的事，经 `effect` 事件交回同一执行入口。
 
   详情页只有专属渲染器 / 机制化两种形态，动作一律在详情页内部渲染，页面不得
   另加外框。
@@ -43,7 +43,7 @@
     <div class="create-card">
       <h3 class="create-title">开始新对话</h3>
       <p class="create-desc">
-        写下第一句话，发送后自动创建会话。工作目录、模型、运行模式与风险等级都可以先调整。
+        写下第一句话，发送后自动创建智能体。工作目录、模型、运行模式与风险等级都可以先调整。
       </p>
       <ChatComposer
         ref="draftComposerRef"
@@ -75,9 +75,9 @@ import ChatMainPanel from '@/components/agent/ChatMainPanel.vue'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 
 const props = defineProps<{
-  /** 会话条目（`<根>/agent/<id>`）；无地址 = 新建草稿态 */
+  /** 智能体条目（`<根>/agent/<id>`）；无地址 = 新建草稿态 */
   node: AdrItem | null
-  /** 会话动作（由 AdrAgentDetail 从节点定义投影而来，本组件不解释） */
+  /** 智能体动作（由 AdrAgentDetail 从节点定义投影而来，本组件不解释） */
   actions?: DetailAction[]
   /** 与 `actions` 等长且按索引对齐的禁用标记（`disabled_when` 的投影结果） */
   actionDisabled?: boolean[]
@@ -95,7 +95,7 @@ const emit = defineEmits<{
    * `effects` 决定。
    */
   (e: 'action', id: string, payload?: unknown): void
-  /** 渲染器自己完成的事（创建会话）→ 交给页面执行的后续动作 */
+  /** 渲染器自己完成的事（创建智能体）→ 交给页面执行的后续动作 */
   (e: 'effect', effect: unknown): void
 }>()
 
@@ -104,7 +104,7 @@ const { showToast } = useToast()
 const creating = ref(false)
 
 /**
- * 是否已落盘的会话。
+ * 是否已落盘的智能体。
  *
  * **判据与页面同源**（`schemas/adr.isAdrDraft`：没有路径 = 还没落盘）：新建态
  * 由机制以「草稿节点」进入（无 path / 无 name），因此「点新建」与「选中一项」
@@ -114,9 +114,9 @@ const creating = ref(false)
 const hasId = computed(() => !isAdrDraft(props.node))
 
 /**
- * 会话是否**只读**——由节点访问位回答（`access` 不含 `w`），不看任何业务字段。
+ * 智能体是否**只读**——由节点访问位回答（`access` 不含 `w`），不看任何业务字段。
  *
- * 后端把「还能不能继续对话」表达为访问位：活跃会话 `rw`、归档备份与子智能体 `r`
+ * 后端把「还能不能继续对话」表达为访问位：活跃智能体 `rw`、归档备份与子智能体 `r`
  * （见 `agent_node` / `agent_node_readonly`）。前端因此不需要认识 `packed`
  * 这类场景标记——「只读 ⇒ 不给输入面」是机制规则，对任何资源都成立。
  */
@@ -137,7 +137,7 @@ const draftDefinition = computed<DetailDefinition | null>(
 /**
  * 新建态（懒创建）草稿：输入文本 + 选项行的 metadata 缓冲。
  * 发送首条消息时经 createAgentWithFirstMessage(metadataPatch, 首条消息)
- * 原子地「建会话 + 排队首条消息」（队列项的 id 必然等于新建出来的 id）。
+ * 原子地「建智能体 + 排队首条消息」（队列项的 id 必然等于新建出来的 id）。
  */
 const draftComposerRef = ref<{
   getDraftMetadata: () => Record<string, unknown>
@@ -168,16 +168,16 @@ onBeforeUnmount(() => {
  * 动作分发：本组件**不解释任何动作语义**，原样上抛 `(id, payload)`。
  *
  * 按钮由后端随节点定义下发（进入下一级 / 删除），执行与执行后的后续
- * 动作（刷新列表 / 选中新会话 / 打开地址）都由页面层机制与后端 `effects` 决定。
+ * 动作（刷新列表 / 选中新智能体 / 打开地址）都由页面层机制与后端 `effects` 决定。
  */
 function onAction(action: DetailAction) {
   emit('action', action.id, action.payload as Record<string, unknown> | undefined)
 }
 
-// 机制选中是唯一真相：渲染器挂载/切换（:key 重挂载触发 watch）即选中该会话
+// 机制选中是唯一真相：渲染器挂载/切换（:key 重挂载触发 watch）即选中该智能体
 //
 // 传的是**地址**（`node.path`，即 `<挂载目录>/<id>` 或更深的子智能体地址）而不是
-// 名字：会话在前端的身份就是完整地址。地址原样作为 store 键与资源动作的落点，
+// 名字：智能体在前端的身份就是完整地址。地址原样作为 store 键与资源动作的落点，
 // 不提取末段、不重新拼接。
 //
 // 顺带要把节点自述一起交给 store：子智能体不在挂载目录的 `list` 里，而
@@ -187,22 +187,22 @@ watch(
   (addr) => {
     if (!addr) return
     const node = props.node
-    // 节点 path 就是完整会话 ADR（包括嵌套子智能体），原样作为 store 键和资源地址。
+    // 节点 path 就是完整智能体 ADR（包括嵌套子智能体），原样作为 store 键和资源地址。
     void store.selectAgent(addr, node)
   },
   { immediate: true }
 )
 
 /**
- * 新建模式（无节点）：发送首条消息时才真正创建会话（懒创建）。
+ * 新建模式（无节点）：发送首条消息时才真正创建智能体（懒创建）。
  *
  * 机制约定（资源生命周期联动）：
  * - 新建态不创建任何节点、清单不更新；
- * - 发送首条消息才真正建会话（草稿选项行的 metadata 补丁由智能体选项栏通用
+ * - 发送首条消息才真正建智能体（草稿选项行的 metadata 补丁由智能体选项栏通用
  *   缓冲产出；workdir 缺省回退最近使用目录由 store 兜底），同时把首条消息排进
- *   邮箱——**建会话与排队是一个原子操作**（`createAgentWithFirstMessage`），
+ *   邮箱——**建智能体与排队是一个原子操作**（`createAgentWithFirstMessage`），
  *   否则「队列项的 id === 新建出来的 id」这条不变式就得由调用方用局部变量维持；
- * - 交回两条后续动作（`refresh-list` → `select` 新会话的**完整地址**）让工作台
+ * - 交回两条后续动作（`refresh-list` → `select` 新智能体的**完整地址**）让工作台
  *   刷新清单并立即选中；落点用 `address`，因为回执给的就是可路由地址；
  * - 本组件卸载 → 新选中项的 ChatMainPanel/ModelChatPanel 挂载 →
  *   消费排队消息（按 id 匹配）→ 发出首条消息，完成闭环。
@@ -221,18 +221,18 @@ async function onSendFirst() {
   draftText.value = ''
   draftImages.value = []
   try {
-    // 懒创建：此刻才真正建会话——一次 `vdfs.write`（写智能体挂载根，无名字，
+    // 懒创建：此刻才真正建智能体——一次 `vdfs.write`（写智能体挂载根，无名字，
     // id 由后端生成）；草稿选择（机制通用 metadata 补丁）随创建一并落库，
     // 保证选中切换后选项栏回显与草稿一致。
     const id = await store.createAgentWithFirstMessage(
       draftComposerRef.value?.getDraftMetadata(),
       { text, images: images.length ? images : undefined }
     )
-    // 成功即转移给邮箱 / 新会话面板；本发送方不再持有，也不得 revoke。
+    // 成功即转移给邮箱 / 新智能体面板；本发送方不再持有，也不得 revoke。
     claimedImageUrls.clear()
     if (!disposed) {
       // 创建完成是渲染器自己知道的事：交回两个**后续动作**（刷新清单 → 选中
-      // 新会话），由页面层与后端 effects 走同一个执行入口。没有 `created` 这类
+      // 新智能体），由页面层与后端 effects 走同一个执行入口。没有 `created` 这类
       // 业务事件——落点只由动作序列表达。
       //
       // 落点用 `address`（完整地址）而不是 `id`（相对当前目录的名字）：回执给的
@@ -248,8 +248,8 @@ async function onSendFirst() {
     returnClaimedImages(images)
     if (!disposed) {
       draftText.value = text
-      logger.error('Agent', '新建会话失败：', e)
-      showToast('error', `新建会话失败：${e instanceof Error ? e.message : String(e)}`)
+      logger.error('Agent', '新建智能体失败：', e)
+      showToast('error', `新建智能体失败：${e instanceof Error ? e.message : String(e)}`)
     }
   } finally {
     creating.value = false
@@ -307,7 +307,7 @@ defineExpose({
   text-align: center;
 }
 
-/* 新建态输入区（与现有会话 chat-controls 同构：输入框 + 选项行） */
+/* 新建态输入区（与现有智能体 chat-controls 同构：输入框 + 选项行） */
 .create-chat-input {
   width: 100%;
 }

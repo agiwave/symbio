@@ -1,4 +1,4 @@
-//! 会话收集器 —— 工具能力与选项字段的 traverse 收集（agent 插件内部设施）
+//! 智能体收集器 —— 工具能力与选项字段的 traverse 收集（agent 插件内部设施）
 //!
 //! 两个收集器是**同一件事的两半**（`collect_capabilities` 收工具、
 //! `collect_options` 收选项字段），同处本文件；「收集机制」的契约
@@ -6,16 +6,16 @@
 //!
 //! ## 背景
 //!
-//! 重构前，会话的工具集由 **子智能体插件**在 `agent/chat` 路由里独家装配：
+//! 重构前，智能体的工具集由 **子智能体插件**在 `agent/chat` 路由里独家装配：
 //! agent 把 chat 请求整个转交给 agent，agent 再 `parent.traverse` 收工具、
-//! 装 system prompt、最后转交 model。这让 子智能体插件成为会话链路上的**特权节点**——
+//! 装 system prompt、最后转交 model。这让 子智能体插件成为智能体链路上的**特权节点**——
 //! 其它插件（local / web / mcp / skill）都只是 `traverse` 的参与者，唯独 agent 既
 //! 参与 `traverse` 又独占 chat 路由，且 agent 必须选出一个 agent 才能对话。
 //!
 //! ## 重构后
 //!
-//! **会话编排权归 agent 插件**。`traverse(TRAVERSE_AVAILABLE_TOOLS)` 是唯一且
-//! 统一的工具贡献机制，所有插件（含 agent）在同一机制下按相同契约向会话附加能力：
+//! **智能体编排权归 agent 插件**。`traverse(TRAVERSE_AVAILABLE_TOOLS)` 是唯一且
+//! 统一的工具贡献机制，所有插件（含 agent）在同一机制下按相同契约向智能体附加能力：
 //!
 //! ```text
 //! agent ──collect_capabilities(parent, ctx)──▶ parent.traverse(available_tools)
@@ -27,13 +27,13 @@
 //!                                                               （身份/认知/子智能体）
 //! ```
 //!
-//! agent 是否贡献工具完全由 `ctx[AGENT_KEY]`（智能体地址）决定——**不选择 agent 的会话照常运行**，
+//! agent 是否贡献工具完全由 `ctx[AGENT_KEY]`（智能体地址）决定——**不选择 agent 的智能体照常运行**，
 //! 只是没有智能体相关的工具与人格。
 //!
 //! ## 为什么放在 agent 插件
 //!
 //! 本管线的唯一驱动方是 agent 编排器：子智能体（委托工具 `agent_run`，本插件
-//! 提供）需要嵌套会话时，向子智能体地址投递 `message.post`（收件箱是它的落点）
+//! 提供）需要嵌套智能体时，向子智能体地址投递 `message.post`（收件箱是它的落点）
 //! 复用本管线，而非由委托工具直接调用——管线不再是跨插件共享设施，故从旧 core
 //! 下沉到 agent 插件内部。
 //!
@@ -56,7 +56,7 @@ use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 /// - `WORKDIR`（可选）：工作目录，决定 local / skill / agent 的作用域
 /// - `AGENT_KEY`：智能体地址（含 id 段与存储视图）
 ///
-/// 作用域不再作为独立参数传入：**会话即智能体**，`AGENT_KEY` 的地址段就是作用域，
+/// 作用域不再作为独立参数传入：**智能体即智能体**，`AGENT_KEY` 的地址段就是作用域，
 /// 由**子智能体插件自己**决定要不要按 `agent/<id>/…` 展开子树——收集器不认识任何
 /// 具体段名，也不发布第二份裸 id。
 ///
@@ -64,7 +64,7 @@ use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 ///
 /// - 每次调用都返回**全新**的 `DefaultToolVisitor`——能力实例可能持有本次请求
 ///   相关的状态（人格摘要、智能体列表等），不能跨请求复用。
-/// - `traverse` 失败只记录日志，不中断会话：单个插件故障不应让整个会话不可用。
+/// - `traverse` 失败只记录日志，不中断智能体：单个插件故障不应让整个智能体不可用。
 /// - 父插件缺失（单插件内嵌场景）时返回空管理器，而非报错。
 pub async fn collect_capabilities(
     parent: Option<&Arc<dyn Plugin>>,
@@ -77,7 +77,7 @@ pub async fn collect_capabilities(
     };
 
     let traverse_ctx = ctx.fork();
-    // 作用域展开交给地址本身：`AGENT_KEY` 已在 ctx 里（会话即智能体），子智能体插件
+    // 作用域展开交给地址本身：`AGENT_KEY` 已在 ctx 里（智能体即智能体），子智能体插件
     // 据此把子树的 prompt rows / 工具按 `agent/<id>/…` 展开。收集器**只做展开**，
     // 不认识「人格」「记忆」这些段名，也不再发布第二份裸 id。
     traverse_ctx.set(symbio_plugin_api::CAPABILITY_VISITOR, manager.clone());
@@ -93,7 +93,7 @@ pub async fn collect_capabilities(
     );
     traverse_ctx.set(symbio_plugin_api::port::PORT_BINDINGS, bindings.clone());
     capability_init_error_bucket(&traverse_ctx);
-    // 沙箱句柄共享槽：sandbox 插件在 traverse 里发布引擎，会话在这里建槽、
+    // 沙箱句柄共享槽：sandbox 插件在 traverse 里发布引擎，智能体在这里建槽、
     // 收集结束后把同一个 Arc 挂回轮 ctx——工具执行期据此取句柄调 intercept / permits。
     // 容器对每个子插件各 fork 一份，靠共享槽跨 fork 交换句柄。
     symbio_plugin_api::sandbox_init_slot(&traverse_ctx);
@@ -115,7 +115,7 @@ pub async fn collect_capabilities(
     if let Some(bucket) = traverse_ctx.get(CAPABILITY_ERRORS) {
         ctx.set(CAPABILITY_ERRORS, bucket);
     }
-    // 沙箱句柄同理（同一个 `Arc`）：没发布 = 本会话没装沙箱插件，消费方全放行降级。
+    // 沙箱句柄同理（同一个 `Arc`）：没发布 = 本智能体没装沙箱插件，消费方全放行降级。
     if let Some(slot) = traverse_ctx.get(symbio_plugin_api::SANDBOX) {
         ctx.set(symbio_plugin_api::SANDBOX, slot);
     }
@@ -137,7 +137,7 @@ pub async fn collect_capabilities(
 //
 // 本段原是旧 core 的 `capability/option.rs` 的后半：**收集管线**。下沉到这里的判据是
 //  的「依赖方数量」——契约（收集口三方法与 `TRAVERSE_AVAILABLE_OPTIONS`
-// 端点字面量）两侧都认，留在共享层；而「谁来收集」只有会话宿主一个答案。
+// 端点字面量）两侧都认，留在共享层；而「谁来收集」只有智能体宿主一个答案。
 // 它与平行物 `collect_capabilities` 是**同一件事的两半**（工具 / 选项各一半），
 // 故两者同处本文件，不因历史路径而分居。
 //
@@ -152,7 +152,7 @@ pub async fn collect_capabilities(
 ///
 /// ⚠️ 「当前选中值」**不在**这里回填：值随智能体节点 `attributes.metadata` 下发，
 /// 定义只声明「有哪些字段与候选」（设计文档
-/// §3.2 / §6）。所以宿主不需要为回填值而注入会话状态。
+/// §3.2 / §6）。所以宿主不需要为回填值而注入智能体状态。
 ///
 /// 失败降级语义与 `collect_capabilities`（本文件）一致：
 /// 父插件缺失返回空收集器，单个插件 traverse 失败只记日志。

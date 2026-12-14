@@ -9,12 +9,12 @@
 //! | 层 | 读写面（VDFS 地址） | 注入者 | 物理落位 |
 //! |---|---|---|---|
 //! | 工作区 | memory（`<根>/memory/WORKSPACE.md`） | memory | `{work_dir}/MEMORY.md` |
-//! | 会话 | memory（`<根>/memory/AGENT.md`） | memory | `{agent_dir}/MEMORY.md` |
+//! | 智能体 | memory（`<根>/memory/AGENT.md`） | memory | `{agent_dir}/MEMORY.md` |
 //! | 系统智能体 | memory（`<根>/memory/MEMORY.md`） | memory | `{agent_dir}/MEMORY.md` |
 //! | 子智能体 | memory（`<根>/subagent/<id>/memory/MEMORY.md`） | memory | `<agentdir>/MEMORY.md` |
 //!
 //! 三层物理文件名**统一 `MEMORY.md`**：机制一致、可预测。挂载名与物理名
-//! **刻意不同**——工作区腿叫 `WORKSPACE.md`、会话腿叫 `AGENT.md`、智能体腿叫
+//! **刻意不同**——工作区腿叫 `WORKSPACE.md`、智能体腿叫 `AGENT.md`、智能体腿叫
 //! `MEMORY.md`，地址里已写作用域，列表里不会撞名（见 `crates/symbio-plugin-memory/src/workspace.rs`）。
 //!
 //! ⚠️ **指令文件 `AGENTS.md` 不在这里**：那是稳定指令 / 人格，由其它能力读取并注入，
@@ -63,7 +63,7 @@
 //!
 //! ## 个性不进来
 //!
-//! 本模块**不认识**「全局」「工作区」「会话」「智能体」这些词——它们只以 `path` /
+//! 本模块**不认识**「全局」「工作区」「智能体」「智能体」这些词——它们只以 `path` /
 //! `address` / `title` 的形式出现在参数里。凡是需要判断「这是哪一层」的逻辑，
 //! 一律留在插件里。人格（`agent` 的多文件装配）也不进来：它不是单文件记忆。
 //!
@@ -192,7 +192,7 @@ pub struct MemoryFile {
 
 impl MemoryFile {
     /// 由作用域插件 + 调用上下文 + 相对地址构造。
-    /// `plugin = None` = 作用域不存在（没选工作区 / 无会话）。
+    /// `plugin = None` = 作用域不存在（没选工作区 / 无智能体）。
     pub fn via(
         plugin: Option<Arc<dyn Plugin>>,
         ctx: Arc<dyn PluginInvokeRequest>,

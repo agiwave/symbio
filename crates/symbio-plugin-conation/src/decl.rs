@@ -1,7 +1,7 @@
 //! 本插件拥有的事实名、格位、归宿行与对外可读的视图（DE-024  / DE-025 ）。
 //!
 //! 一条事实 `conation.expressed`：**「我想要 X」这件事被表达过**。名字、格位、载荷形状与
-//! 归宿行同在这里；写方（会话的自主触发）从清单生成物取名字，读方（[`CONATION_INTENTS`]
+//! 归宿行同在这里；写方（智能体的自主触发）从清单生成物取名字，读方（[`CONATION_INTENTS`]
 //! 视图）从本模块取算法——不存在第二份拼写。
 //!
 //! ## 格位为什么是 `Conation × Opened`
@@ -18,9 +18,9 @@
 //!
 //! ## 为什么折叠要交两半
 //!
-//! 读方要的是两个基数上的同一个口径：**这一片**的采纳率（单会话列）与 **N 片**的采纳率
+//! 读方要的是两个基数上的同一个口径：**这一片**的采纳率（单智能体列）与 **N 片**的采纳率
 //! （实例级聚合）。`eval` 交前者，`agg` 交后者；两半都由本插件交、同经冻结声明表被调用，
-//! 所以「率 = 已升格 / 已表达」这条算式只有一个 owner。少了 `agg`，跨会话合并就只能在读方
+//! 所以「率 = 已升格 / 已表达」这条算式只有一个 owner。少了 `agg`，跨智能体合并就只能在读方
 //! 再折一遍——那是同一件事的第二份口径。
 //!
 //! ## 第三条视图为什么是「判决」
@@ -34,7 +34,7 @@
 //! 与归宿行，但**从未有写方，也没有消费方**：声明一条运行期不会产生的事实
 //! 只是假声明。按（「删实现不删设计行」）四条零写方声明面整体撤回，
 //! 设计行仍留名册 `planned-unspecified`。本包只留 `conation.expressed`——它有真实写方
-//! （会话自主触发）、真实读者（升格债与 `CONATION_INTENTS`）与真实出口（`task.opened`）。
+//! （智能体自主触发）、真实读者（升格债与 `CONATION_INTENTS`）与真实出口（`task.opened`）。
 
 use serde_json::{json, Value};
 
@@ -42,7 +42,7 @@ use symbio_plugin_api::reports::{ReportCtx, ReportDecl};
 use symbio_plugin_api::ring::{Decl, Pattern};
 use symbio_plugin_api::{Entity, Event, EventDecl, FactDecl, PluginDeclarations, Verb, ViewDecl};
 
-/// 「欲」的表达。跨插件共享：**写方是会话**（自主触发的落格是智能体存储所有者的写窗口），
+/// 「欲」的表达。跨插件共享：**写方是智能体**（自主触发的落格是智能体存储所有者的写窗口），
 /// 所以名字经 `PLUGIN.yml` 的 `shared_events:` 投影进 `symbio_plugin_api::events`，
 /// 写方按生成物命名，不引本 crate（E-009）。
 pub(crate) use symbio_plugin_api::events::EVENT_CONATION_EXPRESSED;
@@ -61,13 +61,13 @@ pub(crate) use symbio_plugin_api::events::{EVENT_TASK_ASSERTED, EVENT_TASK_HELD}
 /// 对外可读的视图：表达过的欲及其升格状态。
 ///
 /// 读者按报表登记取（`slot = conation`）：出口只交历史形状的两格
-/// （`intents` / `adoption_rate`），其余三格是本包与跨会话合并用的中间量。
+/// （`intents` / `adoption_rate`），其余三格是本包与跨智能体合并用的中间量。
 pub(crate) const CONATION_INTENTS: &str = "conation.intents";
 
 /// 对外可读的第二条视图：无人干预完成率（DE-008 §2.1 自主程度）。
 ///
 /// 读者按报表登记取（`slot = autonomy`）：出口形状是这条视图的值本身，
-/// 单片与跨会话合并后同形，`null` 表示这一格读不出来（零是读数）。
+/// 单片与跨智能体合并后同形，`null` 表示这一格读不出来（零是读数）。
 pub(crate) const CONATION_AUTONOMY: &str = "conation.autonomy";
 
 /// owner —— 与目录名同形（`crates/symbio-plugin-conation`），装配表按它排序与报缺口。
@@ -231,11 +231,11 @@ fn intents(events: &[Event], now: i64) -> Value {
     })
 }
 
-/// **跨会话合并**：N 份 [`intents`] 的产物 → 一份汇总。
+/// **跨智能体合并**：N 份 [`intents`] 的产物 → 一份汇总。
 ///
 /// 只收分子 / 分母，率由 [`rate`] 从汇总值重算——合并的是**可加的量**，率是同一套算式在
-/// 汇总值上的再应用，不是另一份口径。不合并 `intents`：跨会话的意图流没有统一顺序，
-/// 拼起来既不是「这一片」也不是「全部」，读方要流就逐会话读。
+/// 汇总值上的再应用，不是另一份口径。不合并 `intents`：跨智能体的意图流没有统一顺序，
+/// 拼起来既不是「这一片」也不是「全部」，读方要流就逐智能体读。
 ///
 /// 认不出的载荷按 0 计：形状是本插件自己上一版交的，读不出说明版本对不上——那会让率变小，
 /// 而不会让率凭空出现（缺项不许伪装成读数， 理由 3）。
@@ -258,7 +258,7 @@ symbio_plugin_api::submit_declarations!(OWNER, submitted_declarations);
 
 // 自主程度列的报表登记：视图是 `conation.autonomy`，出口就是视图值本身。
 //
-// 有 `fleet`跨会话那一格由本包的 `agg` 合并，读方不认识分子分母。
+// 有 `fleet`跨智能体那一格由本包的 `agg` 合并，读方不认识分子分母。
 //
 // 主动性列同理，但出口只有历史形状的两格：`declared` 与两个计数是本包判、本包合并用的
 // 中间量，不下发（下发等于把「这一列的形状」交给 owner 的口径去决定）。
@@ -303,7 +303,7 @@ fn intents_report(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
 }
 
 /// 主动性列的实例级那一格：`agg` 之后的汇总值原样交出（`expressed` / `escalated` /
-/// `adoption_rate`）——与单片列不同形是**有意的**：跨会话没有统一的意图流，那一列
+/// `adoption_rate`）——与单片列不同形是**有意的**：跨智能体没有统一的意图流，那一列
 /// 只报可加的量与由它重算的率（[`merge`]）。
 fn intents_fleet(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
     autonomy_value(views, _ctx)
@@ -311,7 +311,7 @@ fn intents_fleet(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
 
 /// 自主程度列：owner 交的整片值**原样**交出，不在这里加键也不在这里改名。
 ///
-/// 单片（`eval`）与跨会话合并后（`agg`）同形，所以同一个函数兼任 `render` 与
+/// 单片（`eval`）与跨智能体合并后（`agg`）同形，所以同一个函数兼任 `render` 与
 /// `fleet_render`——两份不同的排版会让「这一列在读哪一半」变成读方要猜的事。
 /// 读不到（读方交的是 `Null` 占位）⇒ `null`：零是读数，`null` 是读不出来
 ///（与 `slo.span` 的有据零形状不同，这条视图的零形状由 `eval` 自己给出）。

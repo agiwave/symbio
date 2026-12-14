@@ -54,7 +54,7 @@ pub struct Request {
     pub parts: Option<Vec<Face>>,
     /// `children` 面的窗口：至多返回多少项（`None` = 全量）。
     ///
-    /// 单位是**provider 自己定的**：智能体清单按「会话条目」计，转写按**根节点**计
+    /// 单位是**provider 自己定的**：智能体清单按「智能体条目」计，转写按**根节点**计
     /// （一个 Turn 及其全部子孙算一个，因此实际返回条数可能多于 `limit`）。
     #[serde(default)]
     pub limit: Option<u32>,

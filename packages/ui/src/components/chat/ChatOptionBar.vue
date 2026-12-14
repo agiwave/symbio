@@ -1,7 +1,7 @@
 <!--
   ChatOptionBar — 智能体选项栏的唯一渲染件（机制内置）
 
-  会话输入区下方的一排紧凑按钮：渲染会话**配置表单**（`DetailDefinition`，
+  智能体输入区下方的一排紧凑按钮：渲染智能体**配置表单**（`DetailDefinition`，
   `binding = "option"`）的字段，按 `DetailField.widget` 分派交互：
 
   - `select`：点击展开候选菜单（一层；候选 = `field.options`）；
@@ -137,7 +137,7 @@
  * 智能体选项栏（机制内置，唯一实现）
  *
  * 数据全部由调用方经 props 注入（定义 + 值 + 条件作用域），本组件**不出站**——
- * 出站只在 `useAgentOptionBar.save`（写会话 metadata）与 `services/nativePick`
+ * 出站只在 `useAgentOptionBar.save`（写智能体 metadata）与 `services/nativePick`
  * / `DirectoryPicker`（embedded 原生取值 / browser Server 目录取值）两处。
  */
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
@@ -168,11 +168,11 @@ const DEFAULT_FIELD_ICON = 'gear'
 
 const props = withDefaults(
   defineProps<{
-    /** 当前会话 id；缺省 = 草稿态（新建会话前，选择缓冲后随创建写入） */
+    /** 当前智能体 id；缺省 = 草稿态（新建智能体前，选择缓冲后随创建写入） */
     agentAdr?: string
     /** 选项定义（`node.schema` / `new_type.schema`）；缺省 = 不渲染任何选项 */
     definition?: DetailDefinition | null
-    /** 当前字段值（会话态 = 节点 `attributes.metadata`）；缺省 = 全部按定义缺省值显示 */
+    /** 当前字段值（智能体态 = 节点 `attributes.metadata`）；缺省 = 全部按定义缺省值显示 */
     values?: Record<string, unknown> | null
     /** 条件求值的额外键（节点 `attributes`，如 `message_count`） */
     scope?: Record<string, unknown> | null
@@ -212,8 +212,8 @@ function goConfigure() {
 }
 
 /**
- * 供新建会话（草稿态）流程取用：选项行在无会话时累积的 metadata 补丁。
- * 创建会话时作为参数透传给 `createAgentWithFirstMessage`，与后端浅合并语义一致。
+ * 供新建智能体（草稿态）流程取用：选项行在无智能体时累积的 metadata 补丁。
+ * 创建智能体时作为参数透传给 `createAgentWithFirstMessage`，与后端浅合并语义一致。
  */
 defineExpose({ getDraftMetadata: () => ({ ...draftMetadata.value }) })
 
@@ -222,7 +222,7 @@ defineExpose({ getDraftMetadata: () => ({ ...draftMetadata.value }) })
 // 作用域规则（设计文档 §3.5）：条件求值模型 = `{ ...节点属性, ...字段值 }`。
 // 前者提供「已有历史」这类节点级事实，后者提供字段自身的当前值。
 
-/** 当前字段值 = 注入值 + 草稿缓冲（后者只在无会话时非空） */
+/** 当前字段值 = 注入值 + 草稿缓冲（后者只在无智能体时非空） */
 const currentValues = computed<Record<string, unknown>>(() => ({
   ...(props.values ?? {}),
   ...draftMetadata.value,

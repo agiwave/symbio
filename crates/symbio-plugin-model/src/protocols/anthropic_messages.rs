@@ -315,7 +315,7 @@ impl ModelProtocol for AnthropicProtocol {
 /// Anthropic 的 `input_tokens` **不含**缓存读写：语义上它是「未命中缓存的输入」，
 /// 上下文窗口与总 prompt 用量要加上 `cache_read_input_tokens` /
 /// `cache_creation_input_tokens`。`ModelUsage` 没有缓存分桶，这里折进 `input`：
-/// 压缩水位读的是 `request_tokens`，少算缓存会让长会话迟迟不触发压缩。
+/// 压缩水位读的是 `request_tokens`，少算缓存会让长运行智能体迟迟不触发压缩。
 fn anthropic_input_tokens(usage: &Value) -> Option<u32> {
     let mut total: u64 = 0;
     let mut seen = false;

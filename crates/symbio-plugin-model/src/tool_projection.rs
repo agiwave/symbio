@@ -3,7 +3,7 @@
 //! 能力名是框架内的地址（可以带 `.`，MCP 工具是 `mcp.<server>.<tool>`）；
 //! function-calling 协议对工具名的字符集有硬约束（OpenAI / Anthropic 的交集是
 //! `[A-Za-z0-9_-]`）。**协议字符集是模型侧的知识**：谁把工具清单交给模型，谁就负责
-//! 命名。本模块因此是唯一的换算处——会话装配只交候选集合，经
+//! 命名。本模块因此是唯一的换算处——智能体装配只交候选集合，经
 //! `model/project_tools` 取回这里算出的别名表与碰撞，再原样写进 `agent.config`；
 //! 共享层不再持有一份同名规则。
 //!
@@ -39,7 +39,7 @@ fn is_wire_char(c: char) -> bool {
 
 /// 内部身份 → 模型侧别名：字符集之外的字符全部变 [`TOOL_NAME_WIRE_SEPARATOR`]。
 ///
-/// 幂等（名字已落在字符集内时原样返回），所以对存量会话无害。
+/// 幂等（名字已落在字符集内时原样返回），所以对存量智能体无害。
 /// **不保证单射**：`a.b` 与 `a__b` 都得到 `a__b`；同轮暴露集合里出现这种碰撞，
 /// 由 [`project`] 拒绝两方，不把歧义的清单送给模型（ ②）。
 fn capability_to_wire(canonical: &str) -> String {
@@ -77,7 +77,7 @@ pub(crate) struct ToolProjection {
 
 /// 把候选暴露集合投影成「谁能见 + 各自叫什么 + 谁因碰撞退出」。
 ///
-/// 输入应是会话已经交集好的候选（显式暴露 ∩ 作用域 ∩ 有效绑定，按注册序）；
+/// 输入应是智能体已经交集好的候选（显式暴露 ∩ 作用域 ∩ 有效绑定，按注册序）；
 /// 本函数只做协议侧命名与碰撞裁决，不碰任何世界状态。
 pub(crate) fn project(names: &[String]) -> ToolProjection {
     let mut by_wire: BTreeMap<String, Vec<String>> = BTreeMap::new();

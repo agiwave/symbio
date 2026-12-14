@@ -3,26 +3,26 @@
  *
  * `listAgents()` 走 `vdfs.read`：读 `<根>/agent` 的目录内容。
  * 本单测锁定「AdrNode → AgentListItem」的映射口径：
- * 会话侧栏的标题 / 工作目录 / 运行中状态全部依赖它，一旦后端字段名或前端取值
+ * 智能体侧栏的标题 / 工作目录 / 运行中状态全部依赖它，一旦后端字段名或前端取值
  * 方式漂移，表现为**静默退化**（侧栏拿不到 workdir、停止按钮失效），很难肉眼发现。
  *
  * 另锁定**全部四个写入落点**——它们曾经各有专用路由（`agent/clear` /
  * `agent/update` / `chat/update_message` / `chat/delete_message`），
  * 2026-09-18 起全部并入 VDFS（`agent/update` 于 2026-09-23 最后一条退役，
- * 会话与消息的 CRUD 至此全在 VDFS 上）：
+ * 智能体与消息的 CRUD 至此全在 VDFS 上）：
  *
  * | 操作 | 落点 |
  * |---|---|
- * | 删除会话 | `vdfs.delete(<根>/agent/<id>)` |
+ * | 删除智能体 | `vdfs.delete(<根>/agent/<id>)` |
  * | 改 metadata / 标题 | `vdfs.write(<根>/agent/<id>)` |
  * | 改写某条消息 | `vdfs.write(…/message/<mid>)` |
  * | 删该条及其后 | `action(…/message/<mid>, "agent.truncate")` |
  *
  * 「清空历史」（`chat/clear_messages` → `action(…/message, "agent.clear")`）
- * 不在表内：它与「删除会话」重叠，已整体下线。
+ * 不在表内：它与「删除智能体」重叠，已整体下线。
  *
  * 若哪天有人把路由改回去，这里会红。断言**地址**而不只是"调用了某个函数"：
- * 地址拼错（比如少了会话 id）在真实环境里表现为删错会话，是灾难级的。
+ * 地址拼错（比如少了智能体 id）在真实环境里表现为删错智能体，是灾难级的。
  */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -80,12 +80,12 @@ import {
   type AgentMessage,
 } from '../agent'
 
-/** 构造一个会话**条目**（`path` + 节点自述；attributes 为 flatten 的场景字段） */
+/** 构造一个智能体**条目**（`path` + 节点自述；attributes 为 flatten 的场景字段） */
 function agentItem(over: Partial<AdrItem> = {}): AdrItem {
   return {
     path: adrJoin('@vfs/agent', 'abc'),
     name: 'abc',
-    title: '会话标题',
+    title: '智能体标题',
     kind: 'agent',
     status: 'active',
     access: 'rw',
@@ -98,13 +98,13 @@ function agentItem(over: Partial<AdrItem> = {}): AdrItem {
 function mockList(items: AdrItem[]) {
   vi.mocked(listAdr).mockResolvedValueOnce({
     path: adrJoin('@vfs', 'agent'),
-    node: agentItem({ name: 'agent', title: '会话' }),
+    node: agentItem({ name: 'agent', title: '智能体' }),
     items,
   })
 }
 
 describe('listAgents（<根>/agent → AgentListItem）', () => {
-  it('请求会话挂载点根，并映射全部字段', async () => {
+  it('请求智能体挂载点根，并映射全部字段', async () => {
     mockList([
       agentItem({
         message_count: 12,
@@ -122,7 +122,7 @@ describe('listAgents（<根>/agent → AgentListItem）', () => {
     expect(out).toHaveLength(1)
     expect(out[0]).toMatchObject({
       agent_adr: adrJoin('@vfs/agent', 'abc'),
-      name: '会话标题',
+      name: '智能体标题',
       message_count: 12,
       updated_at: 1_700_000_000,
       status: 'active',
@@ -196,8 +196,8 @@ describe('listAgents（<根>/agent → AgentListItem）', () => {
   it('挂载根下与资源并列的配置文件不进清单（按 ext 判据，不按名字特判）', async () => {
     mockList([
       agentItem({ name: 'abc' }),
-      // 本插件的配置文件：真实文件名 `PLUGIN.yml`，ext = form（见 ../../../../../docs/003-design/009-VDFS规范.md §7）
-      agentItem({ name: 'PLUGIN.yml', title: '会话', ext: 'form' }),
+      // 本插件的配置文件：真实文件名 `PLUGIN.yml`，ext = form（见 ../../../../../docs/003-design/009-资源树规范.md §7）
+      agentItem({ name: 'PLUGIN.yml', title: '智能体', ext: 'form' }),
     ])
 
     const out = await listAgents()
@@ -207,14 +207,14 @@ describe('listAgents（<根>/agent → AgentListItem）', () => {
   })
 })
 
-describe('deleteAgent（会话级删除 → vdfs/delete）', () => {
-  it('删除会话直接用完整地址，而不是旧 agent/clear 路由', async () => {
+describe('deleteAgent（智能体级删除 → vdfs/delete）', () => {
+  it('删除智能体直接用完整地址，而不是旧 agent/clear 路由', async () => {
     // 删除**无回执载荷**（删哪儿是调用方自己说的），故只解一个 void
     vi.mocked(deleteAdr).mockResolvedValueOnce(undefined)
 
     await deleteAgent(`${SCHEME.mountDir}/abc`)
 
-    // 地址必须带会话 id：少了 id 就是删整个智能体挂载根（灾难级）
+    // 地址必须带智能体 id：少了 id 就是删整个智能体挂载根（灾难级）
     expect(vi.mocked(deleteAdr)).toHaveBeenCalledWith('@vfs/agent/abc')
   })
 
@@ -224,8 +224,8 @@ describe('deleteAgent（会话级删除 → vdfs/delete）', () => {
   })
 })
 
-describe('updateAgent（会话 metadata → vdfs/write）', () => {
-  it('metadata 写入走会话完整地址，载荷是 { metadata }', async () => {
+describe('updateAgent（智能体 metadata → vdfs/write）', () => {
+  it('metadata 写入走智能体完整地址，载荷是 { metadata }', async () => {
     vi.mocked(writeAdr).mockResolvedValueOnce({
       created: false,
     })
@@ -262,8 +262,8 @@ describe('updateAgent（会话 metadata → vdfs/write）', () => {
   })
 })
 
-describe('updateMessage（改写某条消息 → 会话根动作）', () => {
-  it('动作落在会话地址，载荷携带 message_id 与原消息补丁', async () => {
+describe('updateMessage（改写某条消息 → 智能体根动作）', () => {
+  it('动作落在智能体地址，载荷携带 message_id 与原消息补丁', async () => {
     vi.mocked(runAction).mockResolvedValueOnce({
       ok: true,
       message: 'ok',
@@ -281,7 +281,7 @@ describe('updateMessage（改写某条消息 → 会话根动作）', () => {
 })
 
 describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
-  it('动作落在会话地址，载荷携带 message_id（不是 delete）', async () => {
+  it('动作落在智能体地址，载荷携带 message_id（不是 delete）', async () => {
     vi.mocked(runAction).mockResolvedValueOnce({
       ok: true,
       message: '已截断 2 条',
@@ -361,8 +361,8 @@ describe('messagePostOf（本地节点 → 契约请求体）', () => {
   })
 })
 
-describe('postToAgent（会话地址上的 message.post）', () => {
-  it('动作落在完整会话地址，载荷是契约的平字段', async () => {
+describe('postToAgent（智能体地址上的 message.post）', () => {
+  it('动作落在完整智能体地址，载荷是契约的平字段', async () => {
     vi.mocked(callPlugin).mockResolvedValueOnce({ id: 'm1' })
     const receipt = await postToAgent('@vfs/agent/abc', { text: '你好', id: 'm1' }, {
       workdir: '/work',
@@ -374,7 +374,7 @@ describe('postToAgent（会话地址上的 message.post）', () => {
     expect(payload).toEqual({ text: '你好', id: 'm1' })
     // workdir 走调用上下文：后端把它作为 start_turn 回退链的第一档
     expect(options).toMatchObject({ workdir: '/work', metadata: { action: 'message.post' } })
-    // 回执是契约的 `{id, seq?}`：会话没有顺序锚，`seq` 恒缺
+    // 回执是契约的 `{id, seq?}`：智能体没有顺序锚，`seq` 恒缺
     expect(receipt).toEqual({ id: 'm1' })
   })
 })

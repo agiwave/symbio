@@ -565,7 +565,7 @@ async fn entries_without_config_get_a_readonly_overview() {
     assert_eq!(stat(&p, &vctx(), "beta").await.title, "beta 的名字");
 }
 
-/// 插件自报图标经同一后端函数规范化后投影到节点；非法值不占 `plugin_icon`。
+/// 插件自报图标经同一后端函数规范化后投影到节点；非法值不占 `icon`。
 #[tokio::test]
 async fn entry_carries_only_normalized_self_declared_icon_svg() {
     let raw = r#"<rect ry='2' x='1' width='4' height='5' rx='3' y='2'/>"#;
@@ -588,15 +588,15 @@ async fn entry_carries_only_normalized_self_declared_icon_svg() {
 
     let node = stat(&p, &vctx(), "telegram").await;
     assert_eq!(
-        node.attributes.get("plugin_icon").and_then(|v| v.as_str()),
+        node.attributes.get("icon").and_then(|v| v.as_str()),
         Some(canonical),
         "投影前重新规范化，不透传注册表条目的原串"
     );
     let unsafe_node = stat(&p, &vctx(), "unsafe").await;
-    assert!(!unsafe_node.attributes.contains_key("plugin_icon"));
+    assert!(!unsafe_node.attributes.contains_key("icon"));
     let plain = stat(&p, &vctx(), "plain").await;
     assert!(
-        plain.attributes.get("plugin_icon").is_none(),
+        plain.attributes.get("icon").is_none(),
         "未声明图标的插件不带该属性，前端走类别兜底"
     );
 }

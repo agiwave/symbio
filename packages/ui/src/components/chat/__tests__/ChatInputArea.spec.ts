@@ -288,7 +288,7 @@ describe('ChatInputArea：object URL 所有权', () => {
     expect(revokeObjectUrl).not.toHaveBeenCalled()
   })
 
-  it('有未发送图片时明确说明切换会话会清除', async () => {
+  it('有未发送图片时明确说明切换智能体会清除', async () => {
     const { w } = mountImages([{ base64: 'A', mimeType: 'image/png', thumbnailUrl: 'blob:a' }])
     expect(w.get('.attachment-note').text()).toContain('离开这一页后会清除')
   })

@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）。
 //!
 //! 这里锁的是**静态面**：给模型的声明（`meta`）与回执形状（`view`），以及
-//! 「拿不到宿主 / 拿不到 VDFS 视图」时诚实报错而不是猜一个默认值。带会话的完整链路
+//! 「拿不到宿主 / 拿不到 VDFS 视图」时诚实报错而不是猜一个默认值。带智能体的完整链路
 //! 由 `crates/symbio-plugin-agent` 的存储用例与端到端验证覆盖——本文件不 mock 地址面。
 
 use super::*;
@@ -81,7 +81,7 @@ fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
 /// 宿主插件已被释放（能力行里的 `Weak` 失效）⇒ 诚实报错。
 ///
 /// 工具行随能力表活到下一轮收集，而插件实例可能先走。这一跳不报错的替代方案是
-/// 「返回一份默认配置」——那会让模型以为会话没配心跳，而实际上只是问不到。
+/// 「返回一份默认配置」——那会让模型以为智能体没配心跳，而实际上只是问不到。
 #[tokio::test]
 async fn execute_without_a_live_host_reports_honestly() {
     let tool = HeartbeatTool::new(Weak::new());

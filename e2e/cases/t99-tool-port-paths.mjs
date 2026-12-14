@@ -6,7 +6,7 @@ import './_selfrun.mjs';
 //
 // | 路径 | 装配 | 判据 |
 // |---|---|---|
-// | 不装 | 停用 local / web / mcp / skill（工具贡献插件） | 纯对话照常跑完；工具面失去 local / web / skill 的工具、底座（vdfs）与**会话级原语**（agent_run）仍在 |
+// | 不装 | 停用 local / web / mcp / skill（工具贡献插件） | 纯对话照常跑完；工具面失去 local / web / skill 的工具、底座（vdfs）与**智能体级原语**（agent_run）仍在 |
 // | 缺失 | 同一装配，mock 强发一次对停用工具（`web_search`）的调用 | 响亮失败：错误文本落成工具结果子节点（meta.success=false）、父节点终态 completed，模型第二轮**看到错误**并照常收尾 |
 //
 // ## 为什么「缺失」不是「端口行缺席」
@@ -43,7 +43,7 @@ import {
   msgTypeOf,
 } from '../helpers.mjs';
 
-/** 被测会话 id（REPL 进程自己的会话另用中立 id，不污染本会话的转写）。 */
+/** 被测智能体 id（REPL 进程自己的智能体另用中立 id，不污染本智能体的转写）。 */
 const AID = 'e2e-t99';
 
 /** B 线（不装）的发言；C 线（缺失）的发言让 mock 强发停用工具的调用。 */
@@ -60,7 +60,7 @@ const GONE_TOOLS = [
   'content_search', // local
 ];
 
-/** 停用后**应仍在**工具面的会话级原语：agent_run 由 agent 注册，
+/** 停用后**应仍在**工具面的智能体级原语：agent_run 由 agent 注册，
  *  子智能体插件只提供 `agent_adr` 的取值域——目录缺席时 enum 为空，工具照常在。 */
 const STAYS_TOOLS = ['agent_run'];
 
@@ -110,7 +110,7 @@ export default defineCase(
     try {
       await cli.waitGatewayReady(20_000, 'T99');
 
-      // ── 会话与发言口（收件箱地址面，与前端同一条入口）──────────────────
+      // ── 智能体与发言口（收件箱地址面，与前端同一条入口）──────────────────
       const rootResp = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
       const root = rootResp.body?.data?.path;
       assert(
@@ -119,7 +119,7 @@ export default defineCase(
       );
       const listed = await cli.actionInvoke(root, 'vdfs.read', { parts: ['children'] });
       const mount = (listed.body?.data?.children?.items ?? []).find((item) => item.new_type?.ext === 'agent')?.path;
-      assert(typeof mount === 'string' && mount.length > 0, '根清单应声明可新建会话的挂载目录');
+      assert(typeof mount === 'string' && mount.length > 0, '根清单应声明可新建智能体的挂载目录');
       const created = await cli.actionInvoke(
         mount,
         'vdfs.write',
@@ -127,11 +127,11 @@ export default defineCase(
             metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium', model_adr: `vap://model/${PROVIDER_ID}` },
           }) } },
       );
-      assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建智能体（${JSON.stringify(created.body)?.slice(0, 300)}）`);
       const addr = created.body?.data?.adr;
-      assert(typeof addr === 'string' && addr.length > 0, '创建会话应回执完整 adr');
+      assert(typeof addr === 'string' && addr.length > 0, '创建智能体应回执完整 adr');
 
-      // 发言走会话 owner 动作；e2e 不拼内部收件箱地址。
+      // 发言走智能体 owner 动作；e2e 不拼内部收件箱地址。
       const say = async (text) => {
         const w = await cli.actionInvoke(addr, 'message.post', { text }, { action: 'message.post', agent_adr: addr });
         assertEq(w.status, 200, `发送消息「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
@@ -172,7 +172,7 @@ export default defineCase(
         assert(!tools.includes(gone), `停用工具插件后 ${gone} 不该在工具面（实际: ${tools.join(',')}）`);
       }
       for (const stays of STAYS_TOOLS) {
-        assert(tools.includes(stays), `会话级原语 ${stays} 不随 子智能体插件停用消失（实际: ${tools.join(',')}）`);
+        assert(tools.includes(stays), `智能体级原语 ${stays} 不随 子智能体插件停用消失（实际: ${tools.join(',')}）`);
       }
       // 下限防白绿：工具面整体变空意味着别的插件也丢了，而不是「停用生效」。
       assert(
@@ -190,7 +190,7 @@ export default defineCase(
       const msgs = await transcript();
       assertTranscriptInvariants(msgs, 'T99');
 
-      // 落事实 ①：父 ToolCall 节点终态——completed（失败属信息性，不暂停会话）。
+      // 落事实 ①：父 ToolCall 节点终态——completed（失败属信息性，不暂停智能体）。
       // 持久化视图（`vdfs.read`）里父节点不带合并的 success/failure_kind：
       // 执行器广播的父终态快照带合并 meta，但落库镜像按 `into_messages` 重建
       // 原始节点（迁移前后逐字同形，t6 同族先例）；「父终态快照带合并 meta」

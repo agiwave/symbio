@@ -1,7 +1,7 @@
 /**
- * 会话状态管理（Pinia）
+ * 智能体状态管理（Pinia）
  *
- * ## 多会话缩略窗口架构
+ * ## 多智能体缩略窗口架构
  *
  * - 每个 agent 都有独立的状态空间（`agentMessages[agentAdr]` / `agentStatuses[agentAdr]`）
  * - 左侧列表项 = 缩略卡片：实时显示"最后一条消息预览 + 状态点"
@@ -10,12 +10,12 @@
  *
  * ## 状态来自节点，也来自**一条**通道
  *
- * 会话的运行态是**智能体节点的属性**（`status` + `attributes.outcome` / `.error`），
+ * 智能体的运行态是**智能体节点的属性**（`status` + `attributes.outcome` / `.error`），
  * 随 `<根>/agent/<aid>` 上的变更**带全量节点视图**下发（`data` = `AdrNode`，
  * 与 `stat` 同一构造点），消费端零回读就地落定。因此本 store 不订阅任何事件通道、
  * 也不需要「防乱序」缓冲——状态是幂等的全量视图，变更可丢、可重放。
  *
- * 会话域只有一条实时通道（`event_bus` 的 `vdfs` 频道）。订阅与收敛不在本文件：
+ * 智能体域只有一条实时通道（`event_bus` 的 `vdfs` 频道）。订阅与收敛不在本文件：
  * 智能体节点归 `stores/agentNodeSync.ts`、消息项归 `stores/agentTranscriptSync.ts`，
  * 由应用外壳（`MainLayout`）显式启动；本 store 只提供状态与收敛动作，
  * 因此可被独立构造与测试。
@@ -26,17 +26,17 @@
  *
  * - `list`           : AgentListItem[]（来自后端 list + 本地状态镜像合并）
  * - `agentSpace`   : 当前空间的**智能体挂载目录**（根空间 `<根>/agent`；
- *                      子智能体空间 `<根>/subagent/<id>/agent`）——「会话住在哪个
+ *                      子智能体空间 `<根>/subagent/<id>/agent`）——「智能体住在哪个
  *                      空间」是地址的一部分，清单 / 新建 / 发送都按它寻址
- * - `activeAdr`      : 当前详细窗口会话的完整 VDFS 地址，也是本地状态字典键
+ * - `activeAdr`      : 当前详细窗口智能体的完整 VDFS 地址，也是本地状态字典键
  * - `agentMessages`: 实时 messages map，key 是 agentAdr，value 是 `{msgId: ChatNode}`
  *                      写入：`agentTranscriptSync`（VDFS 变更消费端）与 loadMessages
  *                      读取：ModelChatPanel（详细）
  * - `agentStatuses`: 实时状态，key 是 agentAdr
  *                      写入：`applyAgentState`（节点视图帧）/ send 的乐观置位
- *                      读取：会话列表项状态展示（`<根>/agent` 实例）
+ *                      读取：智能体列表项状态展示（`<根>/agent` 实例）
  *
- * **键统一为完整 `agent_adr`**：不同空间可能有同名会话，地址是唯一身份。
+ * **键统一为完整 `agent_adr`**：不同空间可能有同名智能体，地址是唯一身份。
  * UI 不截取末段生成短键，也不凭裸 id 反查挂载目录；资源操作直接使用完整地址。
  */
 
@@ -93,7 +93,7 @@ import { useReleasedSkeletonsStore, subtreeOf } from './skeletonLazy'
 // wire 五值形态在**唯一落地口**折叠成呈现键：store 里的 `type`
 // 从此只可能是呈现词表，下游（渲染 / 判定）不再接触 wire 词。
 import { messageTypeOf } from '@/registry/messageTypes'
-// 会话实时状态的派生规则（纯逻辑）：清单条目 / 运行态 / 选项回填
+// 智能体实时状态的派生规则（纯逻辑）：清单条目 / 运行态 / 选项回填
 import {
   listItemPatchOf,
   liveStatusPatchOf,
@@ -117,7 +117,7 @@ import type { InboxEntry } from './agentInboxSync'
 export const useAgentsStore = defineStore('agents', () => {
   // 列表（来自后端 list + 本地状态镜像）
   const list = ref<AgentListItem[]>([])
-  /** 会话状态代际：清单请求期间发生的新迁移必须晚于该请求的快照。 */
+  /** 智能体状态代际：清单请求期间发生的新迁移必须晚于该请求的快照。 */
   const agentStateRevisions = new Map<string, number>()
   const deletedAgentIds = new Set<string>()
   let listRequestSequence = 0
@@ -128,41 +128,41 @@ export const useAgentsStore = defineStore('agents', () => {
   const inboxLoadSequences = new Map<string, number>()
   const inboxRemovedIds = new Map<string, Set<string>>()
   /**
-   * 乐观 working：消息已发出、但权威状态帧尚未确认「本轮真的开了」的会话。
+   * 乐观 working：消息已发出、但权威状态帧尚未确认「本轮真的开了」的智能体。
    *
-   * 它存在的唯一理由是整表刷新的旧快照会把这类会话推回空闲（服务端在入队与
+   * 它存在的唯一理由是整表刷新的旧快照会把这类智能体推回空闲（服务端在入队与
    * 开轮之间自述 active）。权威**终态**帧一到才销账——运行态的结束只认那一帧。
    */
   const optimisticWorking = new Set<string>()
   function touchAgentState(agentAdr: string): void {
     agentStateRevisions.set(agentAdr, (agentStateRevisions.get(agentAdr) ?? 0) + 1)
   }
-  /** 当前会话的完整地址；它同时是所有会话状态字典的唯一键。 */
+  /** 当前智能体的完整地址；它同时是所有智能体状态字典的唯一键。 */
   const activeAdr = ref<string | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
 
-  // ===== 空间维度（「会话住在哪个空间」是地址的一部分） =====
+  // ===== 空间维度（「智能体住在哪个空间」是地址的一部分） =====
   //
   // 智能体挂载目录**不是唯一的一份**：根空间是 `<根>/agent`，子智能体空间是
   // `<根>/subagent/<id>/agent`（一棵完整子树，内部有自己的 `agent` 挂载）。
   // 清单读哪个目录、新建写哪个目录、发送落在哪个 inbox，全都由它决定。
   //
-  // 它**不是**「上次选中的会话的空间」那么简单——它同时是「我现在在哪个空间」，
+  // 它**不是**「上次选中的智能体的空间」那么简单——它同时是「我现在在哪个空间」，
   // 因此有两个写入方，语义一致：选中一项（`selectAgent`，从地址解析出来）与
   // 进入一个智能体挂载目录（`setAgentSpace`，由工作台按当前目录声明）。
   /** 当前空间的智能体挂载目录；空串 = 还没解析（一律回退默认挂载目录） */
   const agentSpace = ref<string>('')
   /**
-   * **不在本空间清单里**的会话的节点自述（id → 清单项）。
+   * **不在本空间清单里**的智能体的节点自述（id → 清单项）。
    *
    * 目前唯一的来源是子智能体：它住在父智能体内部的清单目录下
-   * （`<挂载目录>/<父会话>/subagent/<子>`），后端的清单只扫挂载目录的直接子目录，
+   * （`<挂载目录>/<父智能体>/subagent/<子>`），后端的清单只扫挂载目录的直接子目录，
    * 因此它**永远不会**出现在 `list` 里。可详情页选中它时，面板要的 `workdir` /
    * 标题 / 运行态全在清单项上（`activeWorkdir` 等一律从 `activeListItem` 取）——
    * 不登记这一份，面板就会退化成「请先选工作目录」，转写明明读到了也不显示。
    *
-   * 与 `list` 分开存是**故意的**：往 `list` 里塞一条不属于本空间的会话，会让
+   * 与 `list` 分开存是**故意的**：往 `list` 里塞一条不属于本空间的智能体，会让
    * 「清单」这一事实变成两种来源的拼合（而后端清单仍是唯一真相）。这里只是
    * 「选中项的详情自述」，用完即弃，随下一次选中被覆盖。
    */
@@ -172,11 +172,11 @@ export const useAgentsStore = defineStore('agents', () => {
    * 声明「当前空间」= 这个智能体挂载目录（幂等）。
    *
    * 由工作台在**当前目录自身声明可新建 `ext = agent`** 时调用——判据与
-   * `adrScheme.ensureAgentMountDir` 认出根挂载用的是同一个（「能新建会话的
+   * `adrScheme.ensureAgentMountDir` 认出根挂载用的是同一个（「能新建智能体的
    * 目录就是智能体挂载」），因此这里不需要任何段名字面量。
    *
    * 变化时清空清单并重拉：清单是**空间内**的事实，换了空间旧的就不该继续显示
-   * （否则两个空间的会话会混在一张表里，而它们的 id 空间互不相干）。
+   * （否则两个空间的智能体会混在一张表里，而它们的 id 空间互不相干）。
    */
   function setAgentSpace(mountDir: string): void {
     if (!mountDir || mountDir === agentSpace.value) return
@@ -189,14 +189,14 @@ export const useAgentsStore = defineStore('agents', () => {
   // 标题缓存（id -> title）
   const titles = ref<Record<string, string>>({})
 
-  // 最近一次使用的 workdir（用于新建会话时自动填充）
+  // 最近一次使用的 workdir（用于新建智能体时自动填充）
   const lastUsedWorkdir = ref<string | null>(null)
 
-  // ===== 新建模式（无 id 详情）：首条消息发送时才真正创建会话（懒创建） =====
+  // ===== 新建模式（无 id 详情）：首条消息发送时才真正创建智能体（懒创建） =====
   //
   // 新建态不创建节点、清单不更新；用户发送首条消息时经
-  // `createAgentWithFirstMessage` **原子地**建会话 + 把首条消息排进下面的邮箱。
-  // 新会话面板（ModelChatPanel）挂载后消费（按 id 匹配），完成「建会话 + 发首条
+  // `createAgentWithFirstMessage` **原子地**建智能体 + 把首条消息排进下面的邮箱。
+  // 新智能体面板（ModelChatPanel）挂载后消费（按 id 匹配），完成「建智能体 + 发首条
   // 消息」的闭环。
   //
   // 为什么必须是邮箱（而不是 prop 逐级传）：生产者在 `Agent`（草稿详情）里，
@@ -211,12 +211,12 @@ export const useAgentsStore = defineStore('agents', () => {
    * 排队中的首条消息：文本 + 可选的图片附件。
    *
    * **所有权契约**：附件的 `thumbnailUrl` 是 `URL.createObjectURL` 出来的
-   * object URL，所有权随载荷从「草稿输入区」转移到本邮箱，再转移到消费它的会话
+   * object URL，所有权随载荷从「草稿输入区」转移到本邮箱，再转移到消费它的智能体
    * 面板。转移链上的任何一环**都不得 revoke**——只有最终发送者（ModelChatPanel
    * 的 `handleSend`）在消息发出后才 revoke。提前 revoke 会让预览图变成裂图。
    */
   interface PendingFirstMessage {
-    /** 队列项属于哪个会话（= 新建写回执的完整 adr） */
+    /** 队列项属于哪个智能体（= 新建写回执的完整 adr） */
     agentAdr: string
     text: string
     images?: ImageAttachment[]
@@ -232,14 +232,14 @@ export const useAgentsStore = defineStore('agents', () => {
     return p
   }
 
-  // 会话运行模式（auto / interactive），按 agentAdr 记忆，切换会话不丢
+  // 智能体运行模式（auto / interactive），按 agentAdr 记忆，切换智能体不丢
   // 与 principal_adr/model_adr/risk_level 同级别：持久化到 agent.metadata.mode
   const agentModes = ref<Record<string, AgentMode>>({})
-  // 会话执行风险等级（low / medium / high），按 agentAdr 记忆，切换会话不丢
+  // 智能体执行风险等级（low / medium / high），按 agentAdr 记忆，切换智能体不丢
   // 与 principal_adr/model_adr/mode 同级别：持久化到 agent.metadata.risk_level
   const agentRiskLevels = ref<Record<string, AgentRiskLevel>>({})
 
-  // ── 多会话实时状态 ──
+  // ── 多智能体实时状态 ──
   // 每个 agent 一份独立的 messages 字典（key: msgId, value: ChatNode）
   // 用 shallowRef + 手动 triggerRef 保证响应式而不深 watch
   const agentMessages = shallowRef<Record<string, Record<string, ChatNode>>>({})
@@ -288,9 +288,9 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 对某个会话的消息字典做一次变更并提交 —— **唯一的变更通道**。
+   * 对某个智能体的消息字典做一次变更并提交 —— **唯一的变更通道**。
    *
-   * 「展开外层 → 展开本会话 → 改 → 塞回 → `commitMessages`」这五步此前在六处
+   * 「展开外层 → 展开本智能体 → 改 → 塞回 → `commitMessages`」这五步此前在六处
    * 各写一遍（写一条 / 合并 patch / 删单条 / 删一批 / 从某条起截断 / 回滚），
    * 每处都得自己记得调 `commitMessages`——漏一次就是版本号不推进、视图不刷新，
    * 而且这种漏法**不报错**（只是界面悄悄不更新）。
@@ -511,7 +511,7 @@ export const useAgentsStore = defineStore('agents', () => {
     const inext = { ...inboxItems.value }
     delete inext[agentAdr]
     inboxItems.value = inext
-    // 惰性重取账本同批清偿：会话没了，它的「已释放骨架」条目永远等不到展开——
+    // 惰性重取账本同批清偿：智能体没了，它的「已释放骨架」条目永远等不到展开——
     // 留着只会在同 id 复用时把新骨架误判成已释放。
     useReleasedSkeletonsStore().forgetAgent(agentAdr)
   }
@@ -528,7 +528,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * 账本（localStorage）说某骨架折叠着，就在合并后再摘一次它的子树——否则
    * 「跨刷新保留」只留在 localStorage 里，界面上的子树却全须重新长出来，
    * 折叠 chip 的计数也与实际持有对不上。顺带清偿**骨架已不在**的条目：
-   * 会话被截断 / 删除后那些条目永远不会再被展开，留着只会让账本单调增长，
+   * 智能体被截断 / 删除后那些条目永远不会再被展开，留着只会让账本单调增长，
    * 并在同 id 复用时把新骨架误判成「已释放」。
    */
   function hydrateFromHistory(agentAdr: string, messages: ChatNode[]) {
@@ -557,24 +557,24 @@ export const useAgentsStore = defineStore('agents', () => {
     // 只还原"等待审批"（它由转写派生，是**消息**节点的属性）。
     // 「上一轮失败」不在此还原：它是**智能体节点**的状态（`status == 'failed'`），
     // 由 `list` 快照 / 节点变更落定——从消息历史反推会造出第二份真相，
-    // 且与节点状态可能不一致（历史里有失败骨架 ≠ 会话当前处于失败态）。
+    // 且与节点状态可能不一致（历史里有失败骨架 ≠ 智能体当前处于失败态）。
     // 缺省状态由通道给（`last_event_at` = 当前时刻）——历史里没有状态条目时，
     // 若写成 0 会被 `getAgentStaleReason` 立刻判成「状态已过期」。
     updateStatus(agentAdr, (cur) => ({ ...cur, is_waiting_approval: waitingApproval }))
   }
 
-  /** 读取会话运行模式（默认 interactive） */
+  /** 读取智能体运行模式（默认 interactive） */
   function getAgentMode(agentAdr: string): AgentMode {
     return agentModes.value[agentAdr] || 'interactive'
   }
 
-  /** 读取会话执行风险等级（默认 medium） */
+  /** 读取智能体执行风险等级（默认 medium） */
   function getAgentRiskLevel(agentAdr: string): AgentRiskLevel {
     return agentRiskLevels.value[agentAdr] || 'medium'
   }
 
   /**
-   * 从清单项回填会话级选择（mode / risk_level）到 store map。
+   * 从清单项回填智能体级选择（mode / risk_level）到 store map。
    *
    * 合法取值判定在 `agentLive.modeRiskBackfillOf`；本函数只负责写回 ref。
    */
@@ -608,7 +608,7 @@ export const useAgentsStore = defineStore('agents', () => {
     const metadata = { ...(cur.metadata || {}), ...patch } as AgentMetadata
     list.value[idx] = { ...cur, metadata }
     backfillAgentMaps([list.value[idx]])
-    // workdir 的既有副作用：最近使用目录（作为新建会话的默认目录）
+    // workdir 的既有副作用：最近使用目录（作为新建智能体的默认目录）
     const wd = metadata.workdir
     if (typeof wd === 'string' && wd) {
       setLastWorkdir(wd)
@@ -617,12 +617,12 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 会话 metadata 的**唯一写入实现**（后端 `vdfs.write` 浅合并 + 本地镜射）。
+   * 智能体 metadata 的**唯一写入实现**（后端 `vdfs.write` 浅合并 + 本地镜射）。
    *
    * ## 为什么从选项栏下沉到这里
    *
-   * 写口此前只有 `useAgentOptionBar.save` 一处，于是「改会话 metadata」被绑在
-   * **选项栏这个 UI 机制**上：任何在会话层面改一个字段的动作（例如「本会话放行」
+   * 写口此前只有 `useAgentOptionBar.save` 一处，于是「改智能体 metadata」被绑在
+   * **选项栏这个 UI 机制**上：任何在智能体层面改一个字段的动作（例如「本智能体放行」
    * 把风险阈值抬一档）都得先拿到选项栏实例，否则只能自己再写一遍 `updateAgent`
    * + 本地镜射——那就是第二份实现，而两份之后迟早分叉（「选项栏改生效、别的入口
    * 改不生效」这类只在一条路径上出现的行为差异，恰好没有测试会覆盖）。
@@ -644,19 +644,19 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 「本会话放行」：把会话的执行阈值抬到 `level`（**只抬不降**）。
+   * 「本智能体放行」：把智能体的执行阈值抬到 `level`（**只抬不降**）。
    *
    * ## 为什么抬阈值就够，不必新增一条授权事实
    *
    * 阈值的语义是「比它更危险才问」（后端 `CapabilityRiskLevel::approval_basis`），
-   * 它本来就住在会话 metadata 里、由后端解析成 `ctx[RISK_LEVEL]` 交给授权级联。
-   * 因此「这个会话里同档的调用别再问了」= 抬一次阈值，**不新增任何事实**：
+   * 它本来就住在智能体 metadata 里、由后端解析成 `ctx[RISK_LEVEL]` 交给授权级联。
+   * 因此「这个智能体里同档的调用别再问了」= 抬一次阈值，**不新增任何事实**：
    * 这一次调用的 `authz.granted` 仍由用户对它的批准写。
    *
    * 粒度的代价要说清：抬档放过的是**整档**（含同档别的工具），不是「这一个
    * 工具」。按工具免问是另一档动作（审批卡上的「永久放行」，写 sandbox 插件
    * 按沙箱档案隔离保存的授权清单，走 `sandbox/grant`），两者的作用域与撤销方式
-   * 都不同——这里只做**本会话**这一格。
+   * 都不同——这里只做**本智能体**这一格。
    *
    * ## 只抬不降
    *
@@ -678,14 +678,14 @@ export const useAgentsStore = defineStore('agents', () => {
   const activeListItem = computed(
     () =>
       list.value.find((s) => s.agent_adr === activeAdr.value) ||
-      // 不在本空间清单里的会话（子智能体）：用选中时登记的节点自述顶上，
+      // 不在本空间清单里的智能体（子智能体）：用选中时登记的节点自述顶上，
       // 否则 `activeWorkdir` / 标题 / 运行态全部退化成「未知」。
       offListAgents.value[activeAdr.value ?? ''] ||
       null
   )
 
   const activeTitle = computed(() => {
-    if (!activeAdr.value) return '会话'
+    if (!activeAdr.value) return '智能体'
     // 标题按**同一判别顺序**取：缓存（新建 / 重命名时就地写过）→ 清单项的标题，
     // 清单项的标题由 `titleOf` 给（`metadata.title` 优先，回退节点名）。
     // 回退节点名这一条是子智能体要的：它不在清单里，节点自述的 `title` 就是它的名字。
@@ -697,10 +697,10 @@ export const useAgentsStore = defineStore('agents', () => {
     return (m?.workdir as string | undefined) || undefined
   })
   /**
-   * 当前会话是否**在本空间清单里**。
+   * 当前智能体是否**在本空间清单里**。
    *
-   * 面板据此区分两种「没有工作目录」：清单里的会话没有工作目录 ⇒ 该让它先挑一个
-   * 工作区（那是「在这里干活」的前提）；**不在清单里**的会话（子智能体，它住在父
+   * 面板据此区分两种「没有工作目录」：清单里的智能体没有工作目录 ⇒ 该让它先挑一个
+   * 工作区（那是「在这里干活」的前提）；**不在清单里**的智能体（子智能体，它住在父
    * 智能体内部的清单目录下，后端清单永远不会列它）⇒ 它是一段**已经跑完的转写**，
    * 没有工作区可挑——拿「请先选工作目录」挡住它，这段转写就永远看不到了。
    */
@@ -713,7 +713,7 @@ export const useAgentsStore = defineStore('agents', () => {
 
   // ---- 操作 ----
 
-  /** 刷新会话列表（合并持久化 + 实时状态） */
+  /** 刷新智能体列表（合并持久化 + 实时状态） */
   async function refreshList() {
     const request = ++listRequestSequence
     const requestedSpace = agentSpace.value
@@ -789,9 +789,9 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 创建新会话。
+   * 创建新智能体。
    *
-   * @param metadata 草稿态（新建会话前）累积的 metadata 补丁——由智能体选项栏的
+   * @param metadata 草稿态（新建智能体前）累积的 metadata 补丁——由智能体选项栏的
    *   通用缓冲产出（workdir / principal_adr / model_adr / mode / risk_level / heartbeat…），
    *   与后端浅合并语义一致，故这里直接透传，前端不解释字段名。
    *   workdir 缺省时回退最近使用目录（`lastUsedWorkdir` → `getLastWorkdir`）。
@@ -801,7 +801,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * 保证挂载即水合）→ 发布前端 created 事件（后端事件随后幂等收敛）。
    *
    * **写的是「当前空间」的挂载根**（`agentSpace`），不是恒定的根空间那一个：
-   * 在子智能体空间里点「新建会话」必须建到**那个**空间去——否则会话一建出来
+   * 在子智能体空间里点「新建智能体」必须建到**那个**空间去——否则智能体一建出来
    * 就住错了地方，后面发送再对也没用。
    *
    * 「新建」在机制上就是对**目录自身**的一次 `vdfs.write`（见后端
@@ -819,8 +819,8 @@ export const useAgentsStore = defineStore('agents', () => {
     // 1. 后端返回完整 adr：匿名新建的名字由 provider 生成，访问层负责把它合成
     //    可路由地址；前端不得用 name 或当前挂载目录重拼。
     //
-    //    **可能就是既有会话**：后端按「一工作区一活跃会话」判断，目标工作区已有
-    //    活跃会话时不建第二份，直接交回它的完整地址（`created: false`）。
+    //    **可能就是既有智能体**：后端按「一工作区一活跃智能体」判断，目标工作区已有
+    //    活跃智能体时不建第二份，直接交回它的完整地址（`created: false`）。
     const mountDir = agentSpace.value || (await ensureAgentMountDir())
     const resp = await writeAdr(
       mountDir,
@@ -828,9 +828,9 @@ export const useAgentsStore = defineStore('agents', () => {
       { create: true }
     )
     const agentAdr = resp.adr?.trim()
-    if (!agentAdr) throw new Error('新建会话未返回完整 adr（拒绝用 name 拼接会话地址）')
+    if (!agentAdr) throw new Error('新建智能体未返回完整 adr（拒绝用 name 拼接智能体地址）')
     if (!resp.created) {
-      // 复用既有会话：它在清单里已经存在，不插本地条目、不初始化空转写，
+      // 复用既有智能体：它在清单里已经存在，不插本地条目、不初始化空转写，
       // 选中由调用方（`emit('created')`）走机制的「刷新 + 选中」通道完成。
       if (typeof meta.workdir === 'string' && meta.workdir) {
         lastUsedWorkdir.value = meta.workdir
@@ -851,7 +851,7 @@ export const useAgentsStore = defineStore('agents', () => {
     touchAgentState(agentAdr)
     titles.value[agentAdr] = '新对话'
     activeAdr.value = agentAdr
-    // 回填会话级选择（mode / risk_level）到 store map，使选择器即时反映草稿
+    // 回填智能体级选择（mode / risk_level）到 store map，使选择器即时反映草稿
     backfillAgentMaps([local])
 
     // 初始化空 messages / status
@@ -870,14 +870,14 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 新建会话并排队其首条消息（懒创建的唯一入口）。
+   * 新建智能体并排队其首条消息（懒创建的唯一入口）。
    *
-   * 把「建会话」与「排队首条消息」合成**一个原子操作**：队列项的 `id` 由本函数
+   * 把「建智能体」与「排队首条消息」合成**一个原子操作**：队列项的 `id` 由本函数
    * 直接取自 `createAgent` 的返回值，故「排队项的 id === 新建出来的 id」这条
    * 不变式不可能被调用方写错（此前是调用方先拿 id、再赋值 `pendingFirstMessage`，
    * 漏第二步即静默丢首条消息）。
    *
-   * 失败语义：`createAgent` 抛错时邮箱**保持原样**（不会留下指向不存在会话的
+   * 失败语义：`createAgent` 抛错时邮箱**保持原样**（不会留下指向不存在智能体的
    * 半截队列项），调用方保留草稿即可重试。
    */
   async function createAgentWithFirstMessage(
@@ -890,7 +890,7 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 选中一个会话。`agentAdr` 必须是节点给出的完整地址；不接受裸会话名，也不
+   * 选中一个智能体。`agentAdr` 必须是节点给出的完整地址；不接受裸智能体名，也不
    * 从地址末段反推挂载空间。跨空间 / 子智能体的读取与动作仍直接使用该地址。
    *
    * `node` = 那一项的节点自述（详情页手上就有）。**子智能体必须传**：它不在挂载目录的
@@ -915,10 +915,10 @@ export const useAgentsStore = defineStore('agents', () => {
       setLastWorkdir(wd)
       return
     }
-    // 兜底：该会话从未绑定 workdir（早期会话）时，若存在可用上下文（最近使用目录）
-    // 则自动补绑定并持久化，避免"选择已有会话卡在引导选择工作区"。
+    // 兜底：该智能体从未绑定 workdir（早期智能体）时，若存在可用上下文（最近使用目录）
+    // 则自动补绑定并持久化，避免"选择已有智能体卡在引导选择工作区"。
     //
-    // ⚠️ 只对**清单里的会话**做：子智能体（不在清单里）是父会话派出去的一段执行记录，
+    // ⚠️ 只对**清单里的智能体**做：子智能体（不在清单里）是父智能体派出去的一段执行记录，
     // 给它补绑一个「最近使用目录」既没有语义，也等于在用户没要求时改写它的 metadata
     // （真事故：点开子智能体却把它的 workdir 改成了上一次用过的工作区）。
     if (!activeAgentListed.value) return
@@ -927,20 +927,20 @@ export const useAgentsStore = defineStore('agents', () => {
       try {
         await setActiveWorkdir(fallback)
       } catch (e) {
-        logger.warn('[agents]', `为会话 ${agentAdr} 兜底补绑 workdir 失败`, e)
+        logger.warn('[agents]', `为智能体 ${agentAdr} 兜底补绑 workdir 失败`, e)
       }
     }
   }
 
   /**
-   * 删除会话（连同其全部消息）。
+   * 删除智能体（连同其全部消息）。
    *
    * 写入入口是 **VDFS**：`delete(<A>)`（`services/agent.ts::deleteAgent`
    * 只是它的具名包装）。后端 provider 的 `delete` 与曾经的 `agent/clear` 路由
    * 共用同一份实现，因此这是一次入口替换，不是第二种删除方式。
    *
    * 「删除前先中止在途轮次」同样走地址：`action(<A>, "abort")`——**不再是**
-   * 全局路由 `chat/abort`（那条路由恒落在根实例上，对子空间的会话是个空操作，
+   * 全局路由 `chat/abort`（那条路由恒落在根实例上，对子空间的智能体是个空操作，
    * 还会在根实例里留下一个幽灵状态）。
    *
    * 本地清单的移除由 `removeAgentLocal` 完成（乐观收敛），后端 `deleted` 变更
@@ -980,8 +980,8 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 本地移除会话（前端模式乐观更新）：清单项、标题缓存、in-memory 状态、
-   * 活跃选中（被删的是当前会话时回退到列表首项）。供 deleteAgent 与
+   * 本地移除智能体（前端模式乐观更新）：清单项、标题缓存、in-memory 状态、
+   * 活跃选中（被删的是当前智能体时回退到列表首项）。供 deleteAgent 与
    * 后端 deleted 事件订阅共用，保证两条路径行为一致。
    */
   function removeAgentLocal(agentAdr: string) {
@@ -991,7 +991,7 @@ export const useAgentsStore = defineStore('agents', () => {
     delete titles.value[agentAdr]
     // 清理 in-memory 状态
     dropAgentState(agentAdr)
-    // 会话级**纯 UI 状态**（输入草稿 / 阅读位置 / 渲染窗口条数）随会话一起丢弃：
+    // 智能体级**纯 UI 状态**（输入草稿 / 阅读位置 / 渲染窗口条数）随智能体一起丢弃：
     // 放在此处而不是 deleteAgent 里，因为这里是「本地移除」的唯一实现——
     // 删除命令与后端 deleted 事件两条路径都经过它。
     useAgentUiStateStore().forget(agentAdr)
@@ -1010,7 +1010,7 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 设置当前 active 会话的工作目录。
+   * 设置当前 active 智能体的工作目录。
    * 同步写后端 metadata + 本地缓存 + 全局 workdir。
    */
   async function setActiveWorkdir(workdir: string) {
@@ -1037,7 +1037,7 @@ export const useAgentsStore = defineStore('agents', () => {
     lastUsedWorkdir.value = workdir
   }
 
-  /** 读取指定会话的工作目录（编辑器发送/恢复时用它，而非"全局目录"） */
+  /** 读取指定智能体的工作目录（编辑器发送/恢复时用它，而非"全局目录"） */
   function getAgentWorkdir(agentAdr: string): string | undefined {
     return list.value.find((s) => s.agent_adr === agentAdr)?.metadata?.workdir as string | undefined
   }
@@ -1060,7 +1060,7 @@ export const useAgentsStore = defineStore('agents', () => {
     }
   }
 
-  /** 主动设置会话的运行状态（来自事件通道）：同步 list 项与 agentStatuses 两处镜像。
+  /** 主动设置智能体的运行状态（来自事件通道）：同步 list 项与 agentStatuses 两处镜像。
    *
    * 入参是**节点状态**（`VDFS_STATUS_*`）而非布尔——「忙不忙」由
    * `isWorkingStatus()` 派生，这里只负责把状态值落到两处镜像上。 */
@@ -1073,7 +1073,7 @@ export const useAgentsStore = defineStore('agents', () => {
     if (idx >= 0) {
       list.value[idx] = { ...list.value[idx], status }
     } else {
-      // 列表里还没有该会话（极少见，比如刚收到状态事件），补一个
+      // 列表里还没有该智能体（极少见，比如刚收到状态事件），补一个
       list.value.unshift({
         agent_adr: agentAdr,
         message_count: 0,
@@ -1087,12 +1087,12 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 加载（并缓存）会话消息到 store。
+   * 加载（并缓存）智能体消息到 store。
    *
    * ## 读入口是 VDFS，不是专用协议
    *
    * 转写是**列表**（`<根>/agent/<id>/message`），而智能体叶子
-   * `<根>/agent/<id>` 的内容就是整份会话文档（含 `messages`）——因此
+   * `<根>/agent/<id>` 的内容就是整份智能体文档（含 `messages`）——因此
    * **一次 `vdfs.read`** 就能拿到全部历史：既省掉一条专用协议，又让前端与
    * LLM 在**同一地址**上读同一份数据（`agent/get_messages` 自此不再是
    * 前端的读入口）。
@@ -1155,7 +1155,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * 从某条消息起**截断到列表末尾**：移除「目标 + 其后全部」。
    *
    * 区间判据在 `agentTranscript.truncateIdsFrom`（与后端 `drain(i..)` 同源）。
-   * 锚点不在本地（会话没加载 / 已被别处删掉）时**什么都不删**并返回空数组——
+   * 锚点不在本地（智能体没加载 / 已被别处删掉）时**什么都不删**并返回空数组——
    * 绝不拿一个并不存在的锚点去截断整个列表。
    *
    * @returns 实际被移除的消息（调用方据此回滚 / 记日志）
@@ -1192,7 +1192,7 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 删除单条会话消息（连同其后续所有消息）。
+   * 删除单条智能体消息（连同其后续所有消息）。
    *
    * 前端**自己**做这段级联（`removeFrom`，判据与后端同源），而不是等后端把被删的
    * 每一条逐个通知回来：UI 立即收敛，且不依赖任何一条通知的送达。
@@ -1215,7 +1215,7 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 更新单条会话消息（手工编辑 / 标错重试等）。
+   * 更新单条智能体消息（手工编辑 / 标错重试等）。
    *
    * 调用方传的是**完整消息**（`{ ...msg, content: 新正文 }`），因此本地落地就是
    * 一次帧应用——与转写实时流同一条路径（[`applyTranscriptMessage`]），不再有
@@ -1237,7 +1237,7 @@ export const useAgentsStore = defineStore('agents', () => {
     }
   }
 
-  /** 同步 list 中某会话的 message_count / updated_at（删除后调用） */
+  /** 同步 list 中某智能体的 message_count / updated_at（删除后调用） */
   function syncMessageCount(agentAdr: string) {
     const idx = list.value.findIndex((s) => s.agent_adr === agentAdr)
     if (idx >= 0) {
@@ -1256,9 +1256,9 @@ export const useAgentsStore = defineStore('agents', () => {
   // 收敛动作，不自己挂监听器，因此可被独立构造与测试。
   //
   // 三个动作分别对应后端发的三种东西：入队（带节点视图的变更）、出队 / 取消 /
-  // 清空（无载荷变更）、整份重列（resync / 打开会话）。
+  // 清空（无载荷变更）、整份重列（resync / 打开智能体）。
 
-  /** 该会话当前排队中的条目（供聊天面板渲染「待发送」气泡） */
+  /** 该智能体当前排队中的条目（供聊天面板渲染「待发送」气泡） */
   function getInboxItems(agentAdr: string): InboxEntry[] {
     return inboxItems.value[agentAdr] ?? []
   }
@@ -1293,19 +1293,19 @@ export const useAgentsStore = defineStore('agents', () => {
     inboxItems.value = { ...inboxItems.value, [agentAdr]: next }
   }
 
-  /** 整份替换（权威收敛：resync / 打开会话时的补列） */
+  /** 整份替换（权威收敛：resync / 打开智能体时的补列） */
   function setInboxItems(agentAdr: string, entries: InboxEntry[]): void {
     inboxItems.value = { ...inboxItems.value, [agentAdr]: entries }
   }
 
   /**
-   * 补列某个会话的收件箱（打开会话 / resync 时调用）。
+   * 补列某个智能体的收件箱（打开智能体 / resync 时调用）。
    *
    * 补的是**冷启动窗口**：应用起来之前就排在队里的消息没有入队帧可收（见
    * `agentInboxSync` 模块头的「已知代价」）。列一次目录即权威清单——
    * 与实时帧幂等（同样按 id upsert，这里直接替换）。
    *
-   * 失败**不抛**：队列读不到只是没有气泡，转写照样能加载（调用方在打开会话的
+   * 失败**不抛**：队列读不到只是没有气泡，转写照样能加载（调用方在打开智能体的
    * 关键路径上，不该被一条可选的可视化带崩）。
    */
   async function refreshInbox(agentAdr: string): Promise<void> {
@@ -1357,7 +1357,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * ## 为什么可以断言「这一帧到达时本轮转写已完整」
    *
    * 顺序是**节点属性**：显示顺序由 `ChatNode.seq` 决定，与到达
-   * 顺序无关；「会话离开 `working`」不再被用来推出「本轮消息帧都已到达」——
+   * 顺序无关；「智能体离开 `working`」不再被用来推出「本轮消息帧都已到达」——
    * 增量是否到齐由变更通道本身保证（满通道 → resync → 整份重读）。
    *
    * ## 状态迁移是唯一驱动提示音的东西
@@ -1397,7 +1397,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // ② 运行态镜像：节点状态 / 结局直通；activity 只在迁移时改写（见 liveStatusPatchOf）
     putStatus(agentAdr, liveStatusPatchOf(rt, wasWorking, nowWorking, prev))
 
-    // ③ 会话级错误 = 节点属性（覆盖「错误发生在任何消息节点创建之前」的场景）。
+    // ③ 智能体级错误 = 节点属性（覆盖「错误发生在任何消息节点创建之前」的场景）。
     //    新一轮开始（working）时节点不带 error ⇒ 自动清空上一轮的残留。
     setAgentError(agentAdr, rt.error ?? null)
 
@@ -1411,13 +1411,13 @@ export const useAgentsStore = defineStore('agents', () => {
     // state
     list,
     activeAdr,
-    // 当前空间的智能体挂载目录；会话自身的完整地址保存在每个清单项中。
+    // 当前空间的智能体挂载目录；智能体自身的完整地址保存在每个清单项中。
     agentSpace,
     titles,
     loading,
     error,
     lastUsedWorkdir,
-    // 多会话实时状态
+    // 多智能体实时状态
     agentMessages,
     transcriptVersion,
     agentStatuses,
@@ -1434,7 +1434,7 @@ export const useAgentsStore = defineStore('agents', () => {
     refreshList,
     createAgent,
     selectAgent,
-    // 空间：由工作台按「当前目录能新建会话」声明（判据与挂载点识别同源）
+    // 空间：由工作台按「当前目录能新建智能体」声明（判据与挂载点识别同源）
     setAgentSpace,
     deleteAgent,
     // 后端 deleted 变更的落地口（与 deleteAgent 的乐观移除同一实现，
@@ -1450,7 +1450,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // 历史管理（删除 / 编辑）
     deleteMessage,
     updateMessage,
-    // 多会话实时状态 helpers
+    // 多智能体实时状态 helpers
     getAgentMessages,
     getAgentStatus,
     getAgentStaleReason,
@@ -1477,17 +1477,17 @@ export const useAgentsStore = defineStore('agents', () => {
     // 运行模式（auto / interactive）：写入统一走智能体选项栏（metadata 补丁），
     // store 只提供读取 + 本地镜射，避免第二条写入路径。
     getAgentMode,
-    // 新建模式（无 id 详情）懒创建：建会话 + 排队首条消息（原子），以及取出
+    // 新建模式（无 id 详情）懒创建：建智能体 + 排队首条消息（原子），以及取出
     // 排队消息。邮箱本体（`pendingFirstMessage`）**不对外暴露**——唯一入口是
     // `createAgentWithFirstMessage`，否则「排队项的 id === 新建出来的 id」
     // 这条不变式又散回调用方。
     createAgentWithFirstMessage,
     consumePendingFirstMessage,
-    // 执行风险等级（low / medium / high）：读取 + 「本会话放行」抬阈值
+    // 执行风险等级（low / medium / high）：读取 + 「本智能体放行」抬阈值
     getAgentRiskLevel,
     raiseAgentRiskLevel,
-    // 会话 metadata 补丁的**唯一写入实现**（后端 `vdfs.write` + 本地镜射；
-    // 选项栏与「本会话放行」都走它）
+    // 智能体 metadata 补丁的**唯一写入实现**（后端 `vdfs.write` + 本地镜射；
+    // 选项栏与「本智能体放行」都走它）
     patchAgentMetadata,
     // 智能体选项栏：metadata 浅合并的本地镜射（供 `patchAgentMetadata` 与
     // 需要「只镜射不写」的少数调用方使用）

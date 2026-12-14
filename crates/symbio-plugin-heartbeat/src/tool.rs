@@ -4,8 +4,8 @@
 //!
 //! 切出本插件前它直接持有 `Weak<AgentPlugin>` 并调 `get_or_create_agent` /
 //! `save_agent`（宿主的私有项， P3 那条
-//! 「被切的那片不再 `use super::` 宿主的私有项」要消掉的正是这个）。现在它对会话只说两句话：
-//! `stat(<会话>)` 读旧值、`write(<会话>)` 写 `{metadata:{heartbeat:{…}}}`——浅合并由会话侧
+//! 「被切的那片不再 `use super::` 宿主的私有项」要消掉的正是这个）。现在它对智能体只说两句话：
+//! `stat(<智能体>)` 读旧值、`write(<智能体>)` 写 `{metadata:{heartbeat:{…}}}`——浅合并由智能体侧
 //! 的写窗口做（`Agent::merge_metadata_object` 是 metadata 写入的唯一实现），本文件不复制那份算术。
 //!
 //! ## 为什么是**两跳**而不是一跳
@@ -16,7 +16,7 @@
 //!
 //! ## 校验留在这里，不留在那里
 //!
-//! 间隔下限与非空提示词是**设置的判据**，不是存储的判据（会话写路径不认识 `heartbeat`
+//! 间隔下限与非空提示词是**设置的判据**，不是存储的判据（智能体写路径不认识 `heartbeat`
 //! 的内容）。写进存储的必须已经是合法的配置，否则调度侧要替它兜底，一份数据两个 owner。
 
 use super::plugin::HeartbeatPlugin;
@@ -68,7 +68,7 @@ impl HeartbeatTool {
     pub fn meta(&self) -> CapabilityMeta {
         CapabilityMeta {
             name: "heartbeat".to_string(),
-            description: "设置当前会话的心跳任务：会话空闲达到指定间隔后，自动发送提示词触发一轮工作（后台无人值守执行）。action=set 启用并更新参数；action=cancel 停用；action=get 查看当前配置（默认）。".to_string(),
+            description: "设置当前智能体的心跳任务：智能体空闲达到指定间隔后，自动发送提示词触发一轮工作（后台无人值守执行）。action=set 启用并更新参数；action=cancel 停用；action=get 查看当前配置（默认）。".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -87,7 +87,7 @@ impl HeartbeatTool {
                     },
                     "include_history": {
                         "type": "boolean",
-                        "description": "触发时是否携带会话历史（默认 true；false 为无上下文心跳）"
+                        "description": "触发时是否携带智能体历史（默认 true；false 为无上下文心跳）"
                     }
                 }
             }),
@@ -129,7 +129,7 @@ impl HeartbeatTool {
 
         let Some(agent) = agent_adr(ctx.as_ref()) else {
             return Err(PluginError::ValidationError(
-                "心跳设置需要会话上下文（智能体地址）".to_string(),
+                "心跳设置需要智能体上下文（智能体地址）".to_string(),
             ));
         };
         let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("get");
@@ -170,7 +170,7 @@ impl HeartbeatTool {
 
                 json!({
                     "success": true,
-                    "message": "心跳任务已启用（会话空闲达到间隔后自动触发）",
+                    "message": "心跳任务已启用（智能体空闲达到间隔后自动触发）",
                     "agent": agent,
                     "heartbeat": hb.view(),
                 })
@@ -205,7 +205,7 @@ fn agent_adr(ctx: &dyn PluginInvokeRequest) -> Option<String> {
     symbio_plugin_api::agent_home_of(ctx).map(|home| home.addr().to_string())
 }
 
-/// 读会话的 metadata 整块（`stat` 的 `attributes.metadata`，与清单同一投影口径）。
+/// 读智能体的 metadata 整块（`stat` 的 `attributes.metadata`，与清单同一投影口径）。
 async fn read_metadata(
     parent: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,

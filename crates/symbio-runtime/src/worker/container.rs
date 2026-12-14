@@ -290,7 +290,7 @@ pub async fn prepare_container(
     verify_docker(config, &image, build).await?;
     let homedir = fs::canonicalize(homedir).map_err(|e| invalid(format!("homedir 不存在: {e}")))?;
     let agent_dir =
-        fs::canonicalize(agent_dir).map_err(|e| invalid(format!("会话目录不存在: {e}")))?;
+        fs::canonicalize(agent_dir).map_err(|e| invalid(format!("智能体目录不存在: {e}")))?;
     let projection = TempDir::new().map_err(|e| invalid(format!("创建运行时投影失败: {e}")))?;
     let targets = project_runtime(&homedir, projection.path())?;
     let workdir = selected_workdir(&agent_dir, &homedir)?;
@@ -534,13 +534,13 @@ fn container_user(agent_dir: &Path, workdir: Option<&Path>) -> Result<String, Wo
         use std::os::unix::fs::MetadataExt;
 
         let agent =
-            fs::metadata(agent_dir).map_err(|e| invalid(format!("读取会话权限失败: {e}")))?;
+            fs::metadata(agent_dir).map_err(|e| invalid(format!("读取智能体权限失败: {e}")))?;
         let uid = agent.uid();
         if uid == 0 || uid != std::os::unix::process::euid() {
-            return Err(invalid("容器 worker 要求会话由当前非 root 用户所有"));
+            return Err(invalid("容器 worker 要求智能体由当前非 root 用户所有"));
         }
         if agent.mode() & 0o200 == 0 {
-            return Err(invalid("容器 worker 要求会话目录所有者可写"));
+            return Err(invalid("容器 worker 要求智能体目录所有者可写"));
         }
         if let Some(workdir) = workdir {
             let metadata = fs::metadata(workdir)
@@ -583,9 +583,9 @@ fn reject_credential_tree(path: &Path) -> Result<(), WorkerError> {
 
 fn selected_workdir(agent_dir: &Path, homedir: &Path) -> Result<Option<PathBuf>, WorkerError> {
     let content = fs::read_to_string(agent_dir.join("agent.json"))
-        .map_err(|e| invalid(format!("读取会话失败: {e}")))?;
+        .map_err(|e| invalid(format!("读取智能体失败: {e}")))?;
     let meta: Value =
-        serde_json::from_str(&content).map_err(|e| invalid(format!("解析会话失败: {e}")))?;
+        serde_json::from_str(&content).map_err(|e| invalid(format!("解析智能体失败: {e}")))?;
     let Some(value) = meta
         .pointer("/metadata/workdir")
         .and_then(Value::as_str)
@@ -626,7 +626,7 @@ fn selected_workdir(agent_dir: &Path, homedir: &Path) -> Result<Option<PathBuf>,
             .is_some_and(|name| is_credential_path_name(&name.to_string_lossy()))
     {
         return Err(invalid(
-            "workdir 不得覆盖 homedir、会话树、模型/MCP 或凭证目录",
+            "workdir 不得覆盖 homedir、智能体树、模型/MCP 或凭证目录",
         ));
     }
     reject_credential_tree(&canonical)?;

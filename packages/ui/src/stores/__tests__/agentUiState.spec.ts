@@ -1,16 +1,16 @@
 // @vitest-environment happy-dom
 /**
- * 会话级 UI 状态单测
+ * 智能体级 UI 状态单测
  *
  * 钉住三条「错了也不报错」的约定：
  *
- * 1. **键是会话**：面板 A 读不到面板 B 的草稿、阅读位置与渲染窗口条数
+ * 1. **键是智能体**：面板 A 读不到面板 B 的草稿、阅读位置与渲染窗口条数
  *    （这是它存在的全部理由）；
  * 2. **空串 = 清除**，不留空记录——否则 `forget` / 容量都要额外区分「空记录」；
  * 3. **非有限值不记**：布局中间态（`NaN` / `Infinity`）不是用户位置，记下来会让
  *    下次还原时把滚动条设成一个非法值（浏览器静默忽略 ⇒ 表现是「位置没还原」）。
  *
- * 位置记的是**离底距离**而不是 `scrollTop`：会话流的尾部在长，渲染层又只铺最近
+ * 位置记的是**离底距离**而不是 `scrollTop`：智能体流的尾部在长，渲染层又只铺最近
  * 若干条根节点，从顶部量的数在这两件事上都对不上同一条消息。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -22,7 +22,7 @@ beforeEach(() => {
 })
 
 describe('agentUiState 草稿', () => {
-  it('按会话隔离：互不串台', () => {
+  it('按智能体隔离：互不串台', () => {
     const s = useAgentUiStateStore()
     s.setDraft('a', '写给 a 的')
     s.setDraft('b', '写给 b 的')
@@ -41,7 +41,7 @@ describe('agentUiState 草稿', () => {
     expect(s.draftOf('a')).toBe('')
   })
 
-  it('空会话地址不写（草稿态没有 id，不能污染成一条无主记录）', () => {
+  it('空智能体地址不写（草稿态没有 id，不能污染成一条无主记录）', () => {
     const s = useAgentUiStateStore()
     s.setDraft('', '无主草稿')
     expect(s.draftOf('')).toBe('')
@@ -49,12 +49,12 @@ describe('agentUiState 草稿', () => {
 })
 
 describe('agentUiState 阅读位置（离底距离）', () => {
-  it('按会话隔离，无记录时给 null（调用方据此选择「贴底」）', () => {
+  it('按智能体隔离，无记录时给 null（调用方据此选择「贴底」）', () => {
     const s = useAgentUiStateStore()
     expect(s.scrollGapOf('a')).toBeNull()
     s.setScrollGap('a', 120)
     expect(s.scrollGapOf('a')).toBe(120)
-    expect(s.scrollGapOf('b'), '另一个会话不得继承位置').toBeNull()
+    expect(s.scrollGapOf('b'), '另一个智能体不得继承位置').toBeNull()
   })
 
   it('非有限值一律忽略（布局中间态不是用户位置）', () => {
@@ -71,7 +71,7 @@ describe('agentUiState 阅读位置（离底距离）', () => {
  * 「两个都记、两个都清」。
  */
 describe('agentUiState 渲染窗口条数', () => {
-  it('按会话隔离，无记录时给 null（调用方用首屏默认值）', () => {
+  it('按智能体隔离，无记录时给 null（调用方用首屏默认值）', () => {
     const s = useAgentUiStateStore()
     expect(s.windowSizeOf('a')).toBeNull()
     s.setWindowSize('a', 80)
@@ -87,14 +87,14 @@ describe('agentUiState 渲染窗口条数', () => {
     expect(s.windowSizeOf('a')).toBeNull()
   })
 
-  it('空会话地址不写', () => {
+  it('空智能体地址不写', () => {
     const s = useAgentUiStateStore()
     s.setWindowSize('', 80)
     expect(s.windowSizeOf('')).toBeNull()
   })
 })
 
-describe('agentUiState forget（会话删除时的清理）', () => {
+describe('agentUiState forget（智能体删除时的清理）', () => {
   it('草稿、阅读位置、窗口条数一起丢弃', () => {
     const s = useAgentUiStateStore()
     s.setDraft('a', '草稿')
@@ -106,7 +106,7 @@ describe('agentUiState forget（会话删除时的清理）', () => {
     expect(s.windowSizeOf('a')).toBeNull()
   })
 
-  it('不误伤其它会话', () => {
+  it('不误伤其它智能体', () => {
     const s = useAgentUiStateStore()
     s.setDraft('a', 'A')
     s.setDraft('b', 'B')

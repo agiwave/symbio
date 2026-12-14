@@ -6,7 +6,7 @@ import './_selfrun.mjs';
 // 「能力的扩充不改内核」已由结构钉住（插件身份与能力族都归声明方，DE-021 ）；
 // 但「接入才有能力」此前只有构造期单测（`PluginRegistry::mount_all` 跳过停用目录），
 // **没有一条用户真的会走的链路**证明：停用一个插件后，它的工具从模型工具面消失，
-// 而会话照常跑完、装载不红。本用例就取这两个读数。
+// 而智能体照常跑完、装载不红。本用例就取这两个读数。
 //
 // ## 判据怎么取
 //
@@ -36,7 +36,7 @@ import {
 const LOCAL_TOOLS = ['content_search'];
 
 /**
- * 跑一轮会话，取**首次模型请求**里的工具名。
+ * 跑一轮智能体，取**首次模型请求**里的工具名。
  *
  * 只取第 0 次请求：工具面在收集期装配，后续工具结果轮的列表是同一次收集的副本；
  * 取最后一次只是把同一事实再读一遍，且会把「工具轮里的增量」误当成装配结果。
@@ -63,7 +63,7 @@ async function toolNamesFor({ localEnabled, agentTag }) {
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(
       r.stdout.includes('收到。'),
-      `停用插件不该让会话装载失败，stdout 应有收尾正文（实际: ${JSON.stringify(r.stdout)}）`,
+      `停用插件不该让智能体装载失败，stdout 应有收尾正文（实际: ${JSON.stringify(r.stdout)}）`,
     );
 
     const reqs = await llm.requests();

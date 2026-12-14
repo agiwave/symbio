@@ -19,7 +19,7 @@ use symbio_plugin_api::{
 };
 
 fn agent_node(status: &str, error: Option<&str>) -> VdfsNode {
-    let mut n = VdfsNode::dir("aid", "子会话", VdfsAccess::READ);
+    let mut n = VdfsNode::dir("aid", "子智能体", VdfsAccess::READ);
     n.status = status.to_string();
     if let Some(e) = error {
         n.attributes.insert("error".to_string(), json!(e));
@@ -77,11 +77,11 @@ fn ownership_is_read_from_metadata_and_self_reference_is_not_a_parent() {
         "metadata".to_string(),
         json!({ "parent_agent_adr": crate::identity::agent_adr("child-1") }),
     );
-    assert_eq!(parent_of(&node), None, "自引用不是父会话");
+    assert_eq!(parent_of(&node), None, "自引用不是父智能体");
 
     node.attributes
         .insert("metadata".to_string(), json!({ "parent_agent_adr": " " }));
-    assert_eq!(parent_of(&node), None, "空归属不是父会话");
+    assert_eq!(parent_of(&node), None, "空归属不是父智能体");
 }
 
 #[tokio::test]
@@ -208,7 +208,7 @@ impl Plugin for StoredWorkdirParent {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
-        // 续会话判据只走 stat（vdfs.read 动作标记）；其余一律 NotFound
+        // 续智能体判据只走 stat（vdfs.read 动作标记）；其余一律 NotFound
         if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
             *self.fixture.seen_path.lock().unwrap() = Some(path.clone());
             return symbio_plugin_api::respond(&self.fixture.node.clone());
@@ -227,7 +227,7 @@ impl Plugin for StoredWorkdirParent {
 
 #[tokio::test]
 async fn continuation_facts_read_the_target_agents_stored_workdir() {
-    let mut node = VdfsNode::dir("child-1", "子会话", VdfsAccess::READ);
+    let mut node = VdfsNode::dir("child-1", "子智能体", VdfsAccess::READ);
     node.attributes.insert("message_count".into(), json!(2));
     node.attributes.insert(
         "metadata".into(),
@@ -272,7 +272,7 @@ async fn continuation_facts_read_the_target_agents_stored_workdir() {
 
 #[tokio::test]
 async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
-    let mut node = VdfsNode::dir("child-1", "子会话", VdfsAccess::READ);
+    let mut node = VdfsNode::dir("child-1", "子智能体", VdfsAccess::READ);
     node.attributes.insert("message_count".into(), json!(2));
     node.attributes.insert(
         "metadata".into(),
@@ -308,7 +308,7 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
 
 #[tokio::test]
 async fn continuation_rejects_a_agent_owned_by_another_parent() {
-    let mut node = VdfsNode::dir("child-1", "子会话", VdfsAccess::READ);
+    let mut node = VdfsNode::dir("child-1", "子智能体", VdfsAccess::READ);
     node.attributes.insert("message_count".into(), json!(2));
     node.attributes.insert(
         "metadata".into(),
@@ -332,10 +332,10 @@ async fn continuation_rejects_a_agent_owned_by_another_parent() {
     .await
     .unwrap_err();
 
-    assert!(error.contains("的子智能体，不能由当前会话"), "{error}");
+    assert!(error.contains("的子智能体，不能由当前智能体"), "{error}");
 }
 
-/// 平级（无 `parent_agent_adr`）可续谈：它是独立会话，谁都能向它投递。
+/// 平级（无 `parent_agent_adr`）可续谈：它是独立智能体，谁都能向它投递。
 ///
 /// 与上一条用例是同一条判据的两半——只测「拒绝」会让「谁都不能谈」也全绿。
 #[tokio::test]
@@ -369,7 +369,7 @@ async fn continuation_accepts_a_peer_agent_without_owner() {
 /// 存在但**还没说过话**的智能体同样可投递：投给它就是给它第一轮。
 ///
 /// 空历史的地址照样可投递：通讯录里列出来的地址不该一调就报
-/// 「不存在或无消息记录」，模型只能改走「新建子会话」——同一个角色于是在系统里
+/// 「不存在或无消息记录」，模型只能改走「新建子智能体」——同一个角色于是在系统里
 /// 长出第二个地址。判据只该问「地址在不在」。
 #[tokio::test]
 async fn an_existing_agent_with_no_history_is_still_deliverable() {
@@ -408,7 +408,7 @@ fn finished_agent_ends_without_error() {
     assert_eq!(
         round_end_of(&agent_node(VDFS_STATUS_ACTIVE, None)),
         Some(None),
-        "会话节点离开 working 就是本轮结束的唯一判据（与 telegram / cli 同一条）"
+        "智能体节点离开 working 就是本轮结束的唯一判据（与 telegram / cli 同一条）"
     );
 }
 
@@ -450,7 +450,7 @@ fn principal_frame(id: &str, kind: PrincipalKind, who: &str) -> ChatNode {
 
 // ── 地址形状：变更落点是不是「某条消息自身」 ──────────────────────────
 
-/// 只认 `<前缀>/<项 id>`：集合目录本身、更深一层、别的集合段、别的会话一律不认。
+/// 只认 `<前缀>/<项 id>`：集合目录本身、更深一层、别的集合段、别的智能体一律不认。
 ///
 /// 这条判据错一格的代价不对称：多认 ⇒ 别人的节点（记忆 / 工作目录 / 子智能体）被当消息
 /// 转播进父视图；少认 ⇒ 流式正文收不到。所以四个反例都要钉住。
@@ -472,7 +472,7 @@ fn only_message_item_addresses_are_relayed() {
     );
     assert!(
         !is_message_item_addr(prefix, "agent/child-2/message/m-9"),
-        "别的会话的消息与本桥无关"
+        "别的智能体的消息与本桥无关"
     );
     assert!(
         !is_message_item_addr(prefix, "agent/child-1/inbox"),
@@ -510,7 +510,7 @@ fn waiting_interaction_bubbles_as_a_resume_payload() {
     assert_eq!(
         failure_kind,
         symbio_plugin_api::failure_kind::NEEDS_INTERACTION,
-        "子会话给的 kind 原样带上（前端按它分审批 UI 与提问 UI）"
+        "子智能体给的 kind 原样带上（前端按它分审批 UI 与提问 UI）"
     );
     // 续跑参数是**本工具**的：persona_id / child_agent_adr / target_id。
     assert_eq!(prompt["tool_name"], json!("agent_run"));
@@ -622,7 +622,7 @@ fn removal_and_user_frames_take_their_own_paths() {
 
 // ── 转播锚的选值：优先工具卡的节点地址 ──────────────────────────────
 
-/// 父会话恢复动作只认 collectors 发布的 ctx 标记；历史 `args.approved` 不构成授权。
+/// 父智能体恢复动作只认 collectors 发布的 ctx 标记；历史 `args.approved` 不构成授权。
 #[test]
 fn resume_action_ignores_model_approved_and_requires_collector_marker() {
     let ctx = PluginSimpleRequest::from_parts(
@@ -760,8 +760,8 @@ fn relabel_leaves_nested_and_non_assistant_nodes_alone() {
 
 /// 全量帧的真实形状：`stream.rs` 给正文 / 思考 / 工具卡盖的 `parent_id` 不是空，
 /// 而是指向子智能体轮根（user 委托 prompt）。轮根被 `message_fate` 判 Withheld、
-/// 不进父视图 —— 若因「已有 parent_id」早退，父 id 在父会话里不存在，前端建树
-/// 判为孤儿、全部升到会话根（本轮修复的核心场景）。这类必须改锚到工具卡。
+/// 不进父视图 —— 若因「已有 parent_id」早退，父 id 在父智能体里不存在，前端建树
+/// 判为孤儿、全部升到智能体根（本轮修复的核心场景）。这类必须改锚到工具卡。
 #[test]
 fn relabel_reanchors_children_of_withheld_round_root() {
     let mut child = role_frame("m-5", NodeRole::Assistant);
@@ -781,7 +781,7 @@ fn relabel_reanchors_children_of_withheld_round_root() {
     );
 }
 
-/// 通讯录地址填进人格位必须**当场报错**，不能退回去新建一个 UUID 子会话：
+/// 通讯录地址填进人格位必须**当场报错**，不能退回去新建一个 UUID 子智能体：
 /// 那会把「另一个智能体的答复」伪装成目标智能体的答复，且过程无痕。
 #[tokio::test]
 async fn a_full_address_in_persona_id_is_rejected_with_a_pointer_to_child_agent_adr() {

@@ -59,7 +59,7 @@ impl From<NativeMessage> for ChatNode {
             },
             parent_id: None,
             // 谁说的不由模型侧决定（它只回正文与角色）：`None` = 未标身份，
-            // 落库时由 `attributed` 按本会话主体补齐。
+            // 落库时由 `attributed` 按本智能体主体补齐。
             principal: None,
             msg_type: None,
 

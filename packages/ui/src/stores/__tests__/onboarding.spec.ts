@@ -41,7 +41,7 @@ import { locationError } from '@/services/systemLocation'
 const MODEL_DIR = '@vfs/model'
 const AGENT_DIR = '@vfs/agent'
 
-/** 默认：模型类别认得出、会话类别认得出、模型目录有 1 个条目（= 已配好） */
+/** 默认：模型类别认得出、智能体类别认得出、模型目录有 1 个条目（= 已配好） */
 function arrange(opts: { models?: number; modelDir?: string | null; firstExchange?: boolean } = {}) {
   const models = opts.models ?? 1
   const firstExchange = opts.firstExchange ?? false
@@ -145,7 +145,7 @@ describe('onboarding 三步判据', () => {
     expect(s.systemReady).toBe(false)
   })
 
-  it('会话类别：认不出挂载点 ⇒ 第三步不就绪（引导据此不把用户丢到空地址）', async () => {
+  it('智能体类别：认不出挂载点 ⇒ 第三步不就绪（引导据此不把用户丢到空地址）', async () => {
     arrange({ models: 0 })
     hoisted.findMountDirByNewTypeExt.mockImplementation(async (ext: string) =>
       ext === 'model' ? MODEL_DIR : null,
@@ -173,7 +173,7 @@ describe('onboarding 三步判据', () => {
     expect(s.agentReady).toBe(true)
   })
 
-  it('某一步读取失败不炸整体：只把那步判为未就绪，会话那步照常判定', async () => {
+  it('某一步读取失败不炸整体：只把那步判为未就绪，智能体那步照常判定', async () => {
     arrange({ models: 0, firstExchange: true })
     hoisted.findMountDirByNewTypeExt.mockImplementation(async (ext: string) => {
       if (ext === 'model') throw new Error('IPC 断了')

@@ -4,14 +4,14 @@
 //! ## 为什么在本插件，而不在 `symbio-sdk`
 //!
 //!  把这五个类型下沉到了 `symbio_platform::sdk::llm`，理由是「**两侧**共用：model 产、
-//! loop / agent 销」。那条理由来自 `port.model` **之前**的形状——那时会话侧直接持有
+//! loop / agent 销」。那条理由来自 `port.model` **之前**的形状——那时智能体侧直接持有
 //! `RoundOutput`（`is_reasoning_only` / `effective_text` / `into_messages` 三个读方法
 //! 甚至以 `impl RoundOutput` 的形式住在 loop 的 `message_build.rs`）。
 //!
 //! 端口落地之后读者消失了，形态上能查证：
 //!
 //! - 全仓**没有** `impl RoundOutput`，三个读方法连同它们的调用点一起消失；
-//! - `loop` / `agent` 的生产代码**零处**提到这五个名字——会话侧读的是端口执行体
+//! - `loop` / `agent` 的生产代码**零处**提到这五个名字——智能体侧读的是端口执行体
 //!   落下的**事实载荷键**（`usage` / `spend` / `reason` / `truncated`），见
 //!   `crates/symbio-plugin-model/src/ledger.rs`（两本账随写方走）；
 //! - 剩下的读者全在本插件：`stream.rs` 造、`bound_provider.rs` 填、`port.rs` 折成事实、
@@ -111,7 +111,7 @@ pub struct ModelSpend {
 /// 一条工具调用的**结果形态**（累积过程在 [`crate::tool_accumulator`]）。
 #[derive(Debug, Clone)]
 pub struct RoundToolCallInfo {
-    /// 消息节点 id（会话内唯一）：流式帧 / 落库 / 工具结果锚定都用它。
+    /// 消息节点 id（智能体内唯一）：流式帧 / 落库 / 工具结果锚定都用它。
     pub id: Option<String>,
     /// provider 原始 `tool_call_id`（wire id）。`None` = 供应商未提供，
     /// 请求构建回退节点 id（历史上节点 id 就是 wire id，旧数据天然成立）。
@@ -164,6 +164,6 @@ pub struct RoundOutput {
     /// （「没定价」与「明确免费」由 `Some(amount_nano: 0)` 分辨）。
     pub spend: Option<ModelSpend>,
     /// 本轮 CLI 侧会话 id（仅 `stdio` 型实现填写，DE-066 §3.1）：执行体据此
-    /// 落 `model.cli_session` 事实供下轮续谈。`None` = 无会话可续（`http` 型恒空）。
+    /// 落 `model.cli_session` 事实供下轮续谈。`None` = 无 CLI 会话可续（`http` 型恒空）。
     pub cli_session: Option<String>,
 }

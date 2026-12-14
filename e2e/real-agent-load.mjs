@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 真实会话有界压测（口径见 DE-016 ）。
+ * 真实智能体有界压测（口径见 DE-016 ）。
  *
  * ## 为什么不在 `e2e/cases/`
  *
@@ -79,9 +79,9 @@ const PROTOCOL = process.env.SYMBIO_LOAD_PROTOCOL ?? 'openai_chat';
 
 if (!API_BASE || !MODEL) {
   console.error(
-    '拒绝启动：真实会话压测必须显式给出 provider。\n' +
+    '拒绝启动：真实智能体压测必须显式给出 provider。\n' +
       '  需要 SYMBIO_LOAD_API_BASE 与 SYMBIO_LOAD_MODEL（可选 SYMBIO_LOAD_API_KEY / SYMBIO_LOAD_PROTOCOL）。\n' +
-      '  不提供时不会回退 MockLLM——那会把「真实会话」偷换成「跑过 e2e」。',
+      '  不提供时不会回退 MockLLM——那会把「真实智能体」偷换成「跑过 e2e」。',
   );
   process.exit(2);
 }
@@ -97,15 +97,15 @@ const BUDGET_MS = {
 
 /** 每轮都是单行（REPL stdin 按行消费）；内容覆盖配置、日志、代码、压缩四类真实提问。 */
 const PROMPTS = [
-  '用三句话解释：为什么长会话不能靠裁剪历史来省上下文。',
+  '用三句话解释：为什么长运行智能体不能靠裁剪历史来省上下文。',
   '请先调用 vdfs_read 工具读一下工作目录，再用一句话说明看到了什么。',
   '下面这段日志里哪几条是退避重发？WARN retry 1/5 in 200ms / WARN retry 2/5 in 400ms / ERROR gave up after 5 attempts',
   '把一个 Rust 函数的命名从 process_data_v2_final 改成三个候选，并说明各自偏向。',
   '写一段 300 字左右的中文说明：压缩失败时为什么不能吞掉用户消息。',
   '解释 VDFS 挂载序为什么必须稳定，给一个能被用户观察到的后果。',
   '用一句话说明：同一次工具调用跨轮累积与每轮清空的区别。',
-  '给出一份三步排查清单：会话收束后读不到最新助手正文。',
-  '用 200 字总结：真实会话压测为什么要读生产出口而不是内部文件。',
+  '给出一份三步排查清单：智能体收束后读不到最新助手正文。',
+  '用 200 字总结：真实智能体压测为什么要读生产出口而不是内部文件。',
 ];
 
 const AID = `load-real-${Date.now()}`;
@@ -143,7 +143,7 @@ const hd = makeHomedir({
       inbound_readonly: false,
     },
     ...dialogFaceOff(),
-    // 真实模型会主动调 `web_search` 探索；压测要的是会话语义面，不是外网可用性。
+    // 真实模型会主动调 `web_search` 探索；压测要的是智能体语义面，不是外网可用性。
     // 关掉 web 插件，工具面仍保留 VDFS / 本地能力，长轮里的工具调用照样能发生。
     web: { plugin_enabled: false },
   },
@@ -184,7 +184,7 @@ try {
   };
   stats = await readStats();
   if (AWAIT_COMPACTION_MS > 0) {
-    // 压缩由 turn 收束后的债处理触发，可能晚于「会话 settle」；等它落格再读数，
+    // 压缩由 turn 收束后的债处理触发，可能晚于「智能体 settle」；等它落格再读数，
     // 否则会把「还在跑」误判成「没有压缩」。
     const deadline = Date.now() + AWAIT_COMPACTION_MS;
     while (

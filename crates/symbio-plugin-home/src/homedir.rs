@@ -77,7 +77,7 @@ fn inner() -> &'static Mutex<Inner> {
 /// 优先级（与 CLI `SymbioClient::start` 注释声明的契约一致）：
 /// 1. `SYMBIO_HOMEDIR` 环境变量（CLI `--homedir` 注入 / CI / 容器）——**最高**。
 ///    必须先于 bootstrap 检查：否则 bootstrap 存在时 `--homedir` 会被静默
-///    忽略，CLI 指定的隔离系统目录失效（会话/插件数据仍写入上次使用的
+///    忽略，CLI 指定的隔离系统目录失效（智能体/插件数据仍写入上次使用的
 ///    homedir，传导断裂）。
 /// 2. `~/.symbio_bootstrap` 持久化的上次选择（见 [`load_from_bootstrap_or_default`]）
 /// 3. 默认 `~/.symbio`（见 [`default_homedir`]）

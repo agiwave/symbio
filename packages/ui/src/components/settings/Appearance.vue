@@ -66,10 +66,10 @@
     <p class="section-title">提示音</p>
     <div class="setting-item">
       <div class="setting-info">
-        <span class="setting-label">会话结束提示音</span>
-        <p class="setting-desc">任何会话结束（完成 / 中止 / 失败）时播放提示音，不同结束类型音色不同</p>
+        <span class="setting-label">智能体结束提示音</span>
+        <p class="setting-desc">任何智能体结束（完成 / 中止 / 失败）时播放提示音，不同结束类型音色不同</p>
       </div>
-      <div class="segmented" role="group" aria-label="会话结束提示音" @keydown="moveSegment">
+      <div class="segmented" role="group" aria-label="智能体结束提示音" @keydown="moveSegment">
         <button
           v-for="(opt, i) in soundToggleOptions"
           :key="i"
@@ -88,7 +88,7 @@
       <div class="setting-item">
         <div class="setting-info">
           <span class="setting-label">正常结束</span>
-          <p class="setting-desc">两音上行（明亮），会话正常完成时播放</p>
+          <p class="setting-desc">两音上行（明亮），智能体正常完成时播放</p>
         </div>
         <div class="kind-controls">
           <button type="button" class="preview-btn" @click="preview('completed')">试听</button>
@@ -106,7 +106,7 @@
       <div class="setting-item">
         <div class="setting-info">
           <span class="setting-label">中止</span>
-          <p class="setting-desc">双音下行（平缓），用户主动停止会话时播放</p>
+          <p class="setting-desc">双音下行（平缓），用户主动停止智能体时播放</p>
         </div>
         <div class="kind-controls">
           <button type="button" class="preview-btn" @click="preview('aborted')">试听</button>
@@ -124,7 +124,7 @@
       <div class="setting-item">
         <div class="setting-info">
           <span class="setting-label">失败</span>
-          <p class="setting-desc">低频双响（警示），会话异常结束时播放</p>
+          <p class="setting-desc">低频双响（警示），智能体异常结束时播放</p>
         </div>
         <div class="kind-controls">
           <button type="button" class="preview-btn" @click="preview('failed')">试听</button>

@@ -1,10 +1,10 @@
 /**
- * completionChime — 会话结束提示音服务
+ * completionChime — 智能体结束提示音服务
  *
  * ## 目标
  *
- * 任何会话收到结束事件（正常结束 / 用户中止 / 异常失败）时播放一段短提示音，
- * 三种终态使用不同音色，便于用户在不盯着界面的情况下分辨会话结局：
+ * 任何智能体收到结束事件（正常结束 / 用户中止 / 异常失败）时播放一段短提示音，
+ * 三种终态使用不同音色，便于用户在不盯着界面的情况下分辨智能体结局：
  *
  * - `completed`：两音上行（C5→G5），明亮 = 「干完了」
  * - `aborted`：双音下行（E5→C5），平缓 = 「停了」
@@ -19,7 +19,7 @@
  * ## 防抖
  *
  * 后端一轮交互结束可能连发多条终态事件（如 Abort 前已广播 Error，或 status
- * 与事件流各广播一次），用 (agentAdr, kind) 去重窗口（1.5s）保证一个会话的
+ * 与事件流各广播一次），用 (agentAdr, kind) 去重窗口（1.5s）保证一个智能体的
  * 一轮结束只响一次。
  */
 
@@ -98,7 +98,7 @@ function getCtx(): AudioContext | null {
   }
 }
 
-/** 去重窗口记录：同一会话一轮结束（可能连发多种终态事件）只响一次 */
+/** 去重窗口记录：同一智能体一轮结束（可能连发多种终态事件）只响一次 */
 const _recentBy = new Map<string, number>()
 
 /** 供测试注入（清空去重状态、音频上下文缓存与设置来源） */
@@ -131,10 +131,10 @@ function playTone(
 }
 
 /**
- * 播放会话结束提示音
+ * 播放智能体结束提示音
  *
  * @param kind    结束类型（completed / aborted / failed）
- * @param agentAdr 触发结束的会话 id，用于去重；传 undefined 表示不去重（如试听）
+ * @param agentAdr 触发结束的智能体 id，用于去重；传 undefined 表示不去重（如试听）
  * @param opts.force 为 true 时绕过设置门控与去重（设置页"试听"专用）
  * @returns 本次是否实际发出了声音（供测试断言）
  */
@@ -145,7 +145,7 @@ export function playCompletionChime(
 ): boolean {
   const settings = _settingsSource()
 
-  // 去重：同一会话一轮结束（无论先 Error 后 Abort，还是连续多条 idle）只响一次。
+  // 去重：同一智能体一轮结束（无论先 Error 后 Abort，还是连续多条 idle）只响一次。
   // 按 agentAdr 记录而非 (agentAdr, kind)，否则 Abort 紧跟 Error 时会响两声。
   if (agentAdr && !opts?.force) {
     const now = Date.now()

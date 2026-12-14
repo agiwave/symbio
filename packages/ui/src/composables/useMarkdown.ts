@@ -1,7 +1,7 @@
 /**
  * Markdown 渲染（模块级：不依赖组件实例，缓存才有处可挂）
  *
- * 对外只有 `renderMarkdownCached` 一个入口——会话流经 `useMessageContent` 调用它，
+ * 对外只有 `renderMarkdownCached` 一个入口——智能体流经 `useMessageContent` 调用它，
  * 渲染结果按内容缓存（流式期间同一份正文只渲染一次）。
  */
 

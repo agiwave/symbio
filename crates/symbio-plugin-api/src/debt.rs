@@ -14,14 +14,14 @@ pub use crate::drive::Unless;
 /// 债行所在的 `multi` 族。加一个端口 = 由该插件往本族报到，不改族。
 pub const DEBT_FAMILY: CapabilityFamily = CapabilityFamily::multi("debt");
 
-/// 一次驱动的应用侧输入：智能体地址、选定的 provider 与会话主体。
+/// 一次驱动的应用侧输入：智能体地址、选定的 provider 与智能体主体。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveRequest {
     /// 智能体地址（`<方案>://agent/<名>`）：线上没有裸 id，出 agent 插件就是地址。
     pub agent_adr: String,
     /// 选定的模型配置地址（可为空；缺省由 model owner 解析）。
     pub model_adr: Option<String>,
-    /// 本会话主体（**主体地址**）。
+    /// 本智能体主体（**主体地址**）。
     ///
     /// 债表用它给请求载荷定归属，避免写死 `"user"` 让两套主体并存。
     pub principal: String,
@@ -36,7 +36,7 @@ pub enum Closing {
     Failed,
 }
 
-/// 五事实的只读视图（按债 id 归并；同一会话内 id 唯一，跨端口也不得重名）。
+/// 五事实的只读视图（按债 id 归并；同一智能体内 id 唯一，跨端口也不得重名）。
 ///
 /// 另带**全种类事实的身份**（种类 + id，不含载荷）：欠债方要从「哪条事实」派生
 /// 自己的债 id，而不是自己计数（禁计数）。这一格是中性形状——种类是申报方给的
@@ -153,7 +153,7 @@ impl DebtFacts {
 
 /// `agent.config` 条目的**幂等键**：由本轮 `user.message` 的事实 id 派生。
 ///
-/// 写方（会话开轮单元）用它做本轮的 config 键，读方（模型债行的 `when_id`）用同一个
+/// 写方（智能体开轮单元）用它做本轮的 config 键，读方（模型债行的 `when_id`）用同一个
 /// 键声明「我依赖的是**这一轮**的输入」。两边必须由这里派生，否则对不上——只按种类
 /// 判会把上一轮的 config 当成这一轮的输入。
 pub fn agent_config_id(user_fact_id: &str) -> String {
@@ -326,7 +326,7 @@ impl DebtSpec {
 
 /// 一个插件申报的债表（数据源）。
 pub trait DebtSource: Send + Sync {
-    /// 当前会话该还的债。
+    /// 当前智能体该还的债。
     fn rows(&self, request: &DriveRequest, facts: &DebtFacts) -> Vec<DebtSpec>;
 }
 

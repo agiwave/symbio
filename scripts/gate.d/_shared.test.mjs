@@ -1088,7 +1088,7 @@ test('canonicalPath：现路径与无关路径原样返回（装配方 crates/sy
   assert.equal(canonicalPath('crates/symbio-plugin-sdkx/src/a.rs'), 'crates/symbio-plugin-sdkx/src/a.rs')
 })
 
-test('canonicalPath：会话投影逐文件迁到 agent，共享词表不动', () => {
+test('canonicalPath：智能体投影逐文件迁到 agent，共享词表不动', () => {
   assert.equal(
     canonicalPath('crates/symbio-platform/src/sdk/projection/transcript.rs'),
     'crates/symbio-plugin-agent/src/projections/transcript.rs',

@@ -5,13 +5,13 @@
 //! ```text
 //! <根>/memory/MEMORY.md      智能体自身的记忆（rw；物理文件 = {agent_dir}/MEMORY.md）
 //! <根>/memory/WORKSPACE.md   工作区记忆（rw；物理文件 = {work_dir}/MEMORY.md）
-//! <根>/memory/AGENT.md     会话记忆（rw；物理文件 = {agent_dir}/MEMORY.md）
+//! <根>/memory/AGENT.md     智能体记忆（rw；物理文件 = {agent_dir}/MEMORY.md）
 //! ```
 //!
 //! 三者的作用域分别来自装配位置、`ctx[WORKDIR]` 与 `ctx[AGENT_KEY]`，
 //! 物理文件名统一 `MEMORY.md`机制一致、可预测。挂载名则各自点明作用域，
 //! 列表里不会撞名。三者都归本插件——稳定指令 `AGENTS.md` 归 `agent`，与本挂载点
-//! 无关。智能体 / 工作区两份地址不随会话变；会话那份跟着当前会话的作用域走。
+//! 无关。智能体 / 工作区两份地址不随智能体变；智能体那份跟着当前智能体的作用域走。
 //!
 //! 根下**只列记忆文件**：插件配置文档（`PLUGIN.yml`）不并列——它与其它插件同一
 //! 口径，进设置走 `CONFIGURABLE_VISITOR` 那条通道；但按**真实文件名**仍然可达

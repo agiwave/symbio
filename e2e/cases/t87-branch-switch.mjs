@@ -11,10 +11,10 @@ import './_selfrun.mjs';
 // | 重试**不删**旧支，两支都还在转写里 | 生产读出口 `vdfs.read(<智能体叶子>)` |
 // | 「此刻读哪一支」真的进了**模型**的请求包 | mock-llm 的 `/_requests` 逐轮请求体 |
 // | 切换不开轮、不删历史 | 切换后的转写：骨架条数不变、两支答复都在 |
-// | 切读法**不开轮**（用户不重挂载会话） | 同一地址再读一次：轮锚（用户消息节点）条数不变、成员 id 不变 |
+// | 切读法**不开轮**（用户不重挂载智能体） | 同一地址再读一次：轮锚（用户消息节点）条数不变、成员 id 不变 |
 //
 // 口径本身（并组、组内后到胜出、`flat` 档升根的子孙也一起藏）已在 core 的
-// `projection/branch.test.rs` 与会话层的 `vdfs_provider.test.rs` 钉死；本用例不复刻
+// `projection/branch.test.rs` 与智能体层的 `vdfs_provider.test.rs` 钉死；本用例不复刻
 // 判据，只对**真轮次产出的形状**取值。
 //
 // ##：轮不是独立可见节点
@@ -58,7 +58,7 @@ import {
   textOf,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t87';
 
 /** 首轮的问题：重试那一幕与后续各幕都带着它（它是两支的**共同祖先**，不该被藏）。 */
@@ -279,7 +279,7 @@ export default defineCase(
       assertEq(
         runs2.length,
         runsBeforeSwitch.length,
-        '切换不开轮（骨架条数与切换前逐条相同 ⇒ 用户不必重挂载会话）',
+        '切换不开轮（骨架条数与切换前逐条相同 ⇒ 用户不必重挂载智能体）',
       );
       assertEq(runs2.find((m) => m.id === rootA).meta?.branch?.selected, true, '甲回到「读的那一支」');
       assertEq(runs2.find((m) => m.id === rootB).meta?.branch?.selected, false, '乙降为候选');

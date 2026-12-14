@@ -39,7 +39,7 @@ use crate::decl::EVENT_MEMORY_FORGOTTEN;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LiveEntry {
     pub(crate) seq: u64,
-    /// 编码时刻（Unix 毫秒）。跨会话比较新近只能靠它（Turn 类事件的 `ts` 是 0）。
+    /// 编码时刻（Unix 毫秒）。跨智能体比较新近只能靠它（Turn 类事件的 `ts` 是 0）。
     pub(crate) ts: i64,
     pub(crate) content: String,
     pub(crate) tag: String,

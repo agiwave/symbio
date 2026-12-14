@@ -1,4 +1,4 @@
-//! 会话插件的事件声明（DE-024 ）。
+//! 智能体插件的事件声明（DE-024 ）。
 //!
 //! 本插件拥有 `system.*`（定时触发与健康自检）：名字、格位与声明同在这里，写方与读方
 //! 都从本模块取名字——内核不再为它们保留常量。
@@ -55,7 +55,7 @@ pub(crate) const EVENT_AGENT_SETTLED: &str = "agent.settled";
 pub(crate) const EVENT_AGENT_TERMINATED: &str = "agent.terminated";
 
 /// 轮首召回读数（见 `symbio_plugin_api::events::EVENT_AGENT_RECALL`）：本插件是
-/// 事实源的 owner，跨会话枚举与可见域收放只能在这里做；读数落一格事实，能力包的
+/// 事实源的 owner，跨智能体枚举与可见域收放只能在这里做；读数落一格事实，能力包的
 /// provider 按名字读它渲染段（不扩 `PortFactReader`、不把切片塞进开轮载荷）。
 pub(crate) const EVENT_AGENT_RECALL: &str = symbio_plugin_api::events::EVENT_AGENT_RECALL;
 
@@ -97,7 +97,7 @@ pub(crate) const EVENTS: &[EventDecl] = &[
     //
     // 写方在本插件的 `tools::behavior`（`agent_run` 的委派以 `commitment_events`
     // 成格）。所有者原先是环（`crates/symbio-providers/src/orchestrator`），随工具迁入 子智能体插件
-    // （ 批二），再随委托工具迁回本插件——委托是会话级原语，写方在这里。
+    // （ 批二），再随委托工具迁回本插件——委托是智能体级原语，写方在这里。
     // `asserted` 不在共享表（单消费方，见上方 `EVENT_COMMITMENT_ASSERTED`）。
     EventDecl::new("commitment.asserted", (Entity::Commitment, Verb::Asserted)),
     EventDecl::new("commitment.broken", (Entity::Commitment, Verb::Closed)),
@@ -114,7 +114,7 @@ pub(crate) const EVENTS: &[EventDecl] = &[
     EventDecl::new(EVENT_AGENT_SETTLED, (Entity::Scope, Verb::Progressed)),
     // 一个 scope 算完：终答 ∧ 无未还债（后者由宿主的 `NoDebt` 交回）。
     EventDecl::new(EVENT_AGENT_TERMINATED, (Entity::Scope, Verb::Closed)),
-    // 轮首召回读数：本插件（事实源的 owner）把跨会话可见切片折成的一格读数。
+    // 轮首召回读数：本插件（事实源的 owner）把跨智能体可见切片折成的一格读数。
     // 写方是 `consume_inbox_turn`，读方是 `symbio-plugin-memory` 的 `RecallProvider`
     // ——provider 是纯函数拿不到别的事实源，所以读数由宿主落格、能力包按名字读。
     EventDecl::new(EVENT_AGENT_RECALL, (Entity::Scope, Verb::Asserted)),
@@ -256,7 +256,7 @@ pub(crate) const FACTS: &[FactDecl] = &[
 /// 五条已随能力迁到 `crates/symbio-plugin-task`——拼写同样只从清单生成物取。
 ///
 /// 发言拒因**不占字段**：那两条事实已按写方拆成各 owner 的私有名，
-/// 会话按 `ChatVocab::denies_speech`（格位 + 语音键）认停，不读名字。
+/// 智能体按 `ChatVocab::denies_speech`（格位 + 语音键）认停，不读名字。
 ///
 /// `model_port` 是**端口名**，不属事件清单：它从共享词汇面
 /// `symbio_plugin_api::vocab::PORT_MODEL` 取，折叠据此认「本轮自己的模型往返」。

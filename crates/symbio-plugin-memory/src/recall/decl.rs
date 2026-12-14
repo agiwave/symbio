@@ -64,7 +64,7 @@ pub(crate) const VIEWS: &[ViewDecl] = &[ViewDecl {
 }];
 
 // 报表登记：`agent/stats` 的 `memory` 顶层键。`views` 是本模块自己的
-// 常量；空形状留在 [`report`]，读方不替 owner 猜形状。没有 `fleet`：活集是会话级
+// 常量；空形状留在 [`report`]，读方不替 owner 猜形状。没有 `fleet`：活集是智能体级
 // 读数，实例级聚合没有可加的维度。
 symbio_plugin_api::submit_reports!([ReportDecl {
     owner: "memory",

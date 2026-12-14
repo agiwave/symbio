@@ -110,7 +110,7 @@ impl CapabilityMeta {
 ///
 /// **默认档是 `Medium`，不是 `Low`**：未声明风险的工具走 [`Default`]，而
 /// [`CapabilityMeta::effective_risk`] 用它兜底。判据方向是「宁可多问一次」——
-/// 未声明即视为可能改状态（Medium），阈值调到 low 的会话仍会为它要一次审批；
+/// 未声明即视为可能改状态（Medium），阈值调到 low 的智能体仍会为它要一次审批；
 /// 若默认 Low，同一个未声明的工具在任何阈值下都免审批，声明就失去了约束力。
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -132,7 +132,7 @@ impl CapabilityRiskLevel {
     /// 严格解析：只认 [`Self::as_str`] 的那三个词，其余一律 `None`。
     ///
     /// 与 [`Self::from_name`] 的分工是**用途**，不是宽严：
-    /// - 读会话阈值 / 线格式时用 [`Self::from_name`]——认不出要退回默认档（宁可多问）；
+    /// - 读智能体阈值 / 线格式时用 [`Self::from_name`]——认不出要退回默认档（宁可多问）；
     /// - 写授权清单 / 接收一条控制路由的入参时用本方法——认不出就**拒绝**，不能把
     ///   一个笔误静默折成 `Medium` 后写进「永久放行」。
     pub fn parse(name: &str) -> Option<Self> {
@@ -149,7 +149,7 @@ impl CapabilityRiskLevel {
     /// 未识别的值按 [`Self::default`] 兜底（`Medium`），与「未声明风险的工具」同一条
     /// 判据：宁可多问一次，不因为写错一个词就静默放宽。
     ///
-    /// 为什么要有这个方法：会话阈值（`ctx[RISK_LEVEL]`）此前在两处**各写一份**
+    /// 为什么要有这个方法：智能体阈值（`ctx[RISK_LEVEL]`）此前在两处**各写一份**
     /// 五字 `match`（审批闸门 `sdk/collectors/approval.rs` 与 shell 的
     /// 参数级风险判定）。加一档 `Critical` 要改两处，漏一处就静默降级成 `Medium`——
     /// 那是**放宽安全约束**的静默失效，不是缺个功能。现在两处都问这里。
@@ -170,7 +170,7 @@ impl CapabilityRiskLevel {
     ///
     /// 三个依据与审批卡的三档一一对应：
     /// 1. `approved` ⇒ 这一次已由用户批准（`Approved`）；
-    /// 2. `risk ≤ threshold` ⇒ 不高于本会话阈值（`Threshold`）；
+    /// 2. `risk ≤ threshold` ⇒ 不高于本智能体阈值（`Threshold`）；
     /// 3. `risk ≤ grant` ⇒ 不高于该工具的永久放行上限（`Grant`）。
     ///
     /// 为什么放在类型上、且返回「依据」而不只是布尔：执行闸门
@@ -206,7 +206,7 @@ impl CapabilityRiskLevel {
 pub enum ApprovalBasis {
     /// 用户批准了**这一次**（审批卡「批准执行」/ 唤醒动作）。
     Approved,
-    /// 本次风险不高于会话执行阈值（「本会话放行」抬的就是阈值）。
+    /// 本次风险不高于智能体执行阈值（「本智能体放行」抬的就是阈值）。
     Threshold,
     /// 本次风险不高于该工具的永久放行上限（「永久放行」）。
     Grant,
@@ -240,7 +240,7 @@ impl ApprovalBasis {
 /// 字段。它是给渲染层看的字符串，不是 Rust 侧的判别联合；强行枚举会把「信息性
 /// 标记」升级成「必须穷举的状态」。真正的判据只有一条，见 [`failure_kind::is_pending`]。
 pub mod failure_kind {
-    /// 工具失败（信息性：错误结果回传 LLM 继续，不暂停会话）
+    /// 工具失败（信息性：错误结果回传 LLM 继续，不暂停智能体）
     pub const ERROR: &str = "error";
     /// 需要用户**审批**（交互模式）——本轮收口为 `WaitingUserAction`
     pub const NEEDS_APPROVAL: &str = "needs_approval";

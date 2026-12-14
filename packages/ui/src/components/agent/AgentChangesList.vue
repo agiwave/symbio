@@ -1,5 +1,5 @@
 <!--
-  AgentChangesList — 本会话「改过哪些文件」的只读清单（机制内置，唯一实现）
+  AgentChangesList — 本智能体「改过哪些文件」的只读清单（机制内置，唯一实现）
 
   消费 `agent/changes` 下发的**呈现就绪行**，零业务知识：本组件不认识
   `vdfs_write` / `vdfs_edit`，也不判断哪些工具算写——动作名与文案全在 `label` 里。
@@ -10,7 +10,7 @@
   后端用 `has_wal`（事实源在不在）与 `readable`（读方能不能看）把空态判完了，
   本组件只按它们选一句话：
 
-  - 没有事实源 ⇒ 这个会话还没跑过；
+  - 没有事实源 ⇒ 这个智能体还没跑过；
   - 有源但不可读 ⇒ 不给看（不是「没改过」）；
   - 有源、可读、清单为空 ⇒ 这一轮之前确实没动过工作目录。
 
@@ -18,10 +18,10 @@
 -->
 <template>
   <div class="changes-list">
-    <p v-if="!changes.has_wal" class="changes-empty">这个会话还没有跑过一轮</p>
-    <p v-else-if="!changes.readable" class="changes-empty">无权查看本会话的变更</p>
+    <p v-if="!changes.has_wal" class="changes-empty">这个智能体还没有跑过一轮</p>
+    <p v-else-if="!changes.readable" class="changes-empty">无权查看本智能体的变更</p>
     <p v-else-if="changes.rows.length === 0" class="changes-empty">
-      本会话还没有改动过工作目录
+      本智能体还没有改动过工作目录
     </p>
 
     <ul v-else class="changes-rows">

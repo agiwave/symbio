@@ -1,4 +1,4 @@
-// e2e 基座：临时 homedir 夹具、Mock LLM/MCP 进程编排、CLI 运行、会话落盘读取。
+// e2e 基座：临时 homedir 夹具、Mock LLM/MCP 进程编排、CLI 运行、智能体落盘读取。
 //
 // 设计：
 // - CLI 与后端是**进程内直连**（apps/cli/src/client.rs），单进程即可跑完整链路
@@ -154,7 +154,7 @@ function waitDetail(seq, waited, polls, limit, what) {
 }
 
 // ---------- 观察点：WAL 里的新事实 ----------
-/** homedir 下的全部 `*.wal`（主会话 / 子智能体 / 归档，最深 4 层）。 */
+/** homedir 下的全部 `*.wal`（主智能体 / 子智能体 / 归档，最深 4 层）。 */
 function walFiles(dir, depth = 4, out = []) {
   let entries;
   try {
@@ -297,7 +297,7 @@ export class MockLlm {
     this.scenarioPath = join(mkdtempSync(join(tmpdir(), 'symbio-e2e-llm-')), 'scenarios.json');
     // `rateLimit` 是 plan 级 429 限流语义（账号级配额，见 mock-llm.mjs 文件头），
     // 黑盒：只关心「真 provider 会限流」，不关心被测系统怎么改。
-    // `usageFromRequest` 同样在 plan 级：打开后用量按请求体估算（水位会随会话变长而
+    // `usageFromRequest` 同样在 plan 级：打开后用量按请求体估算（水位会随智能体变长而
     // 涨落，而不是恒报 64）。缺省关闭，既存用例的水位口径不变。
     this.plan = {
       scenarios: scenarios ?? [],
@@ -782,10 +782,10 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
   return api;
 }
 
-// ---------- 会话实时面（与浏览器前端同构） ----------
+// ---------- 智能体实时面（与浏览器前端同构） ----------
 
 /**
- * 会话集合在 VDFS 根下的**顶层段名**（后端 `crates/symbio-plugin-agent` 的 `AGENT_SEG`）。
+ * 智能体集合在 VDFS 根下的**顶层段名**（后端 `crates/symbio-plugin-agent` 的 `AGENT_SEG`）。
  *
  * 与 `SEG_MESSAGES` 同一理由自持：地址是跨端契约，写错表现为「读了个不存在的
  * 地址」而不是编译错误，而 e2e 的断言恰恰要靠地址形状判定行为（发言落在
@@ -793,11 +793,11 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
  */
 export const AGENT_SEG = 'agent';
 
-/** 会话下的**消息集合段名**（后端 `crates/symbio-plugin-agent` 的 `SEG_MESSAGES`）。 */
+/** 智能体下的**消息集合段名**（后端 `crates/symbio-plugin-agent` 的 `SEG_MESSAGES`）。 */
 export const SEG_MESSAGES = 'message';
 
 /**
- * 在 gateway WS 边界上订阅**会话实时面**——与浏览器前端同构的**一步**：
+ * 在 gateway WS 边界上订阅**智能体实时面**——与浏览器前端同构的**一步**：
  *
  * `event_bus/subscribe`（WS 首帧，载荷带 `scopes`）→ 建立游标订阅，此后该地址
  * 子树下的每次 VDFS 变更都以 `kind = "vdfs"` 帧投递到这条连接上。
@@ -809,8 +809,8 @@ export const SEG_MESSAGES = 'message';
  * 旧机制的 `vdfs.watch` 登记（路径订阅表 + 投递端口 + 连接扇出）已整体删除。
  * 判据：订阅后跑一轮对话，若一条 `vdfs` 帧都没有，问题只在订阅地址或作用域。
  *
- * 作用域用**父目录** `<根>/agent` 而非 `<根>/agent/<aid>`：订阅一次覆盖全部会话，
- * 切会话不必重连；且会话尚不存在时父目录一定在（`<根>/agent/<aid>` 可能还没被创建）。
+ * 作用域用**父目录** `<根>/agent` 而非 `<根>/agent/<aid>`：订阅一次覆盖全部智能体，
+ * 切智能体不必重连；且智能体尚不存在时父目录一定在（`<根>/agent/<aid>` 可能还没被创建）。
  * 归属由客户端按前缀过滤。
  *
  * @returns 实时面句柄（`changes` 按**到达顺序**，`close()` 收连接）
@@ -965,7 +965,7 @@ export async function waitRealtimeQuiet(sub, { quietMs = REALTIME_QUIET_MS, time
 }
 
 /**
- * 经 REPL 发一轮消息，并在**会话实时面**上等这一轮真正跑完。
+ * 经 REPL 发一轮消息，并在**智能体实时面**上等这一轮真正跑完。
  *
  * 判据是「智能体节点见过 working、且最后一次离开 working」（无状态词的中间帧不算
  * 收尾，见 {@link settledAfterWorking}）：那一帧是本轮实时面的最后一帧（后端先清
@@ -998,14 +998,14 @@ export async function sendAndSettle(cli, sub, message, { timeoutMs = 60_000 } = 
   );
 }
 
-// ---------- 会话读出口（生产路由，不落盘读数） ----------
+// ---------- 智能体读出口（生产路由，不落盘读数） ----------
 //
 // 转写 / 元数据的读数只走两条**用户可见**的出口（与前端同构）：
 // - 消息集合：`vdfs.read`（地址 `<根>/agent/<aid>`，取 `body` 面）→ `JSON.parse(text).messages`
 //   （前端 `loadMessages` 走的同一条地址）；
 // - 其余列：gateway `invoke` 的其它路由（`agent/stats` 等）。
 //
-// 会话的内部存储文件是**实现细节**，用例不读它：形状一变、缓存策略一改，
+// 智能体的内部存储文件是**实现细节**，用例不读它：形状一变、缓存策略一改，
 // 与被测行为无关的断言就会红，而那种红没有诊断价值。
 
 /**
@@ -1034,12 +1034,12 @@ export async function startReadbackCli({
 }
 
 /**
- * 起读回 CLI 并订阅它的**会话实时面**——「边跑边等、等到了再断言」的用例的统一入口。
+ * 起读回 CLI 并订阅它的**智能体实时面**——「边跑边等、等到了再断言」的用例的统一入口。
  *
  * 这是 e2e 读转写的**正道**（用户如何看到就如何读）：等消息 / 读历史都经这条
  * 句柄——`sub.messages()` 是前端实时面所见，`cli.actionInvoke(addr, 'vdfs.read')` 是前端
- * 加载历史的同一出口。会话尚不存在也能订阅（作用域挂的是父目录
- * `<根>/agent`，归属按前缀过滤）；CLI 以 `--agent-adr <完整 agent_adr>` 启动，会话
+ * 加载历史的同一出口。智能体尚不存在也能订阅（作用域挂的是父目录
+ * `<根>/agent`，归属按前缀过滤）；CLI 以 `--agent-adr <完整 agent_adr>` 启动，智能体
  * 由首条消息 / `vdfs.write` 建立。
  *
  * @returns `{ cli, sub }`；收尾 `sub.close()` + `cli.stop()`（子进程退出仍由用例的
@@ -1082,13 +1082,13 @@ export async function readTranscriptAt(cli, addr) {
 }
 
 /**
- * 读某个会话的消息集合（生产读出口版的「转写读数」）。
+ * 读某个智能体的消息集合（生产读出口版的「转写读数」）。
  *
  * 先取根地址（`vdfs.read` 的自述面，前端 `ensureVdfsRoot` 同款），再按
  * `<根>/agent/<aid>` 读叶子——这条地址就是前端加载历史用的那一条。
  */
 export async function readAgentMessages(cli, aid) {
-  // 智能体地址是对外唯一的会话标识；测试夹具与生产同一条规则。
+  // 智能体地址是对外唯一的智能体标识；测试夹具与生产同一条规则。
   return readTranscriptAt(cli, agentAdr(aid));
 }
 
@@ -1108,25 +1108,25 @@ export async function vdfsRoot(cli) {
   return root;
 }
 
-/** 顶层会话的容器地址 `<根>/agent/<aid>`。 */
+/** 顶层智能体的容器地址 `<根>/agent/<aid>`。 */
 export async function agentAddr(cli, aid) {
   return `${await vdfsRoot(cli)}/${AGENT_SEG}/${aid}`;
 }
 
 /**
- * **先建会话**（`vdfs.write` 打在地址 `<根>/agent/<aid>` 上，`content.create = true`）。
+ * **先建智能体**（`vdfs.write` 打在地址 `<根>/agent/<aid>` 上，`content.create = true`）。
  *
- * 收件箱是会话**内部的集合**——会话不在，就没有它可写。曾经这条由
+ * 收件箱是智能体**内部的集合**——智能体不在，就没有它可写。曾经这条由
  * `agent/chat/send` 悄悄代劳（它 `get_or_create`），于是「先建后写」这件事在
- * 调用方看起来可有可无；走地址面后它显式化了：一次写路径一个事实，会话的存在
- * 由**智能体节点的那一次写**负责，消息写入不附带建会话的语义（也不该由它带——
+ * 调用方看起来可有可无；走地址面后它显式化了：一次写路径一个事实，智能体的存在
+ * 由**智能体节点的那一次写**负责，消息写入不附带建智能体的语义（也不该由它带——
  * 那正是  清掉的「选项随消息走」的同一处乖违）。
  *
  * 与前端 `createAgent`、`register_subagent`、CLI `ensure_agent` 同一条形状：
  * 带 `create` 的写是 **upsert**（不存在则就地创建，已存在则浅合并 metadata），
  * 所以「新建」与「改元数据」是同一次调用。
  *
- * @param metadata 写进会话 metadata 的字段（`workdir` / `mode` / `risk_level` / `model_adr`…）
+ * @param metadata 写进智能体 metadata 的字段（`workdir` / `mode` / `risk_level` / `model_adr`…）
  */
 export async function createAgent(cli, aid, metadata = {}) {
   const addr = await agentAddr(cli, aid);
@@ -1138,7 +1138,7 @@ export async function createAgent(cli, aid, metadata = {}) {
   );
   assert(
     resp.status === 200,
-    `创建会话 ${aid} 应受理（${resp.status}: ${JSON.stringify(resp.body)?.slice(0, 200)}）`,
+    `创建智能体 ${aid} 应受理（${resp.status}: ${JSON.stringify(resp.body)?.slice(0, 200)}）`,
   );
   return resp;
 }
@@ -1170,7 +1170,7 @@ export async function postMessage(cli, aid, text, metadata = {}) {
  *
  * 曾经的 `agent/chat/abort` 是它的 address-less 别名，且本就复用同一个
  * `abort_turn` 实现；双轨退役后只留节点动作这一条。
- * 回执的 `ok` 才是判据（http 层恒 200：会话从未跑过同样返回 200 + `ok: false`）。
+ * 回执的 `ok` 才是判据（http 层恒 200：智能体从未跑过同样返回 200 + `ok: false`）。
  */
 export async function abortAgent(cli, aid, metadata = {}) {
   const addr = await agentAddr(cli, aid);
@@ -1199,7 +1199,7 @@ export async function abortAgent(cli, aid, metadata = {}) {
  * 入口是**智能体地址**上的 owner 动作：目标消息由 `payload.message_id` 定位，
  * e2e 不拼消息地址（后端在 owner 内解释定位字段）。
  *
- * 回执的 `ok` 才是判据（http 层恒 200：会话忙碌时同样 200 + `ok: false`）。
+ * 回执的 `ok` 才是判据（http 层恒 200：智能体忙碌时同样 200 + `ok: false`）。
  *
  * @param targetId 恢复落点的消息 id（提问所在的 tool_call 节点 id 等稳定锚点）
  */
@@ -1218,8 +1218,8 @@ export async function resumeAgent(cli, aid, targetId, action, payload = {}, meta
  * 造一个智能体目录：`<homedir>/agent/<id>/agent.json`。
  *
  * 智能体由 `agent` 插件拥有，**每个智能体就是一个目录**（定义、状态、对话同住）。
- * 定义正文只带名称 / 介绍 / 指令与参与开关；模型与沙箱沿会话（继承根 provider），
- * 因此模型、沙箱与权限不写入智能体定义，而由会话 metadata 与运行链决定。
+ * 定义正文只带名称 / 介绍 / 指令与参与开关；模型与沙箱沿智能体（继承根 provider），
+ * 因此模型、沙箱与权限不写入智能体定义，而由智能体 metadata 与运行链决定。
  */
 export function makeAgentDir(homedir, { id, name = id, persona = '' }) {
   const dir = join(homedir, 'agent', id);
@@ -1257,7 +1257,7 @@ export function readFileSyncSafe(path) {
 }
 
 /**
- * 会话事实源的**全量事件**：live 段（`v2-events.wal`）+ 归档段（`transcripts/wal-archive`）。
+ * 智能体事实源的**全量事件**：live 段（`v2-events.wal`）+ 归档段（`transcripts/wal-archive`）。
  *
  * 两条纪律，各治一种真实故障：
  *
@@ -1321,7 +1321,7 @@ export function trimAddr(path) {
  * 比较时，两边必须是同一个坐标系。
  */
 /**
- * 会话主体地址（线上 `agent_adr` 字段的唯一合法值形态）：`vap://agent/<id>`。
+ * 智能体主体地址（线上 `agent_adr` 字段的唯一合法值形态）：`vap://agent/<id>`。
  *
  * 线上没有裸 id——id 只在 agent 插件内部与存储目录上存在；e2e 从 id 到线上值
  * 的换算统一走这里（与后端 agent 插件 `identity::agent_adr` 同一条规则）。
@@ -1478,7 +1478,7 @@ export function msgRoleOf(m) {
  * - 每个 tool_call 必有 role=tool 的结果子节点（「有请求必有响应」）。
  */
 export function assertTranscriptInvariants(messages, label) {
-  assert(Array.isArray(messages), `${label}: 会话转写（消息集合）读不到`);
+  assert(Array.isArray(messages), `${label}: 智能体转写（消息集合）读不到`);
   let lastSeq = -Infinity;
   const ids = new Set();
   for (const m of messages) {

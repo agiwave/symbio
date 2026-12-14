@@ -90,7 +90,7 @@ pub(crate) fn content_of(args: &Value) -> Result<VdfsContent, PluginError> {
 ///
 /// `request_of` 的 `unwrap_or_default` 会把缺失字段吞成空串/空结构——空 path
 /// 落到物理层恰好解析成工作目录根本身，产生「'…' 是目录」这类与真实
-/// 原因无关的误导性错误（实测会话 `09d74431`：LLM 在超限上下文下吐出空参数，
+/// 原因无关的误导性错误（实测智能体 `09d74431`：LLM 在超限上下文下吐出空参数，
 /// `vdfs_read` 收到 `{}` 后一路静默走到物理层才炸）。schema 说了 required，
 /// 执行侧就要兑现它。
 pub(crate) fn ensure_required(args: &Value, field: &str) -> Result<(), PluginError> {

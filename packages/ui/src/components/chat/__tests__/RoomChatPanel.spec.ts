@@ -2,7 +2,7 @@
 /**
  * RoomChatPanel —— 群聊工作区（`ext = room` 渲染器的呈现主体）
  *
- * 这里钉住的是「与会话面板同构」的那几条行为约定：一次读全、变更即重读、
+ * 这里钉住的是「与智能体面板同构」的那几条行为约定：一次读全、变更即重读、
  * 发送失败保留草稿、只读不给输入面、动作只上抛 `(id, payload)`。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -321,7 +321,7 @@ describe('RoomChatPanel 发送', () => {
     })
   })
 
-  it('发送图片：与会话同一个输入区，图片随 send 一起走', async () => {
+  it('发送图片：与智能体同一个输入区，图片随 send 一起走', async () => {
     const w = await bench()
     // 真实路径是选择 / 粘贴文件；这里直接把附件交给输入区的 model（面板对它的
     // 绑定就是 `v-model:attached-images`）。

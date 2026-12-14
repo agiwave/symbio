@@ -8,7 +8,7 @@ use serde_json::Value;
 /// 消息角色
 ///
 /// 请求 / 响应由角色区分（分型结构）：
-/// - 顶层会话：`User`(请求) → `Turn`(`Assistant`，响应)
+/// - 顶层智能体：`User`(请求) → `Turn`(`Assistant`，响应)
 /// - 工具调用：`ToolCall`(`Assistant`，请求) → `Turn`(`Tool`，响应)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -273,7 +273,7 @@ pub struct ChatNode {
     pub status: Option<NodeStatus>,
 
     /// 失败原因（面向用户的可读短消息）。仅当 `status == Failed` 时存在。
-    /// 用于把"会话异常中断/失败"的终态持久化到历史，使切换会话后仍能看到上次错误。
+    /// 用于把"智能体异常中断/失败"的终态持久化到历史，使切换智能体后仍能看到上次错误。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 
@@ -307,9 +307,9 @@ pub struct ChatNode {
     ///
     /// ## 为什么不落存储
     ///
-    /// 它由会话的**交付出口**从节点已有的 `meta` 数字现算（`crates/symbio-plugin-agent/src/stats_reading.rs`），
+    /// 它由智能体的**交付出口**从节点已有的 `meta` 数字现算（`crates/symbio-plugin-agent/src/stats_reading.rs`），
     /// 存储与事件里的节点永不含这一格——与 `title`/`icon`/`actions` 同一条纪律
-    /// （呈现不是事实），改一次文案不必迁移历史，存量会话重新读到就带行。
+    /// （呈现不是事实），改一次文案不必迁移历史，存量智能体重新读到就带行。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<ReadingSection>,
 
@@ -319,7 +319,7 @@ pub struct ChatNode {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
 
-    /// 会话内**单调自增序号**：消息先后顺序的权威锚点。
+    /// 智能体内**单调自增序号**：消息先后顺序的权威锚点。
     ///
     /// ## 为什么不用 `timestamp` 排序
     ///
@@ -327,7 +327,7 @@ pub struct ChatNode {
     /// - **并列**：一轮里的 Turn + Reasoning + Text + 多个 ToolCall 常常在同一毫秒内
     ///   批量落库，`timestamp` 完全相同，排序只能退化成"看数组当前顺序"，
     ///   而数组顺序本身又可能被上一次错误排序打乱，形成自我强化的错乱；
-    /// - **逆序**：时钟回拨、多进程/多会话写入会让"晚产生"的消息拿到更小的时间戳；
+    /// - **逆序**：时钟回拨、多进程/多智能体写入会让"晚产生"的消息拿到更小的时间戳；
     /// - **缺失**：流式补丁路径不写 `timestamp`，需要哨兵值（如 `i64::MAX`）兜底，
     ///   本质是在用魔法值掩盖语义缺失。
     ///
@@ -360,7 +360,7 @@ pub struct ChatNode {
     /// 的同 id 工具调用更新到上一轮的老节点（后端 `Vec` 存储不撞，刷新后"自愈"
     /// ——正是"后端正常、前端显示混乱"的根源）。
     ///
-    /// 因此 ToolCall 节点 id 在**诞生时**分配（会话内唯一），provider 的原始 id
+    /// 因此 ToolCall 节点 id 在**诞生时**分配（智能体内唯一），provider 的原始 id
     /// 存放在本字段，仅在构建 LLM 请求包时使用（部分协议要求回传原值，如
     /// OpenAI Responses 的 `call_id` 链）。历史数据无此字段：请求构建回退节点 id。
     ///
@@ -376,7 +376,7 @@ pub struct ChatNode {
     pub tool_call_id: Option<String>,
 }
 
-/// 会话恢复动作。
+/// 智能体恢复动作。
 ///
 /// 统一覆盖所有"非普通消息"的用户主动操作（与 `agent_chat::Request.message` 互斥）：
 /// - `RetrySubtree`：LLM 失败重试（靶子节点那一支**留在树里**，另开新的一支重走 LLM 请求）
@@ -426,10 +426,10 @@ pub enum ResumeAction {
     RetryCompaction,
 }
 
-/// 会话恢复请求（与 `agent_chat::Request.message` 互斥；存在时走 resume 分支）。
+/// 智能体恢复请求（与 `agent_chat::Request.message` 互斥；存在时走 resume 分支）。
 ///
-/// 由 agent 编排层随请求透传，最终在 loop 插件的会话循环
-/// （`旧会话循环`）的 turn 循环前由唤醒支
+/// 由 agent 编排层随请求透传，最终在 loop 插件的智能体循环
+/// （`旧智能体循环`）的 turn 循环前由唤醒支
 /// （`旧唤醒支`）处理。
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ResumeRequest {

@@ -13,20 +13,20 @@ pub struct Request {
     pub message: Option<ChatNode>,
     /// 选定的模型配置地址（model owner 生产的完整 VDFS 地址）。
     ///
-    /// 随每次发送携带；为空时回退会话 `metadata.model_adr`，再缺省由 model owner 解析。
+    /// 随每次发送携带；为空时回退智能体 `metadata.model_adr`，再缺省由 model owner 解析。
     /// 与 `sandbox_adr` 是**完全对称**的两条链：`req > agent.metadata > 默认`
     /// （`crates/symbio-plugin-agent/src/store/layout.rs::resolve_agent_params`）。
     /// 这条回退是「地址写入不承载运行选项」的前提，故它同时是一条不变量。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_adr: Option<String>,
-    /// 心跳任务专用：本次发送是否携带历史会话信息。
+    /// 心跳任务专用：本次发送是否携带历史智能体信息。
     /// - `None` / `Some(true)`：携带历史（默认行为）
-    /// - `Some(false)`：本次发送不加载历史会话信息
+    /// - `Some(false)`：本次发送不加载历史智能体信息
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_history: Option<bool>,
-    /// 会话选中的沙箱档案地址：前端选项栏**只呈现本项**（原 `mode` / `risk_level`
+    /// 智能体选中的沙箱档案地址：前端选项栏**只呈现本项**（原 `mode` / `risk_level`
     /// 两项已并入沙箱档案，不再向用户展示）。sandbox owner 从地址解释档案并投影策略。
-    /// 随每次发送携带；为空时回退会话 `metadata.sandbox_adr`。
+    /// 随每次发送携带；为空时回退智能体 `metadata.sandbox_adr`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox_adr: Option<String>,
     /// 无沙箱装配下的审批回退值。选项栏不写入，仅供内部路径使用。
@@ -39,7 +39,7 @@ pub struct Request {
     /// 跨体承诺的「向谁宣告」）。
     ///
     /// 完整主体地址——**谁把这条消息交进来**。它不是
-    /// 「以谁的身份跑轮」（那是 `agent_adr` ⇒ 会话主体），而是「这条入站消息的出处」：轮末
+    /// 「以谁的身份跑轮」（那是 `agent_adr` ⇒ 智能体主体），而是「这条入站消息的出处」：轮末
     /// `record_derived` 把它用作 `commitment.*` 的 `to`（本主体向**它**立约）。
     /// `None` = 无来源声明（同机直呼 / 心跳等本机路径）⇒ 落 `PRINCIPAL_USER`，
     /// 与接线前写死的常量逐字一致。
@@ -49,7 +49,7 @@ pub struct Request {
     /// 消费时经 `run_inbox_turn` 挂回执行 ctx。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_principal: Option<String>,
-    /// 会话恢复操作（与 `message` 互斥）。
+    /// 智能体恢复操作（与 `message` 互斥）。
     /// 存在时走 resume 分支：重新执行 → 续写 chat_loop（工具类动作会先删掉
     /// **那一次失败的产物**，重跑覆盖同一个锚点；`RetrySubtree` 不删，见下）。
     /// 支持场景：
@@ -67,7 +67,7 @@ pub struct Request {
 /// 消息变更的线协议一度是独立的一层「显式操作」枚举（`upsert` / `append` /
 /// `remove` / `reset` / `warn`），后来收敛成只剩一个变元的 `Change`。两者都已
 /// 删除：**帧就是一条 [`ChatNode`]**（线协议上曾叫 `NodeEvent` =
-/// `{ 会话键, seq, message }`，那层包装与承载它的转写流已于 2026-09-23
+/// `{ 智能体键, seq, message }`，那层包装与承载它的转写流已于 2026-09-23
 ///  一并退役——消息变更改走 `VdfsChange`）。
 ///
 /// 原来那层枚举只是在重复 `ChatNode` 已经有的字段：

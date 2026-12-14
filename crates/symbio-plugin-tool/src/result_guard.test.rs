@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）：
 //! `result_guard.rs` 只保留生产代码，测试全部放本文件。
 //!
-//! 存档走 `AGENT_KEY`（根 = 会话目录）：这里用 `ScopeDirVdfs` 绑一个临时根
+//! 存档走 `AGENT_KEY`（根 = 智能体目录）：这里用 `ScopeDirVdfs` 绑一个临时根
 //! 模拟智能体作用域，既验证虚拟地址（提示词里印的那条），也验证它确实落到存储根下。
 
 use super::*;
@@ -197,7 +197,7 @@ async fn retrieval_address_uses_agent_vaddr() {
     let dir = temp_dir("vaddr");
     let provider = provider_in(&dir);
     let ctx = vctx();
-    // 智能体地址 = 运行期根名 + agent 挂载段 + 会话名（测试数据构造）。
+    // 智能体地址 = 运行期根名 + agent 挂载段 + 智能体名（测试数据构造）。
     // 根名经 descend_addr 从 vdfs 插件的静态声明取（测试注入 `.test-vdfs-root`），不写字面量。
     let agent_addr = format!("{}/agent/sess-abc", symbio_plugin_api::descend_addr("", ""));
     let g = guard_result(
@@ -215,10 +215,10 @@ async fn retrieval_address_uses_agent_vaddr() {
     assert_eq!(vaddr, format!("{agent_addr}/{rel}"));
     assert!(
         g.text.contains(&vaddr),
-        "占位符应印会话地址面虚拟地址: {}",
+        "占位符应印智能体地址面虚拟地址: {}",
         g.text
     );
-    // 无会话 id 时退回相对地址（宿主态按 workdir 解析）
+    // 无智能体 id 时退回相对地址（宿主态按 workdir 解析）
     assert_eq!(retrieval_address(&rel, None), rel);
     let _ = std::fs::remove_dir_all(&dir);
 }

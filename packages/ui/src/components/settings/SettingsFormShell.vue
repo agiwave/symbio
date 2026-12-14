@@ -1,7 +1,7 @@
 <!--
   SettingsFormShell — 设置分区表单的共享布局壳
 
-  统一各设置 editor（会话 / 本地工具 / 网络工具等）的视觉结构：
+  统一各设置 editor（智能体 / 本地工具 / 网络工具等）的视觉结构：
   - 顶部：分区标题 + 描述
   - 中部：setting 行（slot 默认，可用类：setting-item / setting-info / setting-desc /
     toggle / segmented / seg-btn 等，经 :deep 生效于 slot 内容）

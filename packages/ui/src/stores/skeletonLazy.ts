@@ -7,7 +7,7 @@
  *   「摘子树 / 装回子树」，是组件与 composable 调用的数据基座；镜像后端
  *   `plugin/nodes.rs::subtree_nodes` 的 BFS 语义（前端按 `parent_id` 组装、后端按同
  *   一根算子，两侧逐字对齐才能保证「重取 = 释放前」）。
- * - **`useReleasedSkeletonsStore`**：一张 `会话 → 骨架 → 摘要` 的账本，持久化到
+ * - **`useReleasedSkeletonsStore`**：一张 `智能体 → 骨架 → 摘要` 的账本，持久化到
  *   localStorage（`symbio.releasedSkeletons`），跨刷新保留。`unloaded` 因此**不进
  *   `ChatNode` 线格式**——它是纯前端状态，写进 wire 会被 `protocol-mirror-audit` D 组
  *   判红（前后端字段名一比对就多一个）。
@@ -51,7 +51,7 @@ export function statsOf(subtree: ChatNode[]): ReleasedSummary {
   return { count: subtree.length, byType, running }
 }
 
-/** 账本形态：`会话 id → 骨架 id → 摘要`。 */
+/** 账本形态：`智能体 id → 骨架 id → 摘要`。 */
 type PersistedLedger = Record<string, Record<string, ReleasedSummary>>
 
 /**
@@ -173,7 +173,7 @@ export const useReleasedSkeletonsStore = defineStore('releasedSkeletons', () => 
   }
 
   /**
-   * 从账本摘除**一条**（不区分原因：展开了 / 骨架已不在 / 会话被截断）。
+   * 从账本摘除**一条**（不区分原因：展开了 / 骨架已不在 / 智能体被截断）。
    *
    * `markExpanded` 是它的语义别名（展开重取）；「骨架已不在」的清偿也走它——
    * 账本只回答「这个骨架现在释不释放」，不回答「为什么」。
@@ -188,11 +188,11 @@ export const useReleasedSkeletonsStore = defineStore('releasedSkeletons', () => 
   }
 
   /**
-   * 清偿一个会话的整段账本（会话被删除 / 重载后骨架已不在时调用）。
+   * 清偿一个智能体的整段账本（智能体被删除 / 重载后骨架已不在时调用）。
    *
-   * 不清偿的后果是账本随会话数单调增长：localStorage 里躺着无数再也不会
+   * 不清偿的后果是账本随智能体数单调增长：localStorage 里躺着无数再也不会
    * 被展开的骨架条目，而 `isReleased` 对它们恒真——下一次同 id 复用
-   * （新建会话撞上旧 id）会把新骨架误判成「已释放」。
+   * （新建智能体撞上旧 id）会把新骨架误判成「已释放」。
    */
   function forgetAgent(agentAdr: string): void {
     if (ledger.value[agentAdr] == null) return

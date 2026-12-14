@@ -88,7 +88,7 @@ impl Plugin for NoDriveRoot {
     }
 }
 
-/// 开面后的下界上下文：会话主体随 `BOUND_AGENT_ID` 载体带进来（ 起驱动也要它）。
+/// 开面后的下界上下文：智能体主体随 `BOUND_AGENT_ID` 载体带进来（ 起驱动也要它）。
 fn bound_base() -> Arc<dyn PluginInvokeRequest> {
     let meta = serde_json::Map::from_iter([(
         symbio_plugin_api::AGENT_PRINCIPAL.name().to_string(),
@@ -285,7 +285,7 @@ impl Plugin for SmokeRoot {
 async fn user_message_becomes_a_model_debt_that_lands_its_response_in_the_store() {
     let agent = "smoke-1";
 
-    // 世界事实由写方（会话侧扮演）落进事实源：宿主没有写口。
+    // 世界事实由写方（智能体侧扮演）落进事实源：宿主没有写口。
     let store = Arc::new(symbio_platform::kernel::store::MemoryStore::<Event>::new());
     Store::append(
         &*store,

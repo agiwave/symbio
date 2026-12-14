@@ -1,7 +1,7 @@
 //! 沙箱档案详情页定义 + 智能体选项字段（definition-driven detail）。
 //!
 //! 表单与 `SandboxProfileConfig` 同构：name/description 是展示元数据，
-//! approval_mode/risk_threshold 承接原会话级 mode/risk_level（裁决 B），
+//! approval_mode/risk_threshold 承接原智能体级 mode/risk_level（裁决 B），
 //! rules/blocked_tools 是沙箱内部开关。前端只按 widget 通用渲染，
 //! **不理解任何沙箱概念**——与 mcp / model 的详情走同一条通道。
 
@@ -12,7 +12,7 @@ use symbio_plugin_api::{
 
 /// 智能体选项字段：`sandbox_adr`（单选）。候选值是完整档案地址，前端只渲染 select。
 ///
-/// 这是 mode / risk_level 消失后**唯一的会话安全选项**——用户选一个沙箱，
+/// 这是 mode / risk_level 消失后**唯一的智能体安全选项**——用户选一个沙箱，
 /// 审批模式与风险阈值由该沙箱档案内部承载（裁决 B）。
 pub(crate) const ACTION_COPY: &str = "sandbox.copy";
 
@@ -48,7 +48,7 @@ pub(crate) fn sandbox_option_field(
         }
     }
     let mut description =
-        "选择本次会话的安全运行环境与审批策略；未选择时使用「默认」，显式选「不限制」才关闭沙箱限制".to_string();
+        "选择本次智能体的安全运行环境与审批策略；未选择时使用「默认」，显式选「不限制」才关闭沙箱限制".to_string();
     if let Some(warning) = warning.filter(|value| !value.is_empty()) {
         let impact = if has_snapshot {
             "当前继续使用上一份良好快照"
@@ -108,7 +108,7 @@ fn rule_table_field() -> DetailField {
         ("mcp_tool", "MCP 工具"),
         ("mcp_argument", "MCP 参数"),
         ("agent", "子智能体"),
-        ("agent", "会话"),
+        ("agent", "智能体"),
         ("heartbeat_action", "心跳动作"),
     ];
     let kind_opts: Vec<DetailOption> = kinds
@@ -274,8 +274,8 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
                         default: Some(serde_json::json!(true)),
                         ..field(
                             "allow_agent_approval",
-                            "允许本会话免问",
-                            "开启后，本会话可以选择不高于此沙箱阈值的风险档自动放行",
+                            "允许本智能体免问",
+                            "开启后，本智能体可以选择不高于此沙箱阈值的风险档自动放行",
                             "toggle",
                         )
                     },
@@ -284,7 +284,7 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
                         ..field(
                             "allow_permanent_approval",
                             "允许永久免问",
-                            "开启后，可保存不高于此沙箱阈值的跨会话授权；严格沙箱建议关闭",
+                            "开启后，可保存不高于此沙箱阈值的跨智能体授权；严格沙箱建议关闭",
                             "toggle",
                         )
                     },

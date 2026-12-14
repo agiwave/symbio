@@ -1,4 +1,4 @@
-//! 任务能力：**会话任务清单 → 任务事实 → 执行与只读消费方**。
+//! 任务能力：**智能体任务清单 → 任务事实 → 执行与只读消费方**。
 //!
 //! 执行与读出口各走一条已存在的扩展面，本模块只提供判据与排版：
 //!
@@ -623,7 +623,7 @@ symbio_plugin_api::submit_behavior!(TaskTable);
 /// - 没有事实源 / 读不到 ⇒ `None`——请求里就少一段，不存在「空占位」；
 /// - 就绪集空 ⇒ `None`——依赖没闭合时给模型一个空的候选集只会诱导它瞎猜。
 ///
-/// `snapshot` 是本会话事实的**值**：
+/// `snapshot` 是本智能体事实的**值**：
 /// 读方不收路径、不开文件——枚举与读完在存储层，这里只投影。
 pub(crate) fn prompt_section(snapshot: &[Event], cap: usize) -> Option<String> {
     let ready = ready_view(snapshot, i64::MAX, cap).ready;

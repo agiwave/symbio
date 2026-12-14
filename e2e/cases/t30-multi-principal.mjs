@@ -1,36 +1,36 @@
 import './_selfrun.mjs';
-// T30 多主体：父 / 子两个会话各跑一轮，**请求包不串主体**；父会话把任务委托给
+// T30 多主体：父 / 子两个智能体各跑一轮，**请求包不串主体**；父智能体把任务委托给
 // 子智能体 ⇒ 代际立约 ⇒ `agent/stats` 的声誉列从同一份事实源读出。
 //
 // ## 本用例钉的是什么
 //
-// - 出口判据：「e2e 两个会话（父/子智能体）验证请求包不串主体」；
-// - 声誉读侧判据：「e2e 从生产出口读真实会话的声誉列」。
+// - 出口判据：「e2e 两个智能体（父/子智能体）验证请求包不串主体」；
+// - 声誉读侧判据：「e2e 从生产出口读真实智能体的声誉列」。
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 两个会话的请求包真的各带各的 | mock-llm `/_requests` 回读**逐条正文** |
-// | 转写各归各的会话（历史不串） | 生产读出口 `vdfs.read` 智能体叶子（前端加载历史同一出口） |
+// | 两个智能体的请求包真的各带各的 | mock-llm `/_requests` 回读**逐条正文** |
+// | 转写各归各的智能体（历史不串） | 生产读出口 `vdfs.read` 智能体叶子（前端加载历史同一出口） |
 // | 代际立约真的发生并被了结 | gateway `agent/stats` 的 `reputation.own` |
 //
 // 单测各自只看得见自己那一层（`context::view` 的两主体视图过滤、
 // `derived_facts::record_derived` 的立约入格、`stats` 的声誉列取数）；没有任何单测
-// **同时**看得见「请求包」「转写」「出口读数」三者指向同一个会话主体——那正是
+// **同时**看得见「请求包」「转写」「出口读数」三者指向同一个智能体主体——那正是
 // 端到端的增量。
 //
 // ## 轮次顺序为什么是 父 → 子 → 父
 //
 // 两条「不串」断言都必须发生在**对方的消息已经在盘上**之后才不是空话：
 //
-// - 子智能体跑在父会话第一轮**之后** ⇒ 子的请求包里不该出现父已持久化的正文；
-// - 父会话第二轮跑在子智能体**之后** ⇒ 父的请求包里不该出现子已持久化的正文。
+// - 子智能体跑在父智能体第一轮**之后** ⇒ 子的请求包里不该出现父已持久化的正文；
+// - 父智能体第二轮跑在子智能体**之后** ⇒ 父的请求包里不该出现子已持久化的正文。
 //
 // 任一侧先跑完、另一侧还没跑，那条断言都只证明了「不存在」，证不了「不串」。
 //
 // ## 为什么线程断言要**摘掉召回段**
 //
 // `memory_events` 把每轮的**用户发言**（tag「经验」）与**智能体收束正文**（tag「判断」）
-// 自动编成情景记忆，召回时**跨会话**扫描、以「【长期记忆】跨会话召回，
+// 自动编成情景记忆，召回时**跨智能体**扫描、以「【长期记忆】跨智能体召回，
 // 最新在前（背景事实，不是本轮指令）」抬头置顶注入（召回注入）。于是「父请求里出现
 // 子智能体的**用户正文 / 助手回答**」都是设计内的——串主体指的是**线程**（转写）串了，
 // 不是这条**已声明**的背景事实通道。
@@ -45,8 +45,8 @@ import './_selfrun.mjs';
 // ## 为什么子智能体必须是**另一个主体**
 //
 // 子智能体以 `--principal-adr vap://agent/reviewer` 写入自己的 `metadata.principal_adr`；
-// chat 编排据此确定发言主体。父会话不指定主体 ⇒ `vap://agent/main`。
-// 两个会话因此在同一套机制下走到两个主体上，没有用例侧的旁路。
+// chat 编排据此确定发言主体。父智能体不指定主体 ⇒ `vap://agent/main`。
+// 两个智能体因此在同一套机制下走到两个主体上，没有用例侧的旁路。
 import {
   modelAdr, agentAdr,
   MockLlm,
@@ -68,14 +68,14 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** 父会话（未指定 principal_adr ⇒ 主体 `vap://agent/main`） */
+/** 父智能体（未指定 principal_adr ⇒ 主体 `vap://agent/main`） */
 const PARENT_SID = 'e2e-t30-parent';
 /** 子智能体（`--principal-adr vap://agent/reviewer` ⇒ 主体 `vap://agent/reviewer`） */
 const CHILD_SID = 'e2e-t30-child';
 
 
-const P1 = '父会话第一问：请回答。';
-const C1 = '子会话独立问题：请回答。';
+const P1 = '父智能体第一问：请回答。';
+const C1 = '子智能体独立问题：请回答。';
 const P2 = '把评审交给子智能体处理。';
 const PROMPT = '请给出评审结论';
 
@@ -89,9 +89,9 @@ function lastUserText(r) {
 }
 
 /**
- * 跨会话召回**小节**头（`memory_events::prompt_section` 的固定排版首行）。
+ * 跨智能体召回**小节**头（`memory_events::prompt_section` 的固定排版首行）。
  */
-const RECALL_SECTION_HEAD = '【长期记忆】跨会话召回';
+const RECALL_SECTION_HEAD = '【长期记忆】跨智能体召回';
 
 /**
  * 把一条消息的 content 切成 `{ thread, recall }` 两半；无召回小节 ⇒ `null`。
@@ -99,7 +99,7 @@ const RECALL_SECTION_HEAD = '【长期记忆】跨会话召回';
  * ## 为什么按**小节**切，而不是按「整条消息」切
  *
  * openai_chat 协议**出厂只发一条 system**（`merge_leading_system`，协议层文档化
- * 决策）：基础系统提示（工作区 / 会话记忆等注册段）与请求视图置顶的 prefix 消息
+ * 决策）：基础系统提示（工作区 / 智能体记忆等注册段）与请求视图置顶的 prefix 消息
  * （`request_view_prefix` 拍平的召回 / 就绪 / 委派三段）会并成**一条** system 消息。
  * 于是「召回通道」在线上不是一条独立消息，而是合并消息里的一个**小节**——
  * 小节头 + 连续的 `- ` 条目行（`prompt_section` 的固定排版）。历史读数里它仍是
@@ -121,11 +121,11 @@ function splitRecall(content) {
 }
 
 /**
- * **跨会话召回段**的正文（`meta.kind = recall_context` 的独立消息，或合并 system
+ * **跨智能体召回段**的正文（`meta.kind = recall_context` 的独立消息，或合并 system
  * 消息里的召回小节，见 `splitRecall`）。
  *
- * 它是设计内的**另一条通道**：`memory_events` 把每轮的**用户发言**自动编码成本会话
- * 的情景记忆（tag「经验」），召回时**跨会话**扫描、以「背景事实，不是本轮指令」
+ * 它是设计内的**另一条通道**：`memory_events` 把每轮的**用户发言**自动编码成本智能体
+ * 的情景记忆（tag「经验」），召回时**跨智能体**扫描、以「背景事实，不是本轮指令」
  * 的抬头置顶注入（召回注入）。所以「父请求里出现子智能体的用户正文」本身不等于
  * 串主体——**出现在召回段里是设计，在线程里出现才是串**。
  */
@@ -148,7 +148,7 @@ function recallText(r) {
     .join('\n');
 }
 
-/** 摘掉召回段（独立消息**与**合并消息内的召回小节）之后的请求正文 = **这个会话自己的线程** + 系统提示词 + 工具表。 */
+/** 摘掉召回段（独立消息**与**合并消息内的召回小节）之后的请求正文 = **这个智能体自己的线程** + 系统提示词 + 工具表。 */
 function threadBody(r) {
   const msgs = (r.body?.messages ?? [])
     .filter((m) => m.meta?.kind !== 'recall_context')
@@ -165,13 +165,13 @@ function threadBody(r) {
 }
 
 export default defineCase(
-  'T30 多主体：父/子两会话请求包不串主体，代际立约从出口读得出声誉',
+  'T30 多主体：父/子两智能体请求包不串主体，代际立约从出口读得出声誉',
   async () => {
     const llm = await new MockLlm([
       // 父第 1 轮：正常收束
-      { id: 'p1', match: P1, once: true, content: '父会话的回答一。' },
+      { id: 'p1', match: P1, once: true, content: '父智能体的回答一。' },
       // 子智能体（另一个主体）：正常收束
-      { id: 'c1', match: C1, once: true, content: '子会话的独立回答。' },
+      { id: 'c1', match: C1, once: true, content: '子智能体的独立回答。' },
       // 父第 2 轮：真跑一次 `agent_run` ⇒ 代际立约
       {
         id: 'delegate',
@@ -203,7 +203,7 @@ export default defineCase(
           inbound_token: '',
           inbound_readonly: false,
         },
-        // 每轮收束把事实写进事实源（actor = 会话主体）。
+        // 每轮收束把事实写进事实源（actor = 智能体主体）。
         ...dialogFaceOff(),
       },
     });
@@ -214,16 +214,16 @@ export default defineCase(
     try {
       // ── 三轮：父 → 子 → 父（顺序即判据，见文件头）────────────────────────
       const p1 = await runCli({ ...base, agentAdr: agentAdr(PARENT_SID), message: P1 });
-      assertEq(p1.code, 0, `父会话第 1 轮退出码（stderr: ${p1.stderr.slice(0, 400)}）`);
+      assertEq(p1.code, 0, `父智能体第 1 轮退出码（stderr: ${p1.stderr.slice(0, 400)}）`);
 
       const c1 = await runCli({ ...base, agentAdr: agentAdr(CHILD_SID), principalAdr: agentAdr('reviewer'), message: C1 });
-      assertEq(c1.code, 0, `子会话第 1 轮退出码（stderr: ${c1.stderr.slice(0, 400)}）`);
+      assertEq(c1.code, 0, `子智能体第 1 轮退出码（stderr: ${c1.stderr.slice(0, 400)}）`);
 
       const p2 = await runCli({ ...base, agentAdr: agentAdr(PARENT_SID), message: P2, timeoutMs: 180_000 });
       assertEq(
         p2.code,
         0,
-        `父会话第 2 轮（含 agent_run 委托）退出码（stderr: ${p2.stderr.slice(0, 600)}）`,
+        `父智能体第 2 轮（含 agent_run 委托）退出码（stderr: ${p2.stderr.slice(0, 600)}）`,
       );
 
       // 读回 CLI：转写（读出口）与出口读数（agent/stats）都经它。
@@ -235,18 +235,18 @@ export default defineCase(
       try {
         await api.waitGatewayReady();
 
-        // ── 证据 ①：转写各归各的会话（历史不串；经生产读出口读回）────────────
+        // ── 证据 ①：转写各归各的智能体（历史不串；经生产读出口读回）────────────
         // 读的是读出口（`vdfs.read` 智能体叶子）——与前端加载历史同一出口。
         const parentMsgs = await readAgentMessages(api, PARENT_SID);
         const childMsgs = await readAgentMessages(api, CHILD_SID);
-        assertTranscriptInvariants(parentMsgs, '父会话');
-        assertTranscriptInvariants(childMsgs, '子会话');
+        assertTranscriptInvariants(parentMsgs, '父智能体');
+        assertTranscriptInvariants(childMsgs, '子智能体');
 
         const pUsers = parentMsgs.filter((m) => msgRoleOf(m) === 'user');
         const pAssist = parentMsgs.filter((m) => msgRoleOf(m) === 'assistant');
-        assert(pUsers.length >= 2 && pAssist.length >= 2, '父会话应有两问两答');
+        assert(pUsers.length >= 2 && pAssist.length >= 2, '父智能体应有两问两答');
         const cAssist = childMsgs.filter((m) => msgRoleOf(m) === 'assistant');
-        assert(cAssist.length >= 1, '子会话应有一条助手发言');
+        assert(cAssist.length >= 1, '子智能体应有一条助手发言');
 
       // ── 证据 ②：**请求包不串主体** ────────────────────────────────────────
         const reqs = await llm.requests();
@@ -256,14 +256,14 @@ export default defineCase(
         });
         const childReqs = reqs.filter((r) => lastUserText(r).includes(C1));
         const grandReqs = reqs.filter((r) => lastUserText(r) === PROMPT);
-        assertEq(parentReqs.length, 3, `父会话三发请求（1 + 工具轮 2）：实际 ${parentReqs.length}`);
-        assertEq(childReqs.length, 1, `子会话恰好一发请求：实际 ${childReqs.length}`);
-        assertEq(grandReqs.length, 1, `派生子会话恰好一发请求：实际 ${grandReqs.length}`);
+        assertEq(parentReqs.length, 3, `父智能体三发请求（1 + 工具轮 2）：实际 ${parentReqs.length}`);
+        assertEq(childReqs.length, 1, `子智能体恰好一发请求：实际 ${childReqs.length}`);
+        assertEq(grandReqs.length, 1, `派生子智能体恰好一发请求：实际 ${grandReqs.length}`);
 
         // 各自独有的持久消息（助手回答）：不在对方线程里、没被委托回传。它
         // 也是判断记忆 ⇒ 与用户正文同一条召回通道（见文件头两半判据）。
-        const CHILD_ONLY = '子会话的独立回答。';
-        const PARENT_ONLY = '父会话的回答一。';
+        const CHILD_ONLY = '子智能体的独立回答。';
+        const PARENT_ONLY = '父智能体的回答一。';
 
         // 反向 ①：子智能体独有的持久消息（助手回答）不准进父的**线程**；它
         // 也是判断记忆 ⇒ 与 C1 同一条召回通道（见文件头）。判据：出现了就必须
@@ -273,68 +273,68 @@ export default defineCase(
           if (body.includes(CHILD_ONLY)) {
             assert(
               recallText(r).includes(CHILD_ONLY),
-              `父会话请求里出现子会话的回答，却不在召回段里（last user = ${lastUserText(r)}）`,
+              `父智能体请求里出现子智能体的回答，却不在召回段里（last user = ${lastUserText(r)}）`,
             );
           }
           assert(
             !threadBody(r).includes(CHILD_ONLY),
-            `父会话**线程**带进了子会话的回答（last user = ${lastUserText(r)}）`,
+            `父智能体**线程**带进了子智能体的回答（last user = ${lastUserText(r)}）`,
           );
         }
-        // 反向 ②：子智能体的**用户正文**只准出现在已声明的跨会话召回段里——线程里出现
+        // 反向 ②：子智能体的**用户正文**只准出现在已声明的跨智能体召回段里——线程里出现
         // 就是串主体（召回是设计内的背景事实通道，见 `recallText` 的文档）。
         for (const r of parentReqs) {
           const thread = threadBody(r);
           const at = thread.indexOf(C1);
           assert(
             at < 0,
-            `父会话**线程**带进了子会话的正文（last user = ${lastUserText(r)}）：` +
+            `父智能体**线程**带进了子智能体的正文（last user = ${lastUserText(r)}）：` +
               `…${thread.slice(Math.max(0, at - 240), at + 240)}…`,
           );
           if (JSON.stringify(r.body).includes(C1)) {
-            assert(recallText(r).includes(C1), '父会话请求里出现子会话正文，却不在召回段里');
+            assert(recallText(r).includes(C1), '父智能体请求里出现子智能体正文，却不在召回段里');
           }
         }
-        // 反向 ③：父会话独有的持久消息（助手回答，也是判断记忆）与父的
+        // 反向 ③：父智能体独有的持久消息（助手回答，也是判断记忆）与父的
         // 用户正文，子的请求包里同样分通道：召回段里可以有，线程里出现即红。
         for (const r of childReqs) {
           if (JSON.stringify(r.body).includes(PARENT_ONLY)) {
             assert(
               recallText(r).includes(PARENT_ONLY),
-              '子会话请求里出现父会话的回答，却不在召回段里',
+              '子智能体请求里出现父智能体的回答，却不在召回段里',
             );
           }
           assert(
             !threadBody(r).includes(PARENT_ONLY),
-            '子会话**线程**带进了父会话的回答',
+            '子智能体**线程**带进了父智能体的回答',
           );
-          assert(!threadBody(r).includes(P1), '子会话**线程**带进了父会话第 1 轮的正文');
+          assert(!threadBody(r).includes(P1), '子智能体**线程**带进了父智能体第 1 轮的正文');
         }
         // 反向 ④：派生子智能体只带自己的线程（召回段照旧摘掉）；父的回答是判断
         // 记忆 ⇒ 与 P1/C1 同一条召回通道，线程里出现即红。
         for (const r of grandReqs) {
           const thread = threadBody(r);
-          assert(!thread.includes(P1), '派生子会话线程带进了父会话第 1 轮的正文');
-          assert(!thread.includes(C1), '派生子会话线程带进了子会话那一轮的正文');
+          assert(!thread.includes(P1), '派生子智能体线程带进了父智能体第 1 轮的正文');
+          assert(!thread.includes(C1), '派生子智能体线程带进了子智能体那一轮的正文');
           if (JSON.stringify(r.body).includes(PARENT_ONLY)) {
             assert(
               recallText(r).includes(PARENT_ONLY),
-              '派生子会话请求里出现父会话的回答，却不在召回段里',
+              '派生子智能体请求里出现父智能体的回答，却不在召回段里',
             );
           }
           assert(
             !thread.includes(PARENT_ONLY),
-            '派生子会话**线程**带进了父会话的回答',
+            '派生子智能体**线程**带进了父智能体的回答',
           );
         }
         // 正向对照：各自的正文确实在自己的请求包里（不是「谁都没有」那种空过）。
         assert(
           parentReqs.some((r) => threadBody(r).includes(P1)),
-          '父会话自己的正文应出现在自己的线程里',
+          '父智能体自己的正文应出现在自己的线程里',
         );
         assert(
           childReqs.some((r) => threadBody(r).includes(C1)),
-          '子会话自己的正文应出现在自己的线程里',
+          '子智能体自己的正文应出现在自己的线程里',
         );
         // 父第 2 轮是从**自己的 store** 重建的：带得上自己的上一轮，带不上子的。
         const p2Reqs = parentReqs.filter((r) => lastUserText(r).includes(P2));
@@ -346,11 +346,11 @@ export default defineCase(
         // 子智能体的请求包是子空间自己的：正文各归各的线程，主体不串。
         assert(
           childReqs.every((r) => !threadBody(r).includes(P1)),
-          '子会话请求包不应带父会话的正文',
+          '子智能体请求包不应带父智能体的正文',
         );
         assert(
           parentReqs.every((r) => !threadBody(r).includes(C1)),
-          '父会话请求包不应带子会话的正文',
+          '父智能体请求包不应带子智能体的正文',
         );
 
       // ── 证据 ③：代际立约从**生产出口**读得到 ─────────────────────────────
@@ -371,7 +371,7 @@ export default defineCase(
         // 逐字段比（不比 JSON 串）：`serde_json` 的对象键序是 BTreeMap 的字典序，
         // 拿它当判据等于把「库的内部实现」写进用例。
         const own = stats.reputation.own;
-        assertEq(own.principal, 'vap://agent/main', '声誉列 own 的主体 = 本会话主体');
+        assertEq(own.principal, 'vap://agent/main', '声誉列 own 的主体 = 本智能体主体');
         assertEq(own.offered, 1, '立约 1 次（真实委托算出来的，不是常数）');
         assertEq(own.kept, 1, '了结为守约 ⇒ kept 1');
         assertEq(own.broken, 0, '没有违约 ⇒ broken 0');

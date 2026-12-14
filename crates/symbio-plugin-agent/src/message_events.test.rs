@@ -19,13 +19,13 @@ use symbio_platform::kernel::event::{Entity, Seq, Verb};
 use symbio_platform::kernel::store::Store;
 use symbio_plugin_api::events::EVENT_USER_MESSAGE;
 
-/// 造一个临时会话目录 + 一条 `user.message`（承载节点 `u-1`，正是要被改的那条）。
+/// 造一个临时智能体目录 + 一条 `user.message`（承载节点 `u-1`，正是要被改的那条）。
 ///
 /// 返回 `(目录, 那条用户格的 seq)`——seq 就是编辑事实的溯源锚。
 fn seeded_dir(tag: &str) -> (std::path::PathBuf, u64) {
     let dir = std::env::temp_dir().join(format!("symbio-v2msg-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("临时会话目录");
+    std::fs::create_dir_all(&dir).expect("临时智能体目录");
     let store = EventWalStore::open(dir.join(crate::paths::V2_WAL_FILE)).expect("打开事实源");
     let seq = store
         .append(
@@ -46,7 +46,7 @@ fn seeded_dir(tag: &str) -> (std::path::PathBuf, u64) {
     (dir, seq)
 }
 
-/// 会话 id：只用于落格时的告警署名（寄存区是**每个会话目录一份**，不再按 id 分桶）。
+/// 智能体 id：只用于落格时的告警署名（寄存区是**每个智能体目录一份**，不再按 id 分桶）。
 /// 各用例的目录名本来就唯一，直接取末段。
 fn sid_of(dir: &std::path::Path) -> String {
     dir.file_name()
@@ -180,7 +180,7 @@ fn an_empty_removal_lands_nothing() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// 事实源**为空**（v1 时代建的会话 / 从未走过 v2 轮）⇒ 不落格，也不 panic。
+/// 事实源**为空**（v1 时代建的智能体 / 从未走过 v2 轮）⇒ 不落格，也不 panic。
 ///
 /// 不落是因为**给不出溯源锚**——而 I2 要求断言类事件必带溯源。硬造一个号会让
 /// 「这次编辑源自哪条发言」变成一句假话；宁可不落（缓存此刻仍兜着）。
@@ -188,15 +188,15 @@ fn an_empty_removal_lands_nothing() {
 fn a_missing_source_of_truth_lands_nothing_and_does_not_panic() {
     let dir = std::env::temp_dir().join(format!("symbio-v2msg-{}-novel", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("临时会话目录");
+    std::fs::create_dir_all(&dir).expect("临时智能体目录");
 
-    // 无锚是**豁免**而不是失败：这类会话的读侧回落 `messages.json`。
+    // 无锚是**豁免**而不是失败：这类智能体的读侧回落 `messages.json`。
     assert!(
         matches!(
             edited(&open_wal(&dir), &sid_of(&dir), &patched_user("u-1", "改")),
             AppendOutcome::NoAnchor
         ),
-        "v1 遗留会话没有溯源锚 ⇒ 豁免，而不是报错"
+        "v1 遗留智能体没有溯源锚 ⇒ 豁免，而不是报错"
     );
     assert!(matches!(
         removed(&open_wal(&dir), &sid_of(&dir), &["u-1".into()]),
@@ -257,7 +257,7 @@ fn repeated_edits_get_distinct_event_ids() {
 fn a_carrier_without_seq_falls_back_to_the_slice_tail() {
     let dir = std::env::temp_dir().join(format!("symbio-v2msg-{}-noseq", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("临时会话目录");
+    std::fs::create_dir_all(&dir).expect("临时智能体目录");
 
     // 手工写一份「旧版本落下的 WAL」：承载 `u-1` 的那条没有 seq，其后一条有。
     let legacy = symbio_platform::kernel::event::Event::pending(
@@ -630,7 +630,7 @@ fn a_staged_half_piece_never_lands_and_is_cleaned_up() {
     assert_eq!(read_facts(&dir).len(), 1, "半件不许进事实源");
     assert!(
         !pending.join("9999999999999-0000000-000000.staged").exists(),
-        "半件由补落方顺手清掉（否则会永远堆在会话目录里）"
+        "半件由补落方顺手清掉（否则会永远堆在智能体目录里）"
     );
 
     drop(holder);
@@ -717,9 +717,9 @@ fn a_park_that_cannot_be_written_reports_failure() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-// ── actor / ts 的归属（2026-10-13 从 `d781a6c7` 号会话复查出来）──────────────
+// ── actor / ts 的归属（2026-10-13 从 `d781a6c7` 号智能体复查出来）──────────────
 //
-// 那次会话 363 条 `message.edited` 里 **role=user 的是 0 条**——全是助手流式正文与
+// 那次智能体 363 条 `message.edited` 里 **role=user 的是 0 条**——全是助手流式正文与
 // 工具结果，却一条不落地被记成 `actor: "user"`，548 个事件的 `ts` 又全是 0。假的
 // 主体 + 假的时刻，任何按主体过滤/计数/排序的投影都得错，且**错得看不出来**。
 
@@ -748,7 +748,7 @@ fn an_assistant_edit_is_attributed_to_the_agent_not_the_user() {
     assert_eq!(
         edit.actor,
         symbio_plugin_api::PRINCIPAL_MAIN,
-        "助手产出署本会话主体——署成 user 是冒用身份"
+        "助手产出署本智能体主体——署成 user 是冒用身份"
     );
     assert_eq!(edit.ts, 1_500, "时刻取自消息本身，不是一律 0");
 
@@ -815,7 +815,7 @@ fn only_a_user_message_is_attributed_to_the_user() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// 消息自带 `principal` 时**认它**——转播进来的别的会话/子智能体不能被本会话覆盖
+/// 消息自带 `principal` 时**认它**——转播进来的别的智能体/子智能体不能被本智能体覆盖
 /// （`plugin::attributed` 的同一条纪律，写侧不许例外）。
 #[test]
 fn an_explicit_principal_is_not_rewritten_to_the_agent() {
@@ -841,7 +841,7 @@ fn an_explicit_principal_is_not_rewritten_to_the_agent() {
     assert_eq!(
         edit.actor,
         symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/sub-1"),
-        "自带主体优先于本会话兜底——不许串主体"
+        "自带主体优先于本智能体兜底——不许串主体"
     );
 
     std::fs::remove_dir_all(&dir).ok();

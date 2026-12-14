@@ -100,7 +100,7 @@ pub struct AgentPlugin;
 
 impl Plugin for AgentPlugin {
     fn meta(&self) -> PluginMeta {
-        PluginMeta::new(PLUGIN_ID_AGENT, "会话管理")
+        PluginMeta::new(PLUGIN_ID_AGENT, "智能体管理")
     }
 
     async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
@@ -124,7 +124,7 @@ const CLEAN = {
   ...CORE,
   'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN,
   // E-015：每份插件 crate 都带 README（夹具同理，否则每条用例都额外红在它上面）
-  'crates/symbio-plugin-agent/README.md': '# 会话（agent）' + String.fromCharCode(10),
+  'crates/symbio-plugin-agent/README.md': '# 智能体（agent）' + String.fromCharCode(10),
   'docs/004-ref/003-ROUTES.md': '| `agent/chat/send` | 发言 |\n',
 }
 
@@ -553,14 +553,14 @@ test('提取正确性：`*.test.rs` 里的假 route 不参与分支提取', () =
 
 // ── E-008：文档词表必须与代码常量逐字一致 ──────────────────────────────
 //
-// 真实事故的形状：`docs/003-design/009-VDFS规范.md` §3.2 的 status 行一直写 `error`，而代码
+// 真实事故的形状：`docs/003-design/009-资源树规范.md` §3.2 的 status 行一直写 `error`，而代码
 // 已把该词改名为 `failed`（理由见 `vdfs/words.rs::VDFS_STATUS_FAILED`）——两边
 // 各说各话，没有任何测试因此变红；而人读文档写的代码会照 `error` 写。
 const VOCAB_CORE = {
   'crates/symbio-platform/src/sdk/vdfs/words.rs':
     `pub const FOO_ONE: &str = "one";\npub const FOO_TWO: &str = "two";\n`,
 }
-const vocabDoc = (line) => ({ ...CLEAN, ...VOCAB_CORE, 'docs/003-design/009-VDFS规范.md': `${line}\n` })
+const vocabDoc = (line) => ({ ...CLEAN, ...VOCAB_CORE, 'docs/003-design/009-资源树规范.md': `${line}\n` })
 
 auditCase('E-008 命中：文档写着代码里已不存在的词', () => audit(vocabDoc('| `status` | `one` / `legacy` <!-- vocab:FOO_ --> |')), 1, [/legacy/])
 
@@ -1083,7 +1083,7 @@ test('E-012 不误报：注释里的示例声明（文档写了一条不存在�
 // E-009 只拦兄弟插件，拦不住 `crate::providers` / 族外第三方 crate 这类族外根。
 const E013_HIT = /\[ERROR\]\s+E-013\s+crates\/symbio-providers\/src\/orchestrator\//
 
-test('E-013 命中：loop 生产文件 import 了会话模块（E-009 之外的仓内实现面）', () => {
+test('E-013 命中：loop 生产文件 import 了智能体模块（E-009 之外的仓内实现面）', () => {
   const r = audit({
     ...CLEAN,
     'crates/symbio-providers/src/orchestrator/driver.rs': 'use crate::plugins::agent::AgentConfig;\n',
@@ -1132,7 +1132,7 @@ test('E-013 测试豁免：`DefaultToolVisitor` 可作测试夹具', () => {
   assert.doesNotMatch(r.stdout, E013_HIT)
 })
 
-test('E-013 测试同样判：测试文件 import 会话模块仍然违规', () => {
+test('E-013 测试同样判：测试文件 import 智能体模块仍然违规', () => {
   const r = audit({
     ...CLEAN,
     'crates/symbio-providers/src/orchestrator/driver.test.rs': 'use crate::plugins::agent::AgentConfig;\n',

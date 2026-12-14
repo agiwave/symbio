@@ -17,7 +17,7 @@
  *   判键与让路的机制在 `useHotkeys`（那里另有单测）。
  *
  * 环境说明：`useAdr` 被整体替换为可控桩（它经 `services/adr` 出站），
- * 渲染器登记表也被挡掉（那会把整条会话渲染链连同传输层拉进来）。
+ * 渲染器登记表也被挡掉（那会把整条智能体渲染链连同传输层拉进来）。
  */
 
 // @vitest-environment happy-dom
@@ -44,10 +44,10 @@ const hoisted = vi.hoisted(() => {
 })
 
 vi.mock('@/composables/useAdr', () => ({ useAdr: () => hoisted.stub }))
-// 本控件只用到 store 的**一个**能力：声明「当前空间」（当前目录能新建会话时）。
+// 本控件只用到 store 的**一个**能力：声明「当前空间」（当前目录能新建智能体时）。
 // 用桩而不是真 store，本文件的用例就不必为一个与新建/转发无关的机制架 Pinia。
 vi.mock('@/stores/agents', () => ({ useAgentsStore: () => hoisted.agents }))
-// 真实的渲染器登记表会把整条会话渲染链（连同传输层）拉进来，故挡掉；
+// 真实的渲染器登记表会把整条智能体渲染链（连同传输层）拉进来，故挡掉；
 // 需要「详情渲染器」在场的用例改用下面登记的桩（见 RendererStub）。
 vi.mock('@/registry/adrRenderers', () => ({}))
 
@@ -667,7 +667,7 @@ describe('AdrWorkbench 列表筛选', () => {
     const node: AdrNode = {
       path: '@vfs/agent',
       name: 'agent',
-      title: '会话',
+      title: '智能体',
       kind: 'dir',
       status: 'active',
       access: 'rw',
@@ -842,22 +842,22 @@ describe('AdrWorkbench 草稿取消出口', () => {
  * 不抢；每个目录只开一次；schema 驱动的选择器页只由用户明确新建。
  */
 describe('AdrWorkbench 空目录自动草稿与明确新建', () => {
-  const AGENT_TYPE: AdrNewType = { ext: 'agent', title: '会话' }
+  const AGENT_TYPE: AdrNewType = { ext: 'agent', title: '智能体' }
   /** 智能体挂载目录节点：`new_type.ext = agent` ⇒ 控件据此认定「当前空间」 */
   const mountNode: AdrNode = {
     path: '@vfs/agent',
     name: 'agent',
-    title: '会话',
+    title: '智能体',
     kind: 'dir',
     status: 'active',
-    // 挂载根的访问位是 `l`（后端 `AdrNode::dir("", "会话", AdrAccess::LIST)`），
+    // 挂载根的访问位是 `l`（后端 `AdrNode::dir("", "智能体", AdrAccess::LIST)`），
     // 新建走「写目录自身」，不靠 `w` 位。
     access: 'l',
     ext: 'dir',
     new_type: AGENT_TYPE,
   }
 
-  it('落在会话目录且未选中任何项 ⇒ 自动进入新建态', () => {
+  it('落在智能体目录且未选中任何项 ⇒ 自动进入新建态', () => {
     installStub({ cwd: '@vfs/agent', cwdNode: mountNode })
     bench()
 
@@ -1058,7 +1058,7 @@ describe('AdrWorkbench 空目录自动草稿与明确新建', () => {
  * - `hasDraft` 取 `isAdrDraft(selectedNode)`。
  *
  * 最后一条最容易写错成"选中项是不是某种资源类型"——草稿的判据是**没有 path**，
- * 与类型无关（模型 / 技能 / 会话的草稿都该收起中栏）。
+ * 与类型无关（模型 / 技能 / 智能体的草稿都该收起中栏）。
  */
 describe('AdrWorkbench 列表为空时收起中栏（喂给容器的三个事实）', () => {
   /** 草稿节点：**没有 path** 就是草稿（`isAdrDraft` 的定义） */
@@ -1066,14 +1066,14 @@ describe('AdrWorkbench 列表为空时收起中栏（喂给容器的三个事实
     ({ name: '', title: '', kind: 'agent', status: 'active', access: 'rw', ext: 'agent' }) as AdrNode
 
   it('空列表 + 草稿详情 + 可新建 ⇒ 中栏不渲染（用户的原始诉求）', () => {
-    installStub({ newType: { ext: 'agent', title: '会话' }, selected: draft(), items: [] })
+    installStub({ newType: { ext: 'agent', title: '智能体' }, selected: draft(), items: [] })
     const w = bench()
 
     expect(w.find('.workbench-list').exists()).toBe(false)
   })
 
   it('空列表但右栏是**已有条目** ⇒ 中栏保留（那句空态解释必须留着）', () => {
-    installStub({ newType: { ext: 'agent', title: '会话' }, selected: makeNode('existing'), items: [] })
+    installStub({ newType: { ext: 'agent', title: '智能体' }, selected: makeNode('existing'), items: [] })
     const w = bench()
 
     expect(w.find('.workbench-list').exists()).toBe(true)
@@ -1081,7 +1081,7 @@ describe('AdrWorkbench 列表为空时收起中栏（喂给容器的三个事实
 
   it('列表有内容 ⇒ 无论右栏是什么都不收起', () => {
     installStub({
-      newType: { ext: 'agent', title: '会话' },
+      newType: { ext: 'agent', title: '智能体' },
       selected: draft(),
       items: [makeNode('a'), makeNode('b')],
     })
@@ -1090,7 +1090,7 @@ describe('AdrWorkbench 列表为空时收起中栏（喂给容器的三个事实
     expect(w.find('.workbench-list').exists()).toBe(true)
   })
 
-  it('草稿判据是"没有 path"：配置型草稿（非会话）同样收起中栏', () => {
+  it('草稿判据是"没有 path"：配置型草稿（非智能体）同样收起中栏', () => {
     // 技能草稿：ext 仍是 agent（桩的渲染器键），但关键是它**没有 path**
     installStub({ newType: SKILL, selected: draft(), items: [] })
     const w = bench()
@@ -1104,7 +1104,7 @@ describe('AdrWorkbench 列表为空时收起中栏（喂给容器的三个事实
  *
  * 中栏会有可见空态的主要场合是「刚把最后一项删掉 / 清空了选中」——此时自动草稿
  * 已经开过一次（`autoDraftDone`），不会再开，用户看到的就只有空态那句话
- * （可新建目录说类型名，如「还没有会话」；不可新建的目录才说「此目录为空」）。
+ * （可新建目录说类型名，如「还没有智能体」；不可新建的目录才说「此目录为空」）。
  * 从前它只提示「点击右上角「新建」添加」，等于把用户推去找一个图标。
  *
  * ⚠️ 文案里的类型名必须来自**类型自述的 `title`**（后端下发），不是前端按类型
@@ -1112,15 +1112,15 @@ describe('AdrWorkbench 列表为空时收起中栏（喂给容器的三个事实
  */
 describe('AdrWorkbench 空态即引导', () => {
   it('★ 可新建的空目录 ⇒ 给「新建第一个 ⟨类型标题⟩」按钮，点它就开草稿', async () => {
-    installStub({ newType: { ext: 'agent', title: '会话' }, selected: null, items: [] })
+    installStub({ newType: { ext: 'agent', title: '智能体' }, selected: null, items: [] })
     const w = bench()
 
     const cta = w.find('.empty-action.primary')
     expect(cta.exists(), '空目录不能只给说明、不给出口').toBe(true)
-    expect(cta.text(), '类型名取自类型自述（后端下发）').toBe('新建第一个会话')
-    // 空态那句与 CTA 同源：目录浏览口径（「暂无子目录」）和类型口径（「新建第一个会话」）
+    expect(cta.text(), '类型名取自类型自述（后端下发）').toBe('新建第一个智能体')
+    // 空态那句与 CTA 同源：目录浏览口径（「暂无子目录」）和类型口径（「新建第一个智能体」）
     // 各说各话时，空态读起来像两个页面。
-    expect(w.find('.empty-state p').text(), '空态说明也说类型').toBe('还没有会话')
+    expect(w.find('.empty-state p').text(), '空态说明也说类型').toBe('还没有智能体')
 
     const before = hoisted.fns.startNew.mock.calls.length
     await cta.trigger('click')
@@ -1241,7 +1241,7 @@ describe('AdrWorkbench 键盘与动态反馈', () => {
     const mounted = mountAttached({
       items: [makeNode('alpha'), makeNode('beta'), makeNode('gamma')],
       selected: makeNode('beta'),
-      cwdNode: { path: '@vfs/agent', name: 'agent', title: '会话', kind: 'dir', status: '', access: 'l', search: true },
+      cwdNode: { path: '@vfs/agent', name: 'agent', title: '智能体', kind: 'dir', status: '', access: 'l', search: true },
     })
     cards()[1].focus()
     await mounted.find('.vdfs-filter-input').setValue('gamma')
@@ -1436,7 +1436,7 @@ describe('AdrWorkbench 键盘与动态反馈', () => {
 })
 
 /**
- * 「当前空间」声明 —— 只有**智能体挂载目录**才能被声明成会话空间。
+ * 「当前空间」声明 —— 只有**智能体挂载目录**才能被声明成智能体空间。
  *
  * 这条判据错了不会报错，只会把清单 / 新建 / 转写订阅 / 收件箱全部导到一个不是
  * 挂载目录的地址上，然后控制台刷出一串
@@ -1445,17 +1445,17 @@ describe('AdrWorkbench 键盘与动态反馈', () => {
  *
  * 1. `new_type.ext = agent` —— 判据与 `services/adrScheme` 认出根挂载同源；
  * 2. 必须是**目录**（访问位含 `l`）—— 智能体节点自己的 ext 也是 `agent`，
- *    但它是叶子（`rw`），选中一个会话就把 `<挂载目录>/<id>` 当成了空间；
+ *    但它是叶子（`rw`），选中一个智能体就把 `<挂载目录>/<id>` 当成了空间；
  * 3. 自述与当前目录**同源**（`cwdAddr === cwd`）—— 换目录时 `cwdNode` 一步滞后，
- *    进入会话后点开 `message` / `subagent`，它们的地址就被上一栏的自述
+ *    进入智能体后点开 `message` / `subagent`，它们的地址就被上一栏的自述
  *    （`ext = agent`）认成了空间。
  */
-describe('AdrWorkbench 当前空间声明（会话挂载目录）', () => {
-  const AGENT_TYPE: AdrNewType = { ext: 'agent', title: '会话' }
+describe('AdrWorkbench 当前空间声明（智能体挂载目录）', () => {
+  const AGENT_TYPE: AdrNewType = { ext: 'agent', title: '智能体' }
   const mountNode: AdrNode = {
     path: '@vfs/agent',
     name: 'agent',
-    title: '会话',
+    title: '智能体',
     kind: 'dir',
     status: 'active',
     access: 'l',
@@ -1463,7 +1463,7 @@ describe('AdrWorkbench 当前空间声明（会话挂载目录）', () => {
     new_type: AGENT_TYPE,
   }
 
-  it('会话挂载目录（可下钻 + 声明可新建 agent）⇒ 声明为当前空间', () => {
+  it('智能体挂载目录（可下钻 + 声明可新建 agent）⇒ 声明为当前空间', () => {
     installStub({ cwd: '@vfs/agent', cwdNode: mountNode })
 
     bench()
@@ -1471,7 +1471,7 @@ describe('AdrWorkbench 当前空间声明（会话挂载目录）', () => {
     expect(hoisted.agents.setAgentSpace).toHaveBeenCalledWith('@vfs/agent')
   })
 
-  it('★ 会话节点自身（ext 也是 agent，但它是叶子）不声明空间', () => {
+  it('★ 智能体节点自身（ext 也是 agent，但它是叶子）不声明空间', () => {
     // 智能体叶子：`rw`（不可下钻），ext 与智能体挂载目录撞名
     const agentLeaf: AdrNode = {
       path: '@vfs/agent/s1',
@@ -1513,7 +1513,7 @@ describe('AdrWorkbench 当前空间声明（会话挂载目录）', () => {
 })
 
 describe('AdrWorkbench 渲染器 effect 顺序', () => {
-  /** 从渲染器桩上抛一个后续动作（新建会话首条消息成功连发 refresh-list + select）。 */
+  /** 从渲染器桩上抛一个后续动作（新建智能体首条消息成功连发 refresh-list + select）。 */
   function emitEffect(w: VueWrapper, effect: Record<string, unknown>) {
     w.findComponent({ name: 'RendererStub' }).vm.$emit('effect', effect)
   }

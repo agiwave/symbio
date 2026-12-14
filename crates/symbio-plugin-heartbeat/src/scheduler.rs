@@ -1,6 +1,6 @@
 //! 扫描循环：本插件唯一那条常驻任务
 //!
-//! 它只回答一个问题——「这个会话现在该不该开一轮」，判据全在本文件的
+//! 它只回答一个问题——「这个智能体现在该不该开一轮」，判据全在本文件的
 //! [`due`] 里（一个不碰 IO 的纯函数，可单测）。循环体只做三件事：取清单、问 `due`、
 //! 写一次收件箱。
 //!
@@ -13,7 +13,7 @@
 //!
 //! ## 触发失败为什么不写锚点
 //!
-//! 落格失败（会话正被写 / 无事实源 / 开档失败）都是**暂时的**：留着原锚点、下一个
+//! 落格失败（智能体正被写 / 无事实源 / 开档失败）都是**暂时的**：留着原锚点、下一个
 //! tick 重试。按整段 `interval_seconds` 推迟等于把一次本可成功的触发白白睡掉。
 //! 失败也**不会**压进队列——写路径在入队之前就把它拒了（收件箱是 FIFO，一条永远跑不起来
 //! 的队首会把后面的用户消息一起堵死）。
@@ -36,9 +36,9 @@ use symbio_plugin_api::{
 
 /// 扫描间隔（秒）
 const TICK_SECS: u64 = 15;
-/// 每次扫描最多触发的会话数（防止启动瞬间大量旧会话同时打爆模型服务）
+/// 每次扫描最多触发的智能体数（防止启动瞬间大量旧智能体同时打爆模型服务）
 const MAX_PER_TICK: usize = 2;
-/// 心跳间隔的确定性抖动上限（秒）：按会话 id 哈希错峰，避免同间隔会话同时触发
+/// 心跳间隔的确定性抖动上限（秒）：按智能体 id 哈希错峰，避免同间隔智能体同时触发
 const JITTER_SECS: u64 = 30;
 
 /// 按智能体 id 派生的确定性抖动（0..`JITTER_SECS` 秒），用于错峰触发。
@@ -55,7 +55,7 @@ pub(crate) fn phase_ms(agent_id: &str) -> i64 {
 /// 空闲基线：内存锚点与磁盘侧 `updated_at` 取较新者。
 ///
 /// - 正常路径：回合内的消息落盘持续刷新 `updated_at`，其最终值 ≈ 活动真正结束
-///   时刻，空闲时长因此从「会话无活动之后」起算；
+///   时刻，空闲时长因此从「智能体无活动之后」起算；
 /// - 异常路径：回合零写盘退出时 `updated_at` 停留在回合开始前，触发时写入的
 ///   锚点（较新）作为下限，防止逐 tick 热循环重触发。
 pub(crate) fn idle_baseline(anchor: Option<i64>, updated_at: i64) -> i64 {
@@ -116,11 +116,11 @@ impl AgentView {
     }
 }
 
-/// 这个会话现在该不该开一轮：给出 ⇒ 已空闲的毫秒数，`None` = 不该（或判不了）。
+/// 这个智能体现在该不该开一轮：给出 ⇒ 已空闲的毫秒数，`None` = 不该（或判不了）。
 ///
 /// 四条判据的顺序有讲究：前两条是**配置**（没启用就什么都不用看），第三条是
 /// **不打断在跑的回合**，第四条才是时间。`updated_at` 缺失时返回 `None`——
-/// 「不知道它什么时候活动过」不能读成「它一直空闲」，那会让一个刚建好的会话在
+/// 「不知道它什么时候活动过」不能读成「它一直空闲」，那会让一个刚建好的智能体在
 /// 首个 tick 就被触发。
 pub(crate) fn due(view: &AgentView, anchor: Option<i64>, now: i64) -> Option<i64> {
     let hb = HeartbeatConfig::from_metadata(&view.metadata);
@@ -194,13 +194,13 @@ impl HeartbeatPlugin {
     /// 一轮扫描：取清单 → 逐个问 [`due`] → 最多触发 [`MAX_PER_TICK`] 个。
     ///
     /// 清单取不到（容器已释放 / agent 不在本作用域 / 读失败）就**整轮跳过**并记一条
-    /// 告警：这不是错误路径而是「本棵子树没有会话」的常态之一，但它持续发生就该看得见。
+    /// 告警：这不是错误路径而是「本棵子树没有智能体」的常态之一，但它持续发生就该看得见。
     async fn scan_once(&self) {
         let Some(parent) = self.parent_plugin() else {
             return;
         };
         // 经容器取数需要一个宿主态来承载本轮的访客表（`empty()` 在容器转发下当场失败，
-        //  裁决三）。这里给的是「无前端会话、无配置」的那个宿主。
+        //  裁决三）。这里给的是「无前端智能体、无配置」的那个宿主。
         let req: Arc<dyn PluginInvokeRequest> =
             Arc::new(PluginSimpleRequest::new(self.parent_handle(), None));
         req.set(VDFS_CALLER, VdfsCaller::Manager);
@@ -209,7 +209,7 @@ impl HeartbeatPlugin {
         let items = match list_agents(&parent, &req).await {
             Ok(items) => items,
             Err(e) => {
-                symbio_plugin_api::plugin_warn!("heartbeat", "会话清单读取失败，本轮跳过: {e:?}");
+                symbio_plugin_api::plugin_warn!("heartbeat", "智能体清单读取失败，本轮跳过: {e:?}");
                 return;
             }
         };
@@ -260,7 +260,7 @@ impl HeartbeatPlugin {
         let request = trigger_request(&view.id, &hb);
         let trigger = trigger_declaration(idle_ms);
         // 心跳只是控制面调度器：智能体写路径归 worker，直接写本进程的 VDFS 会在 worker
-        // 持令牌时拿到 NotTheWriter。先走同一条会话分发桥；没有运行时（单测）仍用
+        // 持令牌时拿到 NotTheWriter。先走同一条智能体分发桥；没有运行时（单测）仍用
         // 构造期注入的容器句柄兜底（route + 契约）。
         // 完整地址来自 owner 随清单节点给出的 `agent_adr`，本插件不拿 `view.id` 拼 `<根>/agent/<id>`。
         //

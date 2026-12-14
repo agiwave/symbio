@@ -1517,7 +1517,7 @@ async fn creating_without_a_title_generates_one_and_new_rooms_are_plain_resource
 
 #[tokio::test]
 async fn the_room_is_a_workspace_resource_without_a_save_action() {
-    // 房间不是表单：消息流 + 成员 + 输入面 → 工作区渲染器（`ext = room`），与会话
+    // 房间不是表单：消息流 + 成员 + 输入面 → 工作区渲染器（`ext = room`），与智能体
     // 同构。反例：声明成表单，点开就只剩一张表——没有消息、也没有输入面。
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
@@ -1830,7 +1830,7 @@ async fn read_workspace(plugin: &Arc<ChatPlugin>, room: &str) -> Value {
 
 #[tokio::test]
 async fn sending_images_stores_bytes_as_room_files_and_the_message_keeps_only_refs() {
-    // 群聊与单人会话一样能发图。字节不进消息文件：房间是目录，图片就是目录里的
+    // 群聊与单人智能体一样能发图。字节不进消息文件：房间是目录，图片就是目录里的
     // 文件——否则「一次读全」的工作区载荷会被图片撑大，每个成员都要搬一遍。
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
@@ -1995,7 +1995,7 @@ fn required_members_are_never_reported_as_removable() {
     assert!(!Member::from(participant("auditor", false, false)).required);
 }
 
-/// 群聊列表必须和**会话列表同一种东西**：平铺卡片，不是一棵可展开的树。
+/// 群聊列表必须和**智能体列表同一种东西**：平铺卡片，不是一棵可展开的树。
 ///
 /// 判据只有根节点的访问位——声明了 `t`（traverse）中栏就换成树形态。房间是叶子，
 /// 它的内部目录从详情的「进入下一级」进，不该让「群聊列表」长成另一种界面。
@@ -2015,7 +2015,7 @@ async fn the_room_list_is_a_flat_list_not_a_tree() {
     assert!(!ChatPlugin::metadata().root_access.traverse, "挂载点同理");
 }
 
-/// 列表卡片的信息密度对齐会话：**最近活动时间**跟最后一条消息、
+/// 列表卡片的信息密度对齐智能体：**最近活动时间**跟最后一条消息、
 /// 标签说出「几人在场、聊了多少」，载荷里带上「我是谁」。
 #[tokio::test]
 async fn room_cards_carry_member_count_last_activity_and_the_viewers_identity() {

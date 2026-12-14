@@ -2,7 +2,7 @@
 //!
 //! 依赖边界：本域只依赖 `governance` 的判定机制与 `keys` 的主体键；不得依赖
 //! `plugin`、`capability`、`agent` 或任何具体插件，避免授权表反向受执行面或
-//! 会话生命周期影响。其它域可以读授权判定，但写 grants 只经本域既有入口。
+//! 智能体生命周期影响。其它域可以读授权判定，但写 grants 只经本域既有入口。
 //!
 //! ## 为什么这张表住 `symbio-sdk`
 //!
@@ -44,7 +44,7 @@
 //! `user.message` **不入能力表**：能力按「智能体的权威动作种类」划分，人的发言
 //! 不是动作种类（落不进去就走 [DE-016 §3](../../../../../docs/003-design/016-工程落地与验证.md "DE-016-工程落地与验证") 的 ADR）。
 //! 读侧因此也不靠矩阵成员身份，而靠 **owner 相等**：`thread_private` 下属主是
-//! 本机会话的属主，语义见 `governance::can_see`。
+//! 本机智能体的属主，语义见 `governance::can_see`。
 //!
 //! ## 本表会怎么长
 //!
@@ -57,7 +57,7 @@
 //! 未登记的主体在表里没有行 ⇒ 每个谓词为假，登记过的一行就是它的权威能力集，
 //! 谁都不派生谁。
 //!
-//! 会话反射档那一行（`agent/reflex`，只持 `judge.intent`）按 [DE-037 §5](../../../../../docs/003-design/037-插话与实时打断.md "DE-037-插话与实时打断")
+//! 智能体反射档那一行（`agent/reflex`，只持 `judge.intent`）按 [DE-037 §5](../../../../../docs/003-design/037-插话与实时打断.md "DE-037-插话与实时打断")
 //! 与自主行同形：**正文写着「不得直接发言」而表里没有行**时，判据是
 //! 「没有行 = 拒」——断言与表同一方向。抢占面已删，这一行今天只作窄权限参照。
 
@@ -88,7 +88,7 @@ pub use crate::sdk::keys::PRINCIPAL_USER;
 ///
 /// 本表给它一行：`produce.artifact`——工具的权威动作是**产生产物**
 /// （`artifact.added` 的响应正文），与 `agent/worker` / `agent/peer-b` 同款独持。
-/// 今天写侧闸按会话主体判，不按工具主体判，故这一行是**声明性**的——它把「工具
+/// 今天写侧闸按智能体主体判，不按工具主体判，故这一行是**声明性**的——它把「工具
 /// 是主体」写进表；`plugin::attributed` 会按 kind=Tool 补上这个
 /// principal 值，判据不变。
 pub const PRINCIPAL_TOOL_VDFS_WRITE: &str = "vap://vdfs/write";
@@ -98,7 +98,7 @@ pub const PRINCIPAL_TOOL_CONTENT_SEARCH: &str = "vap://local/content_search";
 
 /// **压缩器**系统主体——compaction 事件的将来发言方。
 ///
-/// 这里**不立 Rust 常量**：今天压缩节点由会话主体落、写侧没有消费方，`dead_code`
+/// 这里**不立 Rust 常量**：今天压缩节点由智能体主体落、写侧没有消费方，`dead_code`
 /// 会逐条点名，而 R-002 的棘轮不许为「将来会用」加承认标记——常量的唯一 owner 是
 ///  那张表，写侧接线时（把「压缩由谁写」的判据换掉）随接线
 /// 一批立常量、随布线摘标记，两步同批发生。
@@ -112,7 +112,7 @@ pub const PRINCIPAL_TOOL_CONTENT_SEARCH: &str = "vap://local/content_search";
 /// 死记录，而自主行为照旧能冒充用户对话。
 pub const PRINCIPAL_AUTONOMOUS: &str = "vap://agent/autonomous";
 
-/// 会话反射档的身份（`agent/reflex`）——只持 `judge.intent` 的窄行键。
+/// 智能体反射档的身份（`agent/reflex`）——只持 `judge.intent` 的窄行键。
 /// 抢占判定面已删，今天没有 actor 构造这个主体；本行保留为**窄权限的参照行**
 /// （授权表与「少给」纪律的测试仍用它），不是任何能力的现成入口。
 ///
@@ -123,7 +123,7 @@ pub const PRINCIPAL_REFLEX: &str = "vap://agent/reflex";
 /// **对等主体**的身份（[DE-038 §3](../../../../../docs/003-design/038-多主体与对等承诺.md "DE-038-多主体与对等承诺")）
 /// ——表里那一行的名字与对等体写事件用的 `actor` 是同一个常量。
 ///
-/// 它是本表里**第一个对等（图侧）主体**：与主从树的子智能体不同，对等体不依附某个会话，
+/// 它是本表里**第一个对等（图侧）主体**：与主从树的子智能体不同，对等体不依附某个智能体，
 /// 它的权威动作是**产生产物**（`produce.artifact`），协作经 `commitment.*` 事件而非
 /// `chat.*`——故这一行**只有一项能力**，比主智能体窄得多。
 ///
@@ -188,7 +188,7 @@ pub const PRINCIPAL_WORKER: &str = "vap://agent/worker";
 /// 模式派生为 `Pattern::Decider`（无发言权而无产物能力
 /// ⇒ 判据见 [`crate::sdk::pattern_for_principal`]）——与 DE-033 §3 的 ActorSpec 行 `pattern: decider`
 /// 一致：规划步在该阶的规格里是**规则驱动**的（同 `AutonomousInitiator` 先例），
-/// 不是又一个会说话的会话主体。
+/// 不是又一个会说话的智能体主体。
 pub const PRINCIPAL_PLANNER: &str = "vap://agent/planner";
 
 /// **验证者**的身份（[DE-033 §3](../../../../../docs/003-design/033-多步任务与返工.md "DE-033-多步任务与返工")）——
@@ -204,10 +204,10 @@ pub const PRINCIPAL_PLANNER: &str = "vap://agent/planner";
 /// 工作记录（thread_private）——与守门行同一条理由。
 pub const PRINCIPAL_VERIFIER: &str = "vap://agent/verifier";
 
-/// 本机会话**内容的属主**：`thread_private`（C10 缺省）下「谁能读到」等同于
+/// 本机智能体**内容的属主**：`thread_private`（C10 缺省）下「谁能读到」等同于
 /// 「是不是属主」，所以属主取值就是读侧闸的答案。
 ///
-/// 今天它 = 本机用户（`[会话] ≈ [线程]`， thread 实体落地后取线程属主）。
+/// 今天它 = 本机用户（`[智能体] ≈ [线程]`， thread 实体落地后取线程属主）。
 /// 属主是**部署事实**，与读方的 `principal` 一样不来自请求——请求方声明自己是谁
 /// 已是上限，再声明「内容归谁」等于给自己授权。
 pub const AGENT_OWNER: &str = PRINCIPAL_USER;
@@ -225,7 +225,7 @@ pub const AGENT_OWNER: &str = PRINCIPAL_USER;
 /// ## 为什么它必须是唯一的
 ///
 /// 这条判据今天有**两个消费方**：`agent/stats` 的整列闸（一份事实源一个答案）与
-/// 召回的逐条预过滤（`旧记忆事件模块`，跨会话切片逐条判）。两边各自的
+/// 召回的逐条预过滤（`旧记忆事件模块`，跨智能体切片逐条判）。两边各自的
 /// 那一层**作用域**差别是有意保留的（整列闸要表达「未声明读方 = 全量」，召回要表达
 /// 「别处的 `thread_private` 连属主也不进召回」），但**放宽的那两支必须同一条**——
 /// 各写一遍就会漂成「stats 给看、召回不给看」这类没有理由的半开半掩（②、⑧）。
@@ -288,7 +288,7 @@ pub const CAP_ASSERT_VERIFICATION: &str = Capability::AssertVerification.name();
 ///   没有独立验证者行，验证能力因此无人持有；
 /// - [`PRINCIPAL_AUTONOMOUS`]（自主发起者）**只持 `define.work`**——自主行为不得冒充
 ///   用户对话（DE-042 §3 grants 行 / §5）；
-/// - [`PRINCIPAL_REFLEX`]（会话反射档）**只持 `judge.intent`**——不持任何 `reply.*`
+/// - [`PRINCIPAL_REFLEX`]（智能体反射档）**只持 `judge.intent`**——不持任何 `reply.*`
 ///   （DE-037 §5）；抢占判定面已删，这一行今天没有 actor；
 /// - [`PRINCIPAL_PEER`]（对等主体）**只持 `produce.artifact`**——对等体是图侧的协作方，
 ///   权威动作是产生产物（DE-038 §3 的 ActorSpec 行 `capabilities: [ProduceArtifact]`），
@@ -305,7 +305,7 @@ pub const CAP_ASSERT_VERIFICATION: &str = Capability::AssertVerification.name();
 ///   ⇒ 工具结果落 `artifact.added`，作者是它自己）；
 /// - [`PRINCIPAL_PLANNER`]（规划者）**只持 `define.work`**——立任务是规划者的权威动作
 ///   （DE-033 §3）：与自主行同款独持（`AutonomousInitiator` 的先例），模式派生为
-///   `Decider`（规则驱动的规划步，不是会说话的会话主体）；
+///   `Decider`（规则驱动的规划步，不是会说话的智能体主体）；
 /// - [`PRINCIPAL_VERIFIER`]（验证者）**只持 `assert.verification`**——独立验证的权威动作
 ///   是对判定盖章（DE-033 §3）：与仲裁行同持验证能力而不同角色（任务质量判定 vs
 ///   声誉裁决），C15 由构造期保证（本行不持 `define.work` / `produce.artifact`）。
@@ -334,19 +334,19 @@ use self::rows_gen::ROWS;
 static MATRIX: OnceLock<EffectiveMatrix> = OnceLock::new();
 
 /// **运行期绑定登记**（绑定即登记）：
-/// 主体 ⇒ 各**会话**为它声明的能力行。
+/// 主体 ⇒ 各**智能体**为它声明的能力行。
 ///
 /// 与 [`ROWS`] 的分工：表是**部署事实**（常量、构造期定稿），这里是**运行期身份事实**
-/// ——哪个 agent 身份真的被哪个会话绑着。查询侧合流（[`EffectiveMatrix`]）：
+/// ——哪个 agent 身份真的被哪个智能体绑着。查询侧合流（[`EffectiveMatrix`]）：
 /// **登记过的绑定行就是有效行**，未登记才回退部署行；委派子智能体登记的是
 /// 父行 ∩ 自己的声明行（[`bind_inheriting`]）。可见域**不**登记
 /// （[`EffectiveMatrix::can_see`] 只认部署表）：能力可以随绑定来，
 /// 「看见别人的 shared」只能来自部署登记。
 ///
-/// **登记与会话同寿**：
-/// 每条登记都带**登记者**（智能体 id），会话删除时随 [`unbind_agent`] 整册回收。
-/// 同一会话重复登记只替换自己那一条（幂等）；同一主体被多个存活会话登记时取
-/// **最近一次**——收束闸与委派上限的读法不变，变的是行不再比会话活得久。
+/// **登记与智能体同寿**：
+/// 每条登记都带**登记者**（智能体 id），智能体删除时随 [`unbind_agent`] 整册回收。
+/// 同一智能体重复登记只替换自己那一条（幂等）；同一主体被多个存活智能体登记时取
+/// **最近一次**——收束闸与委派上限的读法不变，变的是行不再比智能体活得久。
 type BoundRows = HashMap<String, Vec<Binding>>;
 
 /// 一条绑定：**登记者**（智能体 id）与它声明的能力行。
@@ -383,11 +383,11 @@ fn clear_agent_rows(map: &mut BoundRows, addr: &str) {
     });
 }
 
-/// **根会话绑定**：`Scope::Root` 没有父主体，只有一条来源——
-/// 会话面缺省行（[`PRINCIPAL_MAIN`]）。
+/// **根智能体绑定**：`Scope::Root` 没有父主体，只有一条来源——
+/// 主智能体缺省行（[`PRINCIPAL_MAIN`]）。
 ///
 /// 已部署的主体（[`ROWS`] 里有自己的行）**原样用自己的行**：根不是委派，没有父行
-/// 可作为上限。拿会话面去「夹」它会把主智能体刻意不持的能力从窄行身上削掉——
+/// 可作为上限。拿主智能体行去「夹」它会把主智能体刻意不持的能力从窄行身上削掉——
 /// 例如 `agent/verifier` / `agent/arbiter` 的 `assert.verification`
 /// （C15：主智能体不自验），父窄子宽的交集在这里不适用。
 ///
@@ -395,8 +395,8 @@ fn clear_agent_rows(map: &mut BoundRows, addr: &str) {
 /// 「能力随绑定来」的入口。
 ///
 /// `addr` 是**登记者**：登记行随这个智能体地址的创建而来、随它的删除而去
-/// （[`unbind_agent`]）。同一会话改写身份时旧行先被撤掉——否则旧身份会挂着
-/// 一条谁也不认领的登记，直到会话结束。
+/// （[`unbind_agent`]）。同一智能体改写身份时旧行先被撤掉——否则旧身份会挂着
+/// 一条谁也不认领的登记，直到智能体结束。
 pub fn bind_root(addr: &str, principal: &str) {
     if addr.is_empty() {
         return;
@@ -418,8 +418,8 @@ pub fn bind_root(addr: &str, principal: &str) {
 /// **委派绑定**：`Scope::Child(parent)` 按
 /// **父能力 ∩ 子主体的显式声明**登记——委派不放大权威。
 ///
-/// - `addr`：登记者（**智能体地址**）——行随会话创建而来、随删除而去；
-/// - `principal`：会话主体（主体地址）；
+/// - `addr`：登记者（**智能体地址**）——行随智能体创建而来、随删除而去；
+/// - `principal`：智能体主体（主体地址）；
 /// - `from`：父主体（`Scope::Child(parent)` 的 `parent`）。
 ///
 /// 三条边界：
@@ -428,13 +428,13 @@ pub fn bind_root(addr: &str, principal: &str) {
 ///    有效行 = 父行 ∩ 声明行；未部署 ⇒ 没有声明，整个有效行来自父。父窄子宽时
 ///    子只保留父也持有的能力，父宽子窄时子仍只有自己声明的那些——两个方向都不
 ///    放大权威；
-/// 2. **`from` 无行时先给 `from` 登记会话面缺省**——委派上限的两侧都要在册
+/// 2. **`from` 无行时先给 `from` 登记主智能体缺省行**——委派上限的两侧都要在册
 ///    （`turn_runner::within_delegation_ceiling` 判父行），否则子智能体因父主体查不到行
 ///    而收束不了；
 /// 3. **登记失败 = 不登记**（fail-closed 的方向）：锁中毒只告警跳过，
 ///    未登记的主体照旧每个谓词为假。
 ///
-/// 幂等：同一会话重复绑定不重复写、不重复告警；先撤本会话旧行，再登记新行。
+/// 幂等：同一智能体重复绑定不重复写、不重复告警；先撤本智能体旧行，再登记新行。
 pub fn bind_inheriting(addr: &str, principal: &str, from: &str) {
     bind_inheriting_in(production_matrix(), addr, principal, from);
 }
@@ -449,7 +449,7 @@ fn bind_inheriting_in(matrix: &EffectiveMatrix, addr: &str, principal: &str, fro
     if addr.is_empty() {
         return;
     }
-    // 父侧“有没有行”要看**除本会话之外**的登记：本会话上一轮的辅助行先被排除，
+    // 父侧“有没有行”要看**除本智能体之外**的登记：本智能体上一轮的辅助行先被排除，
     // 否则「先撤旧行再登记」会把父行误判成已存在而漏登记。
     let parent_present =
         matrix.is_deployed(from) || matrix.bound_row_excluding(from, addr).is_some();
@@ -470,10 +470,10 @@ fn bind_inheriting_in(matrix: &EffectiveMatrix, addr: &str, principal: &str, fro
     insert_binding(&mut map, addr, principal, row);
 }
 
-/// **会话结束 ⇒ 登记行回收**：一次删掉该会话登记过的全部行。
+/// **智能体结束 ⇒ 登记行回收**：一次删掉该智能体登记过的全部行。
 ///
 /// 与 [`bind_root`] / [`bind_inheriting`] 的登记者是同一个键——**智能体地址**因此是
-/// 绑定面的**生命周期单位**，进程级只增不减只属于「会话还活着」的那些行。
+/// 绑定面的**生命周期单位**，进程级只增不减只属于「智能体还活着」的那些行。
 pub fn unbind_agent(addr: &str) {
     if addr.is_empty() {
         return;
@@ -489,7 +489,7 @@ pub fn unbind_agent(addr: &str) {
     if removed > 0 {
         crate::sdk::plugin_info!(
             "authz",
-            "[governance] 会话 {addr} 结束，回收 {removed} 行绑定登记"
+            "[governance] 智能体 {addr} 结束，回收 {removed} 行绑定登记"
         );
     }
 }
@@ -514,7 +514,7 @@ fn inherited_grants(
         .collect()
 }
 
-/// 登记一行绑定（幂等：同一会话同一行则不动；同会话换行则替换并移到队尾）。
+/// 登记一行绑定（幂等：同一智能体同一行则不动；同智能体换行则替换并移到队尾）。
 ///
 /// **空行也是登记**：委派交集为空时，登记 `[]` 表达「这个主体什么都不许」。
 /// 若把空行当作「不登记」跳过，查询面会退回部署行——父不持、子却照旧持有，
@@ -551,11 +551,11 @@ fn insert_binding(map: &mut BoundRows, holder: &str, principal: &str, grants: Ve
 ///
 /// - **能力面**（`grants_*` / `can_write*` / `can_reply` / `can_produce_artifact`）=
 ///   部署表，绑定登记存在时以**绑定行为有效行**（未登记才回退
-///   部署行）——根会话未部署时登记会话面缺省，委派子智能体登记父行 ∩ 自己的声明行，
+///   部署行）——根智能体未部署时登记主智能体缺省行，委派子智能体登记父行 ∩ 自己的声明行，
 ///   两者都没有 ⇒ 每个谓词为假 ⇒ **fail-closed**：少一行是一条**拒绝**，不是一次
 ///   静默超权；
 /// - **可见域面**（`sees_of` / `can_see`）只认**部署表**：「谁能看见谁的 shared」是
-///   部署登记的事实，不随会话绑定而来——否则任何绑定 agent 都会变成矩阵成员、
+///   部署登记的事实，不随智能体绑定而来——否则任何绑定 agent 都会变成矩阵成员、
 ///   读到他人 shared（t76 的反判据）。
 ///
 /// 写侧收束、读侧可见域与外部执行闸门的授权判据都取这一份，保证「表只有一张」——
@@ -598,8 +598,8 @@ impl EffectiveMatrix {
     /// 绑定登记半边（[`BOUND`]）：`Some(行)` = 该主体登记过（**空行也算登记**）；
     /// `None` = 未登记。两者在合流面的后果不同：前者以登记行为准，后者回退部署行。
     ///
-    /// 同一主体被多个存活会话登记时取**最近一次**（队尾）——这是「身份是主体、
-    /// 绑定是会话事实」的唯一冲突口径。
+    /// 同一主体被多个存活智能体登记时取**最近一次**（队尾）——这是「身份是主体、
+    /// 绑定是智能体事实」的唯一冲突口径。
     fn bound_row(&self, principal: &str) -> Option<Vec<Capability>> {
         let map = bound_rows().read().ok()?;
         map.get(principal)
@@ -607,7 +607,7 @@ impl EffectiveMatrix {
             .map(|binding| binding.grants.clone())
     }
 
-    /// 同 [`Self::bound_row`]，但**排除某个会话**的登记——委派登记先撤本会话旧行，
+    /// 同 [`Self::bound_row`]，但**排除某个智能体**的登记——委派登记先撤本智能体旧行，
     /// 再据此判断父侧是否真的另有行（否则辅助行会被误判成外部登记而漏写）。
     fn bound_row_excluding(&self, principal: &str, holder: &str) -> Option<Vec<Capability>> {
         let map = bound_rows().read().ok()?;
@@ -631,7 +631,7 @@ impl EffectiveMatrix {
         }
     }
 
-    /// 同 [`Self::effective_grants`]，但排除某个会话的登记（[`bind_inheriting`] 的
+    /// 同 [`Self::effective_grants`]，但排除某个智能体的登记（[`bind_inheriting`] 的
     /// 父行取值用）。
     fn effective_grants_excluding(&self, principal: &str, holder: &str) -> Vec<Capability> {
         match self.bound_row_excluding(principal, holder) {

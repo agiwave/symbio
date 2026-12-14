@@ -475,7 +475,7 @@ describe('DetailForm info 绑定：只读概览 + open-container', () => {
           actions: [
             {
               id: 'open-container',
-              label: '浏览内部（子会话）',
+              label: '浏览内部（子智能体）',
               style: 'primary',
               payload: { kind: 'agent' },
             },
@@ -486,7 +486,7 @@ describe('DetailForm info 绑定：只读概览 + open-container', () => {
       },
     })
     const titles = w.findAll('.ea-btn').map((b) => b.attributes('title'))
-    expect(titles).toEqual(['浏览内部（子会话）'])
+    expect(titles).toEqual(['浏览内部（子智能体）'])
     expect(w.find('.ea-divider').exists()).toBe(false)
   })
 })

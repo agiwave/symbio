@@ -77,13 +77,13 @@ describe('Workbench — 侧边栏形态', () => {
   it('tooltip 使用可见类别名，aria-label 同样读取类别名', () => {
     const w = mount(Workbench, {
       props: {
-        railItems: [rail({ label: '会话' }), rail({ label: '模型' })],
+        railItems: [rail({ label: '智能体' }), rail({ label: '模型' })],
       },
     })
     const [agents, models] = w.findAll('.nav-btn')
-    expect(agents.attributes('title')).toBe('会话')
+    expect(agents.attributes('title')).toBe('智能体')
     expect(models.attributes('title')).toBe('模型')
-    expect(agents.attributes('aria-label')).toBe('会话')
+    expect(agents.attributes('aria-label')).toBe('智能体')
     expect(agents.find('.nav-label').exists()).toBe(false)
   })
 
@@ -117,7 +117,7 @@ describe('Workbench — 侧边栏形态', () => {
   })
 
   it('点击侧栏项 emit rail-select，带的是 key 而不是 label', async () => {
-    const w = mount(Workbench, { props: { railItems: [rail({ key: 'agent', label: '会话' })] } })
+    const w = mount(Workbench, { props: { railItems: [rail({ key: 'agent', label: '智能体' })] } })
     await w.find('.nav-btn').trigger('click')
     expect(w.emitted('rail-select')).toEqual([['agent']])
   })
@@ -136,10 +136,10 @@ describe('Workbench — 侧边栏形态', () => {
 describe('Workbench — 中栏', () => {
   it('标题与动作行都渲染，动作行内容来自插槽', () => {
     const w = mount(Workbench, {
-      props: { title: '会话' },
+      props: { title: '智能体' },
       slots: { 'header-actions': '<button class="new-btn">新建</button>' },
     })
-    expect(w.find('.panel-title').text()).toBe('会话')
+    expect(w.find('.panel-title').text()).toBe('智能体')
     expect(w.find('.header-actions .new-btn').exists()).toBe(true)
   })
 

@@ -4,7 +4,7 @@
 //!
 //! - 单一端点（POST），客户端请求 JSON-RPC
 //! - 完整 `initialize` 握手（`initialize` → 响应 → `notifications/initialized`）
-//! - 服务端可返回 `Mcp-Agent-Id` 头，客户端后续请求需带上
+//! - 服务端可返回 `Mcp-Session-Id` 头，客户端后续请求需带上
 //! - `Accept: application/json, text/event-stream`
 //! - `protocolVersion` 协商
 //!
@@ -23,7 +23,7 @@
 //! ## 连接复用与缓存
 //!
 //! - 共享 `reqwest::Client`（连接池）
-//! - 复用 `Mcp-Agent-Id`（同一 server 多次调用共享 agent）
+//! - 复用 `Mcp-Session-Id`（同一 server 多次调用共享 MCP 会话）
 //! - 使用 cache 缓存 `discover_tools` 结果
 
 use super::manager::TestConnectionResult;
@@ -36,7 +36,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tracing::{debug, info, warn};
 
-/// MCP JSON-RPC 错误码：会话未找到（server 已清理）
+/// MCP JSON-RPC 错误码：智能体未找到（server 已清理）
 /// 业界常见值，server 端可能略有不同，我们做"错误信息包含"的模糊匹配。
 const AGENT_NOT_FOUND_CODE: i32 = -32000;
 
@@ -83,7 +83,7 @@ fn is_agent_expired(err: &super::types::JsonRpcError) -> bool {
 
 /// BUG-MR28：把 `McpServerConfig.headers` 合并到 reqwest RequestBuilder
 ///
-/// 标准头（`Content-Type` / `Accept` / `Mcp-Agent-Id`）由 client 内部管理，
+/// 标准头（`Content-Type` / `Accept` / `Mcp-Session-Id`）由 client 内部管理，
 /// 若用户在 `headers` 中配置了同名 key，记录 warning（保留 client 的标准值）。
 fn apply_custom_headers(
     mut req: reqwest::RequestBuilder,
@@ -161,7 +161,7 @@ impl super::manager::McpManager {
             .as_ref()
             .ok_or("http transport requires 'url' field")?;
         // 强制走新握手（不走 agent 缓存），保持测试独立性
-        self.agent_cache.remove(name).await;
+        self.session_cache.remove(name).await;
 
         // BUG-MR30/MR32：完整握手以获取 server_name/version/instructions
         let (mcp_session_id, server_name, server_version, instructions) =
@@ -201,7 +201,7 @@ impl super::manager::McpManager {
             Err(e) if e.contains("agent") || e.contains("-32000") => {
                 // 可能是 agent 失效：清缓存并重试一次
                 warn!(server = name, error = %e, "HTTP agent 疑似失效，尝试重新握手");
-                self.agent_cache.remove(name).await;
+                self.session_cache.remove(name).await;
                 self.call_tool_http_once(name, config, tool_name, args)
                     .await
             }
@@ -238,7 +238,7 @@ impl super::manager::McpManager {
 
         let mut req = build_request(&self.http_client, url, config, &call_request);
         if let Some(aid) = &mcp_session_id {
-            req = req.header("Mcp-Agent-Id", aid);
+            req = req.header("Mcp-Session-Id", aid);
         }
 
         let response = req
@@ -306,10 +306,10 @@ impl super::manager::McpManager {
             .await
             .map_err(|e| format!("initialize HTTP request failed: {e}"))?;
 
-        // 提取 agent id 头
+        // 提取 MCP session id 头（协议头，缺省不缓存）
         let mcp_session_id = response
             .headers()
-            .get("Mcp-Agent-Id")
+            .get("Mcp-Session-Id")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
 
@@ -348,13 +348,15 @@ impl super::manager::McpManager {
         });
         let mut req = build_request(&self.http_client, url, config, &notification);
         if let Some(aid) = &mcp_session_id {
-            req = req.header("Mcp-Agent-Id", aid);
+            req = req.header("Mcp-Session-Id", aid);
         }
         let _ = req.send().await; // 失败不阻断（server 可能不监听通知） // grep-audit-allow S-002-bonus: 通知类请求，server 可能不监听
 
         // 缓存 mcp_session_id
         if let Some(aid) = &mcp_session_id {
-            self.agent_cache.insert(name.to_string(), aid.clone()).await;
+            self.session_cache
+                .insert(name.to_string(), aid.clone())
+                .await;
         }
         // 记录最近协商协议版本，供 test_connection 读取
         self.negotiated_protocols
@@ -390,7 +392,7 @@ impl super::manager::McpManager {
         config: &McpServerConfig,
         url: &str,
     ) -> Result<Option<String>, String> {
-        if let Some(aid) = self.agent_cache.get(name).await {
+        if let Some(aid) = self.session_cache.get(name).await {
             debug!(server = name, "复用 mcp_session_id");
             return Ok(Some(aid));
         }
@@ -424,7 +426,7 @@ impl super::manager::McpManager {
 
             let mut req = build_request(&self.http_client, url, config, &list_request);
             if let Some(aid) = mcp_session_id {
-                req = req.header("Mcp-Agent-Id", aid);
+                req = req.header("Mcp-Session-Id", aid);
             }
 
             let response = req

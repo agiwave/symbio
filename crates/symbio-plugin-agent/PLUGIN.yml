@@ -13,7 +13,7 @@ shared_events: message.added, user.answer, agent.recall, scope.branch_selected, 
 
 # 授权行：`<主体>|<能力名 + 连接>|<可见域>`（scripts/facts/authz-rows.mjs 读取 →
 # crates/symbio-platform/src/sdk/authz/rows.gen.rs）。能力名的闭集住 governance::Capability。
-# 本插件声明的十个会话主体：主智能体 5 项；其余九行都是**比主智能体窄**的记录
+# 本插件声明的十个智能体主体：主智能体 5 项；其余九行都是**比主智能体窄**的记录
 # （窄行是唯一入口：未登记主体不派生任何能力）。
 principal_main: vap://agent/main|judge.intent+reply+define.work+produce.artifact+assign.work|thread_private
 principal_autonomous: vap://agent/autonomous|define.work|thread_private

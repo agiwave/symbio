@@ -18,7 +18,7 @@
   （styles/controls.css）：`rail-header` 插槽内容属宿主作用域，只有全局类才能命中。
 
   VDFS 的三栏页面 = AdrWorkbench 控件（components/adr）+ useAdr 数据逻辑
-  （绑定数据地址，自取左栏/中栏/详情）。规范：docs/003-design/009-VDFS规范.md。
+  （绑定数据地址，自取左栏/中栏/详情）。规范：docs/003-design/009-资源树规范.md。
 
   **列表为空且右栏正铺着新建详情**时中栏整栏收起（判据见 `showList`）。
 -->
@@ -116,7 +116,7 @@ export interface WorkbenchRailItem {
   /** 类别键（provider kind / 容器子类别 kind / VDFS 挂载名） */
   key: string
   label: string
-  /** 类别图标（后端节点自报的 `plugin_icon` 图标字符串；缺省兜底为文件夹） */
+  /** 类别图标（后端节点自报的 `icon` 图标字符串；缺省兜底为文件夹） */
   icon?: string | null
   /** 计数角标（0/undefined 不显示） */
   count?: number

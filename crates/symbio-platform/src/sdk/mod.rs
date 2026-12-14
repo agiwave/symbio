@@ -56,7 +56,7 @@ pub mod vdfs;
 /// 用例自己交的事件拼写与三张词表（DE-024 ）。
 ///
 /// 只在 `cfg(test)` 或 `test-fixtures` feature 下存在：生产拼写来自各 owner 的清单
-/// 生成物，本模块一份都不参与生产。会话、`actors` 与 `governance` 的用例共用同一份
+/// 生成物，本模块一份都不参与生产。智能体、`actors` 与 `governance` 的用例共用同一份
 /// 拼写，两份真源会让「同一性质两份结论」重演（那是  抽 `invariants::kernel`
 /// 时踩过的坑）。
 #[cfg(any(test, feature = "test-fixtures"))]

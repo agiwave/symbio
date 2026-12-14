@@ -79,7 +79,7 @@ describe('Onboarding 导航目标', () => {
     expect(beginModelSetup, '挂上监听：模型配好后引导要自动回到第 3 步').toHaveBeenCalled()
   })
 
-  it('★ 发第一条消息 = 推会话目录 + 记为已读（这一步之后引导结束）', async () => {
+  it('★ 发第一条消息 = 推智能体目录 + 记为已读（这一步之后引导结束）', async () => {
     const { dismiss } = arrange()
     const w = bench()
 

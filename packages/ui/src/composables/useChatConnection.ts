@@ -24,13 +24,13 @@ import { isWaitingStatus, synthesizeTypingChildren } from '@/registry/messageTyp
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
 
 export interface UseChatConnectionOptions {
-  /** 会话**完整 VDFS 地址**：store 键与所有资源动作的唯一落点，按原值使用。 */
+  /** 智能体**完整 VDFS 地址**：store 键与所有资源动作的唯一落点，按原值使用。 */
   agentAdr: string
   onSendComplete?: () => void
 }
 
 /**
- * 「会话恢复」注入键。
+ * 「智能体恢复」注入键。
  *
  * 用它取代 `'resume'` 字符串键：字符串键拼错时 `inject` 静默返回 undefined，
  * 只能在运行期以一个「点了没反应」的形式暴露；改用 symbol + `InjectionKey`
@@ -42,7 +42,7 @@ export interface UseChatConnectionOptions {
  */
 export const RESUME_KEY: InjectionKey<(payload: ResumePayload) => Promise<boolean>> = Symbol('chat-resume')
 
-/** 会话恢复载荷（retry_subtree/retry_compaction/retry/approve/reject/supply/answer 统一接口） */
+/** 智能体恢复载荷（retry_subtree/retry_compaction/retry/approve/reject/supply/answer 统一接口） */
 export interface ResumePayload {
   /** 恢复锚点：`retry_subtree` 指向用户轮锚；其它动作指向后端声明该动作的节点。
    *  前端只把后端给出的动作与稳定 id 交回，不推断业务类型。 */
@@ -63,14 +63,14 @@ export interface ResumePayload {
 
 export interface UseChatConnectionReturn {
   isLoading: ComputedRef<boolean>
-  /** 停止请求未回执，或已回执但会话仍在等待权威终态帧。 */
+  /** 停止请求未回执，或已回执但智能体仍在等待权威终态帧。 */
   isStopping: ComputedRef<boolean>
   /** 一次停止动作的可见反馈；只随动作边界变化，不随消息状态帧重复播报。 */
   stopNotice: ComputedRef<{ tone: 'info' | 'success' | 'error'; text: string } | null>
   isWaitingApproval: ComputedRef<boolean>
   isConnected: ComputedRef<boolean>
   messageTree: ComputedRef<ChatNode[]>
-  /** 发送一条消息。会话参数（智能体 / 模型 / 模式 / 风险等级）由后端按
+  /** 发送一条消息。智能体参数（智能体 / 模型 / 模式 / 风险等级）由后端按
    *  `agent.metadata` 解析——选择动作统一经智能体选项栏落库，故此处不透传。
    *
    * ⚠️ 它是**入队**：实现是向智能体地址发一次 `message.post` 动作，
@@ -111,7 +111,7 @@ export const SWITCH_BRANCH_KEY: InjectionKey<(mid: string, to: string) => void> 
  *
  * 三个方法都以 `mid` 为键、**不持智能体地址**：智能体地址由 composable 闭包持有
  * （`options.agentAdr`）——组件树里再传一份就会出现「两个来源」
- * （与 `RESUME_KEY` 的 `targetAgentAdr` 只用于跨会话路由同一条理由）。
+ * （与 `RESUME_KEY` 的 `targetAgentAdr` 只用于跨智能体路由同一条理由）。
  */
 export interface SkeletonLazySurface {
   /** 折叠态变化：收起 ⇒ 本地释放子树并记账；展开 ⇒ 已释放的按需重取 */
@@ -126,20 +126,20 @@ export interface SkeletonLazySurface {
 export const SKELETON_LAZY_KEY: InjectionKey<SkeletonLazySurface> = Symbol('chat-skeleton-lazy')
 
 /**
- * 「本会话放行」注入键 —— 把本会话的执行阈值抬到这次调用的风险档。
+ * 「本智能体放行」注入键 —— 把本智能体的执行阈值抬到这次调用的风险档。
  *
  * ## 为什么是一个独立动作，而不是 `RESUME_KEY` 的一个参数
  *
  * 两者写的是**两笔不同的事实**：`resume(approve)` 记的是「用户批了**这一次**」
- * （`authz.granted`，一次调用一笔），本动作记的是「这个会话的阈值从此是这一档」
- * （会话 metadata 的一个字段）。合成一个参数会让「点了批准」隐式携带「以后
+ * （`authz.granted`，一次调用一笔），本动作记的是「这个智能体的阈值从此是这一档」
+ * （智能体 metadata 的一个字段）。合成一个参数会让「点了批准」隐式携带「以后
  * 别问」——用户在审批卡上看不出这两件事被绑在一起。
  *
- * ## 为什么参数只有档位、没有会话 id
+ * ## 为什么参数只有档位、没有智能体 id
  *
- * 「本会话」由提供方闭包持有（与 `SkeletonLazySurface` 不持会话 id 同一条理由）：
- * 渲染器在消息树的任意深度，再传一份会话 id 就出现「两个来源」，而其中一个会是
- * 子智能体 id——那正好是「抬错了会话」的成因。
+ * 「本智能体」由提供方闭包持有（与 `SkeletonLazySurface` 不持智能体 id 同一条理由）：
+ * 渲染器在消息树的任意深度，再传一份智能体 id 就出现「两个来源」，而其中一个会是
+ * 子智能体 id——那正好是「抬错了智能体」的成因。
  *
  * ## 为什么叫「放行」而不是「设阈值」
  *
@@ -155,30 +155,30 @@ export const ALLOW_FOR_AGENT_KEY: InjectionKey<(risk: AgentRiskLevel) => Promise
  *
  * ## 为什么不是 `ALLOW_FOR_AGENT_KEY` 的另一种粒度
  *
- * 两者写的是**不同作用域的不同格**：本会话放行改会话 metadata 的 `risk_level`
- * （整档、只在这个会话里有效）；永久放行改 sandbox 插件按档案隔离保存的授权清单，
- * 同一档案下的后续会话共享，撤销在沙箱设置中进行。合成一个动作会让「这一次点击」
+ * 两者写的是**不同作用域的不同格**：本智能体放行改智能体 metadata 的 `risk_level`
+ * （整档、只在这个智能体里有效）；永久放行改 sandbox 插件按档案隔离保存的授权清单，
+ * 同一档案下的后续智能体共享，撤销在沙箱设置中进行。合成一个动作会让「这一次点击」
  * 的作用域变成一个参数，而用户看不出边界。
  *
  * ## 参数是 `(sandboxAdr, tool, risk)`
  *
  * `sandboxAdr` **只能来自渲染器当前审批卡的 `prompt.policy.sandbox_adr`**，不是用户选择，
- * 也不由提供方从当前会话设置推导；缺失 / 畸形绑定时必须拒绝写入且不得回落 `default`。
+ * 也不由提供方从当前智能体设置推导；缺失 / 畸形绑定时必须拒绝写入且不得回落 `default`。
  * `tool` 是能力名（canonical name），由审批卡原样回传，前端不做名字翻译。`risk` 是
  * 这次调用的风险档：上限抬到它，同档及以下从此不问；更高的档仍会审批。
  *
- * 会话 id 依旧由提供方闭包持有（与 `ALLOW_FOR_AGENT_KEY` 同一条理由）。
+ * 智能体 id 依旧由提供方闭包持有（与 `ALLOW_FOR_AGENT_KEY` 同一条理由）。
  */
 export const ALLOW_FOREVER_KEY: InjectionKey<
   (sandboxAdr: string, tool: string, risk: AgentRiskLevel) => Promise<void>
 > = Symbol('chat-allow-forever')
 
 /**
- * 多会话无状态 chat connection（v2 — 无 store 写入版）
+ * 多智能体无状态 chat connection（v2 — 无 store 写入版）
  *
  * ## 设计（重要变化）
  *
- * - **所有状态写入由全局消费端负责**，本 composable 不订阅任何通道：消息与会话
+ * - **所有状态写入由全局消费端负责**，本 composable 不订阅任何通道：消息与智能体
  *   运行态都走 `stores/agentTranscriptSync`（VDFS 变更消费端——两类地址共用
  *   一个 `seq` 计数器），落地口是 `stores/agents.ts`（`applyTranscriptMessages` /
  *   `applyAgentState`）。本 composable 只在**发起动作**时做乐观置位
@@ -191,9 +191,9 @@ export const ALLOW_FOREVER_KEY: InjectionKey<
  * ## 多实例共存
  *
  * - 每个 `ModelChatPanel` 调一次 `useChatConnection`，都只读 store，互不干扰
- * - 切换会话时 `:key="activeId"` 触发组件 remount，旧的 useChatConnection 销毁，
+ * - 切换智能体时 `:key="activeId"` 触发组件 remount，旧的 useChatConnection 销毁，
  *   新的 useChatConnection 创建；store 状态保持不变，UI 立即显示
- * - 多个 agent 并发时，消费端把每个会话的节点状态写入 store，
+ * - 多个 agent 并发时，消费端把每个智能体的节点状态写入 store，
  *   缩略卡 AgentCard 通过 store.agentStatuses 实时刷新
  *
  * ## 不再需要的旧机制
@@ -220,7 +220,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
 
   // ==================== 动作落点 ====================
   //
-  // 会话的输入全部表达为「对智能体地址的一次动作」：
+  // 智能体的输入全部表达为「对智能体地址的一次动作」：
   //
   //   send(msg)   → action(<A>, "message.post")     入队，空间空闲时自己消费
   //   abort()     → action(<A>, "agent.abort")    中止正在跑的那一轮
@@ -269,7 +269,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   //
   // 所以签名按子树归纳：自身字段 + 每个子节点的签名（子节点签名同样含它自己的
   // 子树）。任一后代变化 ⇒ 沿途祖先签名变化 ⇒ 这条路径换新对象 ⇒ 只重渲染这条
-  // 路径；其余子树引用不变，照旧跳过（优化不丢）。会话切换时整体失效。
+  // 路径；其余子树引用不变，照旧跳过（优化不丢）。智能体切换时整体失效。
   let nodeCacheAgent = ''
   const nodeCache = new Map<string, ChatNode>()
   function nodeSignature(
@@ -333,7 +333,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     // **分支收敛**先做：未选中那一支连同整棵子树不渲染（与后端
     // `branch_hide_unselected` 同一条判据）。排在「空壳叶子」之前是因为后者按
     // 「有没有子节点」判定容器——被藏掉的那一支还留在集合里时，它的根会被算成
-    // 有子的容器，两支并排画在会话流里。
+    // 有子的容器，两支并排画在智能体流里。
     const pruned = dropUnselectedBranches(filtered)
 
     // 识别「空内容叶子节点」：流模式下后端会先发一个 content 为空（如 "\n\n"）的占位叶子
@@ -380,7 +380,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     })
 
     // 判「是不是根」原来是 `visible.find(...)` —— 每个节点都要线性扫一遍，
-    // 整棵树 O(n²)；长会话（数千条）在流式期间每帧都要付一次。换成一次性建
+    // 整棵树 O(n²)；长运行智能体（数千条）在流式期间每帧都要付一次。换成一次性建
     // 好的 id 集合，查表 O(1)。
     const visibleIds = new Set(visible.map(m => m.id))
     const rootMessages = visible.filter(msg => {
@@ -482,14 +482,14 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     // （空白流 + working ⇒ `agentLive.needsTypingRow` 会补一条等待骨架）。
     //
     // 立即置为 working（让 UI 立即反映 send 已经发出）；
-    // 同时清空会话级错误：新一轮交互开始，上一次失败不再"最新"。
+    // 同时清空智能体级错误：新一轮交互开始，上一次失败不再"最新"。
     // 这是**乐观置位**，随后会被后端智能体节点的权威状态覆盖（零回读）。
     store.putStatus(agentAdr, { status: VDFS_STATUS_WORKING, activity: '处理中…', outcome: undefined })
     store.setAgentError(agentAdr, null)
     store.setAgentStatus(agentAdr, VDFS_STATUS_WORKING)
 
     if (!agentAdr) {
-      const errText = 'Send failed: 缺少完整会话地址'
+      const errText = 'Send failed: 缺少完整智能体地址'
       store.putStatus(agentAdr, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
       store.setAgentStatus(agentAdr, VDFS_STATUS_FAILED)
       store.setAgentError(agentAdr, errText)
@@ -502,8 +502,8 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       // 节点 → 请求体的换算住在服务层（`messagePostOf`）：界面层只持有 `ChatNode`，
       // 线上形状由契约决定。
       //
-      // ctx 带上会话自身的 workdir：后端把它作为 `start_turn` 回退链的第一档
-      // （`vdfs_host_ctx(ctx).get(WORKDIR)`），会话还没绑过 workdir 时它是唯一的来源。
+      // ctx 带上智能体自身的 workdir：后端把它作为 `start_turn` 回退链的第一档
+      // （`vdfs_host_ctx(ctx).get(WORKDIR)`），智能体还没绑过 workdir 时它是唯一的来源。
       await postToAgent(agentAdr, messagePostOf(outgoing), {
         workdir: store.getAgentWorkdir(agentAdr) ?? '',
         agent_adr: agentAdr,
@@ -515,9 +515,9 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       store.putStatus(agentAdr, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
       store.setAgentStatus(agentAdr, VDFS_STATUS_FAILED)
 
-      // 仅当没有任何 streaming/等待消息承载错误时，才落"会话级错误状态"（而非注入错误节点）：
-      // 否则助手根级骨架会在 bus Error 事件中带上错误，避免"根级节点 + 会话级"重复报错。
-      // 错误作为状态（不是消息树里的节点）展示在会话级错误条，许可重试（重新发送最后一条用户消息）。
+      // 仅当没有任何 streaming/等待消息承载错误时，才落"智能体级错误状态"（而非注入错误节点）：
+      // 否则助手根级骨架会在 bus Error 事件中带上错误，避免"根级节点 + 智能体级"重复报错。
+      // 错误作为状态（不是消息树里的节点）展示在智能体级错误条，许可重试（重新发送最后一条用户消息）。
       const hasStreaming = store.getAgentMessages(agentAdr).some(isInProgressMessage)
       if (!hasStreaming) {
         store.setAgentError(agentAdr, errText)
@@ -562,7 +562,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     }
 
     if (!agentAdr) {
-      reportErrors(['无法定位会话地址，请检查地址后重试'])
+      reportErrors(['无法定位智能体地址，请检查地址后重试'])
       return
     }
 
@@ -612,7 +612,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   function removeMessage(messageId: string) { markRemoved(messageId) }
 
   /**
-   * 会话恢复（retry_subtree/retry_compaction/retry/approve/reject/supply/answer）。
+   * 智能体恢复（retry_subtree/retry_compaction/retry/approve/reject/supply/answer）。
    *
    * 内部走**智能体地址上的动作**：`action(<A>, "agent.<动作>")`，载荷携带
    * `message_id` 指向恢复锚点——动作词就是 `ResumeAction` 的线上词形

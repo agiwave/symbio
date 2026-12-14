@@ -32,7 +32,7 @@ fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
     .expect("agent metadata");
 }
 
-/// 会话消息夹具：地址随 route 走，动作标识在 metadata 上。
+/// 智能体消息夹具：地址随 route 走，动作标识在 metadata 上。
 ///
 /// 旧约定的「地址放载荷 `path` 字段」已淘汰，夹具不再提供那条兜底——被调用方要
 /// 显式说明这是哪一类动作。
@@ -92,14 +92,14 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
     )
     .await
     .expect_err("must reject another parent's child");
-    assert!(error.contains("不属于父会话"));
+    assert!(error.contains("不属于父智能体"));
 }
 
 /// 平级智能体（没有 `parent_agent_adr`）可以接收投递：归属那一关放行。
 ///
 /// 判据取的是**下一关**的拒绝文案——本用例故意给空 route，于是它必然停在
 /// 「只允许 vdfs.write / message.post 或 agent.* 动作」。若归属校验仍然拦平级，错误会变成
-/// 「缺少父会话地址」，这条断言就红了：用后一关的拒绝证明前一关已过。
+/// 「缺少父智能体地址」，这条断言就红了：用后一关的拒绝证明前一关已过。
 #[tokio::test]
 async fn subagent_accepts_a_peer_agent_without_declared_parent() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -134,7 +134,7 @@ async fn subagent_accepts_a_peer_agent_without_declared_parent() {
     );
 }
 
-/// 投递动作也是合法的子会话启动动作（`agent_run` 的投递走 `message.post`）。
+/// 投递动作也是合法的子智能体启动动作（`agent_run` 的投递走 `message.post`）。
 ///
 /// 判据取的是**下一关**的拒绝文案：本用例给 `message.post` + 合法地址，于是闸放行后
 /// 停在归属校验（声明地址与目标不一致）——若动作闸仍然只认 `vdfs.write`，错误会是
@@ -338,7 +338,7 @@ fn routing_rejects_unknown_agent_scope() {
     )
     .expect("supervisor");
 
-    // 地址即 route，会话归属以 route 地址为准。
+    // 地址即 route，智能体归属以 route 地址为准。
     let missing_route = symbio_plugin_api::join_addr(&agent_addr_of("missing"), "inbox");
     let unknown = message(&missing_route);
     assert!(supervisor.agent_for(&unknown).is_err());
@@ -364,7 +364,7 @@ fn routing_rejects_unknown_agent_scope() {
 }
 
 #[test]
-fn routing_requires_a_declared_session_address_domain() {
+fn routing_requires_a_declared_agent_address_domain() {
     let temp = tempfile::tempdir().expect("tempdir");
     write_agent(&temp.path().join("agent/child"), "child", None);
     let supervisor = WorkerSupervisor::new(
@@ -379,15 +379,15 @@ fn routing_requires_a_declared_session_address_domain() {
         let request = message(&symbio_plugin_api::join_addr(root, path));
         assert_eq!(supervisor.agent_for(&request).expect("control route"), None);
     }
-    // agent 挂载子树内、但没落到任何会话目录的地址 ⇒ 请求会话不存在。
+    // agent 挂载子树内、但没落到任何智能体目录的地址 ⇒ 请求智能体不存在。
     let missing = message(&symbio_plugin_api::join_addr(
         &agent_addr_of("missing"),
         "inbox",
     ));
     let error = supervisor
         .agent_for(&missing)
-        .expect_err("outside every session address domain");
-    assert!(error.to_string().contains("请求会话不存在"), "{error}");
+        .expect_err("outside every agent address domain");
+    assert!(error.to_string().contains("请求智能体不存在"), "{error}");
 }
 
 #[test]
@@ -504,7 +504,7 @@ fn agent_reads_never_route_to_worker() {
     )
     .expect("supervisor");
 
-    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的
+    // 智能体读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的
     // 动作：资源路由 + action 标识，与 vdfs 读投影同口径留控制面。
     write_agent(&temp.path().join("agent/child"), "child", None);
     for action in [
@@ -543,7 +543,7 @@ fn nested_agent_addresses_route_to_the_leaf_worker() {
     )
     .expect("supervisor");
 
-    // 子智能体目录嵌在父会话的 agents/ 下；目标地址取**最深命中**的目录。
+    // 子智能体目录嵌在父智能体的 agents/ 下；目标地址取**最深命中**的目录。
     let nested = message(&symbio_plugin_api::join_addr(
         &agent_addr_of("child"),
         "inbox/item",
@@ -568,7 +568,7 @@ fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
     assert!(is_agent_delete(
         &json!({ "action": vdfs_delete::Request::ACTION_KEY })
     ));
-    // 会话动作（中止 / 重试）不是删除，仍进 worker
+    // 智能体动作（中止 / 重试）不是删除，仍进 worker
     assert!(!is_agent_delete(&json!({ "action": "agent.abort" })));
     assert!(!is_agent_delete(
         &json!({ "action": "agent.retry_subtree" })
@@ -588,10 +588,10 @@ fn delete_guard_accepts_the_address_as_route() {
 
     // 生产路由就是完整地址本身（方案形态）。删除守门必须先归一到声明根；
     // 漏掉这一步，删除会被送进 worker：worker 删掉自己的 epoch 后回执失败，
-    // 用户看到「会话尚未分配 worker epoch」但数据已经没了。
+    // 用户看到「智能体尚未分配 worker epoch」但数据已经没了。
     let targeted = message_target_addr(&addr).expect("resource address");
     assert!(agent_addr_in_root(&agent_root, &targeted));
-    // 会话的子路径不是删除目标（只认智能体节点地址本身）。
+    // 智能体的子路径不是删除目标（只认智能体节点地址本身）。
     let child_path = symbio_plugin_api::join_addr(&addr, "messages");
     assert!(!agent_addr_in_root(&agent_root, &child_path));
 }
@@ -682,7 +682,7 @@ async fn subagent_rejects_payload_targeting_another_agent() {
     )
     .await
     .expect_err("must reject another payload target");
-    assert!(error.contains("子会话启动地址的会话归属不一致"));
+    assert!(error.contains("子智能体启动地址的智能体归属不一致"));
     assert!(!supervisor
         .inner
         .workers

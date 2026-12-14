@@ -6,10 +6,10 @@
  *
  * 1. **模板渲染的是窗口，不是整棵树**——`messageTree` 有 100 条根节点时，DOM 里
  *    只该有首屏那几十张卡。这条一旦写错（漏了 `renderedRoots` 而仍 `v-for="node in messageTree"`），
- *    窗口逻辑全部存在但**一帧都没生效**，长会话照旧整铺。
+ *    窗口逻辑全部存在但**一帧都没生效**，长运行智能体照旧整铺。
  * 2. **「显示更早」是显式入口**：按钮上的数字就是还没铺出来的条数，铺到顶即消失。
  *    自动续拉（滚到顶就加载）不是这里的形态——那会把「往上翻」变成一场无限加载。
- * 3. **窗口条数与阅读位置是一对**：条数按会话记进 `agentUiState`，挂载时读回来；
+ * 3. **窗口条数与阅读位置是一对**：条数按智能体记进 `agentUiState`，挂载时读回来；
  *    位置走**离底距离**而不是 `scrollTop`（换算与算术由 `useChatScroll` 自己的测试钉，
  *    本文件把「面板调的是哪一个」钉住——写错成 `scrollTop` 时窗口一起就错位了）。
  * 4. **展开时补的是「新插入的高度」这一笔账**：补少了视线被推走，补两倍（浏览器的
@@ -92,7 +92,7 @@ vi.mock('@/composables/useChatScroll', async () => {
     isUserAtBottom: ref(true),
     scrollToBottom: vi.fn(),
     scrollToGap: vi.fn(),
-    // 离底 321px：面板不该知道像素怎么来的，只该把它原样存进按会话的状态
+    // 离底 321px：面板不该知道像素怎么来的，只该把它原样存进按智能体的状态
     gapFromBottom: vi.fn(() => 321),
     handleScroll: vi.fn(),
     smartScroll: vi.fn(),
@@ -182,7 +182,7 @@ describe('ModelChatPanel 渲染窗口', () => {
     expect(earlierButton(), '还有更早的 ⇒ 必须给显式入口').not.toBeNull()
   })
 
-  it('不足首屏条数 ⇒ 全铺且不给入口（空会话与短会话不该看到一个死按钮）', async () => {
+  it('不足首屏条数 ⇒ 全铺且不给入口（空智能体与短对话不该看到一个死按钮）', async () => {
     chatStub().messageTree.value = roots(5)
     panel()
     await w!.vm.$nextTick()
@@ -191,7 +191,7 @@ describe('ModelChatPanel 渲染窗口', () => {
     expect(earlierButton()).toBeNull()
   })
 
-  it('★ 点一次「显示更早」多铺一批，并**把条数记进按会话的状态**（它与离底距离是一对）', async () => {
+  it('★ 点一次「显示更早」多铺一批，并**把条数记进按智能体的状态**（它与离底距离是一对）', async () => {
     chatStub().messageTree.value = roots(100)
     panel()
     await w!.vm.$nextTick()
@@ -297,7 +297,7 @@ describe('ModelChatPanel 展开更早时的视线补偿', () => {
 })
 
 describe('ModelChatPanel 阅读位置的还原与记录', () => {
-  it('无记录 ⇒ 贴底（新会话不该落在上一条会话的位置上）', async () => {
+  it('无记录 ⇒ 贴底（新智能体不该落在上一条智能体的位置上）', async () => {
     chatStub().messageTree.value = roots(3)
     panel()
     await w!.vm.$nextTick()
@@ -317,7 +317,7 @@ describe('ModelChatPanel 阅读位置的还原与记录', () => {
     expect(scrollStub().handleScroll).toHaveBeenCalledTimes(1)
   })
 
-  it('滚动时把**离底距离**写进按会话的状态（不是 scrollTop——窗口起点会变，从顶部量的数下次对不上）', async () => {
+  it('滚动时把**离底距离**写进按智能体的状态（不是 scrollTop——窗口起点会变，从顶部量的数下次对不上）', async () => {
     chatStub().messageTree.value = roots(3)
     panel()
     await w!.find('.column-body').trigger('scroll')

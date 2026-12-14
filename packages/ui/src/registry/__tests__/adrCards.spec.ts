@@ -160,14 +160,14 @@ describe('cardTagsOf', () => {
 })
 
 describe('cardIconOf', () => {
-  it('只读后端 plugin_icon，与 kind / name 无关', () => {
+  it('只读后端 icon，与 kind / name 无关', () => {
     const svg = '<path d="M1 1L2 2"/>'
-    expect(cardIconOf(node({ access: DIR, kind: 'unknown', name: 'unknown', plugin_icon: svg }))).toBeTruthy()
+    expect(cardIconOf(node({ access: DIR, kind: 'unknown', name: 'unknown', icon: svg }))).toBeTruthy()
     expect(cardIconOf(node({ access: DIR, kind: 'subagent', name: 'whatever' }))).toBeUndefined()
   })
 
-  it('未声明 plugin_icon → undefined（由卡片决定兜底，不画错图）', () => {
+  it('未声明 icon → undefined（由卡片决定兜底，不画错图）', () => {
     expect(cardIconOf(node({ access: DIR, kind: 'subagent', name: 'whatever' }))).toBeUndefined()
-    expect(cardIconOf(node({ plugin_icon: 'agent' }))).toBeUndefined()
+    expect(cardIconOf(node({ icon: 'agent' }))).toBeUndefined()
   })
 })

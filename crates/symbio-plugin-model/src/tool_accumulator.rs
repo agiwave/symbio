@@ -45,7 +45,7 @@ struct AccumulatedToolCall {
     /// provider 原始 `tool_call_id`（wire id）。供应商未返回（或全空白）时为 `None`，
     /// 此时请求构建回退用节点 id。
     id: Option<String>,
-    /// 消息节点 id：**首个增量到达时分配**，会话内唯一。
+    /// 消息节点 id：**首个增量到达时分配**，智能体内唯一。
     ///
     /// 许多 OpenAI 兼容网关**跨轮复用** `call_0` / `call_xxx` 这类短 id；若直接把
     /// wire id 当节点 id，第二轮的同 id 工具调用会更新到第一轮的老节点（后端
@@ -117,7 +117,7 @@ impl RoundToolCallAccumulator {
     /// 处理一片工具调用增量。
     ///
     /// 返回 `(node_id, wire_id, accumulated_args, name, snapshot_required)`：
-    /// - `node_id`：消息节点 id（**首个增量分配，会话内唯一**）——流式帧与落库都用它；
+    /// - `node_id`：消息节点 id（**首个增量分配，智能体内唯一**）——流式帧与落库都用它；
     /// - `wire_id`：provider 的原始 tool_call_id（未提供时等于 `node_id`）——
     ///   仅在构建 LLM 请求包时使用；
     /// - `accumulated_args`：**迄今累积**的参数 JSON；
@@ -194,7 +194,7 @@ impl RoundToolCallAccumulator {
     /// 当前已开启的调用数（新建过节点的 idx 个数）。
     ///
     /// 为什么暴露它：**单响应工具调用数上限**（`MAX_TOOL_CALLS_PER_RESPONSE`）的
-    /// 判据。`6cf9520d` 号会话里模型在**一次响应**内流式输出了 56 个工具调用
+    /// 判据。`6cf9520d` 号智能体里模型在**一次响应**内流式输出了 56 个工具调用
     /// （同一次复读里 9 个调用原样复读 6 遍，参数与 `tool_call_id` 全部唯一——不是解析
     /// 错乱，是生成端真发了 56 个），批执行器要等流结束才开工 ⇒ 60 余秒内一个
     /// 结果都没有，用户视角即「工具永远不闭合的死循环」，最终手动终止。

@@ -3,7 +3,7 @@
  *
  * ## 为什么有这个模块
  *
- * 会话在 VDFS 上的地址是 `<挂载目录>/<aid>/<集合段>/<项 id>`。挂载目录的段名与
+ * 智能体在 VDFS 上的地址是 `<挂载目录>/<aid>/<集合段>/<项 id>`。挂载目录的段名与
  * 集合段的段名都由后端 provider 决定（挂载段 = `PLUGIN_ID_AGENT`，转写段 =
  * `SEG_MESSAGES`，收件箱段 = `SEG_INBOX`），前端**不该**把它们写进自己的地址
  * 模板——写进去就是一份第二真相。
@@ -11,18 +11,18 @@
  * 三者都能从数据里认出来，不需要任何字面量：
  * - **挂载目录**：composite 把各 provider **根节点自述里的 `new_type`** 挂到了
  *   挂载点节点上（`plugins/composite/vdfs.rs` 的 `dir_node_full`——它向 provider
- *   发一次 `Stat("")` 取 `new_type`），会话 provider 声明的是
+ *   发一次 `Stat("")` 取 `new_type`），智能体 provider 声明的是
  *   `AdrNewType::new(VDFS_EXT_AGENT, …)` ⇒ 列虚拟根，找 `new_type.ext`
  *   等于 `'agent'` 的子节点即可。
  * - **集合段**：智能体内部的子目录里，转写列表的 `seg` 是 `VDFS_SEG_VALUE_MESSAGES`、
  *   收件箱的 `seg` 是 `VDFS_SEG_VALUE_INBOX`（稳定 ASCII 协议词，与展示名解耦）
- *   ⇒ 列任一会话，找 `seg` 命中的子节点。
+ *   ⇒ 列任一智能体，找 `seg` 命中的子节点。
  *
  * ## 挂载目录**不是唯一的一份**，因此按它缓存
  *
  * 子智能体空间（`agent/<id>/…`）是一棵**完整的子树**，内部有自己的 `agent`
- * 挂载（`agent/<id>/agent`）。于是「会话住在哪个空间」是地址的一部分——
- * 只缓存一份全局挂载目录会让子空间的会话**既送不进也收不到**（它的变更地址
+ * 挂载（`agent/<id>/agent`）。于是「智能体住在哪个空间」是地址的一部分——
+ * 只缓存一份全局挂载目录会让子空间的智能体**既送不进也收不到**（它的变更地址
  * 匹配不上那个前缀）。本模块因此按挂载目录缓存方案，而不是全局一份。
  *
  * `ensureAgentMountDir()` 仍是**默认**入口（根清单里那份），现有只碰根空间的
@@ -30,18 +30,18 @@
  *
  * ## 两者**可解析性不同**，因此分开缓存
  *
- * 挂载目录只依赖根清单，**永远解析得到**；集合段在智能体内部，**至少要有一个会话**
- * 才能推导（且解析的是「挂载目录级」的事实，同一挂载下所有会话同形）。所以
+ * 挂载目录只依赖根清单，**永远解析得到**；集合段在智能体内部，**至少要有一个智能体**
+ * 才能推导（且解析的是「挂载目录级」的事实，同一挂载下所有智能体同形）。所以
  * `ensureAgentMountDir()` 与 `ensureAgentScheme()` 是两个入口：只碰智能体叶子
- * 的操作（列清单 / 读会话 / 删会话 / 改 metadata）用前者，在零会话的全新环境里
+ * 的操作（列清单 / 读智能体 / 删智能体 / 改 metadata）用前者，在零智能体的全新环境里
  * 照样能跑；碰集合的操作（清空 / 删消息 / 改消息 / 发言）用后者。
  *
  * ## 已知代价（写清楚，别把它当成免费）
  *
  * 解析要列目录（IPC），因此存在一段**引导窗口**：应用刚起来、还没拿到智能体清单时
  * 集合段尚未解析，此间到达的转写变更无法路由（会被跳过）。写死常量时不存在这个
- * 窗口。影响被压到最小——`MainLayout` 启动即触发解析，`refreshList` 拿到会话后
- * 再补一次，新建会话后也补一次；而引导窗口内没有任何会话被展示。
+ * 窗口。影响被压到最小——`MainLayout` 启动即触发解析，`refreshList` 拿到智能体后
+ * 再补一次，新建智能体后也补一次；而引导窗口内没有任何智能体被展示。
  */
 
 import { listAdr, statAdr } from './adr'
@@ -61,10 +61,10 @@ import { logger } from '@/utils/logger'
 
 const MODULE_TAG = 'vdfs-scheme'
 
-/** 零会话是合法状态；调用方等首个会话出现后再解析集合段。 */
+/** 零智能体是合法状态；调用方等首个智能体出现后再解析集合段。 */
 export class NoAgentForSchemeError extends Error {
   constructor(mountDir: string) {
-    super(`集合段未解析：${mountDir} 下没有任何会话可供推导`)
+    super(`集合段未解析：${mountDir} 下没有任何智能体可供推导`)
     this.name = 'NoAgentForSchemeError'
   }
 }
@@ -75,7 +75,7 @@ export class NoAgentForSchemeError extends Error {
  * 后端两种口径都出现过：挂载点节点给的是段名（`agent`，相对于根），
  * 智能体节点给的是展示全路径（`<根>/agent/abc`）。一律按「已是全路径则直接用，
  * 否则按父地址拼」处理——不加这道判断就会拼出 `<根>/<根>/agent/…`
- * （真实事故：读取会话转写直接 404）。
+ * （真实事故：读取智能体转写直接 404）。
  */
 function fullAddr(parent: string, node: { path?: string; name: string }): string {
   const p = node.path
@@ -104,10 +104,10 @@ export function resetAdrAgentScheme(): void {
 }
 
 /**
- * 智能体挂载目录（幂等、带缓存）。零会话时也能解析——它只依赖根清单。
+ * 智能体挂载目录（幂等、带缓存）。零智能体时也能解析——它只依赖根清单。
  *
  * @throws 根清单里没有声明「可新建 `ext = agent`」的子节点时抛错
- *   （那是会话 provider 没注册，属实打实的配置问题）。
+ *   （那是智能体 provider 没注册，属实打实的配置问题）。
  */
 /**
  * 在根清单里按「可新建类型的**呈现扩展名**」认出挂载目录；认不出返回 `null`。
@@ -141,7 +141,7 @@ export async function findMountDirByNewTypeExt(ext: string): Promise<string | nu
  *
  * @returns `true` / `false` = 后端明确回答；`null` = 读不到自述（IPC 抖动 / 节点刚
  *   被删）。调用方**不得**把 `null` 当成 `false`——「读不到」不等于「不是」，
- *   据此否决会让一次抖动就把正常会话显示成不可用。
+ *   据此否决会让一次抖动就把正常智能体显示成不可用。
  */
 export async function isAgentMountDir(addr: string): Promise<boolean | null> {
   if (!addr) return false
@@ -162,10 +162,10 @@ export async function isAgentMountDir(addr: string): Promise<boolean | null> {
 const AGENT_SPACE_MAX_DEPTH = 8
 
 /**
- * 某个**会话条目**属于哪个智能体挂载目录（会话空间）。
+ * 某个**智能体条目**属于哪个智能体挂载目录（智能体空间）。
  *
- * 为什么地址里的一段前缀不够：会话可以嵌在**另一个智能体内部**——子智能体的地址是
- * `<挂载目录>/<父会话>/subagent/<子>`，它和父会话住在**同一个空间**里，只是
+ * 为什么地址里的一段前缀不够：智能体可以嵌在**另一个智能体内部**——子智能体的地址是
+ * `<挂载目录>/<父智能体>/subagent/<子>`，它和父智能体住在**同一个空间**里，只是
  * 寻址路径长了两段。若把「父目录」当成空间（机械切分地址末两段
  * 就是这样），后续每一次寻址（清单 / 转写 / 收件箱 / 工作目录 / 发消息）都会
  * 按一个**不存在的空间**拼，得到一串「智能体内部不存在该路径」「没有 seg=messages
@@ -200,7 +200,7 @@ export async function ensureAgentMountDir(): Promise<string> {
     // 挂载点」，也可能是「列目录失败了」。两种都说出来——只报前一种会让人去查
     // 后端注册，而真正的故障在网络 / IPC。
     throw new Error(
-      `会话挂载点未找到：根目录下没有声明可新建 ${VDFS_EXT_AGENT} 的子节点` +
+      `智能体挂载点未找到：根目录下没有声明可新建 ${VDFS_EXT_AGENT} 的子节点` +
         `（根清单为空或列目录失败——后者会被 listAdr 吞成空列表，见 services/adr.ts）`,
     )
   }
@@ -215,8 +215,8 @@ export async function ensureAgentMountDir(): Promise<string> {
  * `mountDir` 省略 = 默认挂载目录（[`ensureAgentMountDir`]）——即根空间那份，
  * 与从前逐字节一致。子智能体空间传 `agent/<id>/agent`。
  *
- * @throws 该挂载目录下没有任何会话可供推导集合段时抛错。此时也不可能有转写事件，
- *   调用方（新建会话后 / 清单刷新后 / 进入子空间后）补一次即可。
+ * @throws 该挂载目录下没有任何智能体可供推导集合段时抛错。此时也不可能有转写事件，
+ *   调用方（新建智能体后 / 清单刷新后 / 进入子空间后）补一次即可。
  */
 export async function ensureAgentScheme(mountDir?: string): Promise<AdrAgentScheme> {
   const dir = mountDir ?? (await ensureAgentMountDir())
@@ -233,7 +233,7 @@ export async function ensureAdrAgentScheme(): Promise<AdrAgentScheme> {
 }
 
 /**
- * 集合段：列一个会话的内部子项，取 `seg` 命中 `VDFS_SEG_VALUE_MESSAGES` /
+ * 集合段：列一个智能体的内部子项，取 `seg` 命中 `VDFS_SEG_VALUE_MESSAGES` /
  * `VDFS_SEG_VALUE_INBOX` 的那两个。
  *
  * 按 `seg`（场景语义）而不是名字——段名是**展示名**（可能随文案调整），`seg`
@@ -250,7 +250,7 @@ async function resolveSegs(mountDir: string): Promise<{ messagesSeg: string; inb
     throw new NoAgentForSchemeError(mountDir)
   }
   const agentPath = fullAddr(mountDir, first)
-  // 段目录在导航里是隐藏的（转写已在会话正文显示，收件箱是内部机制），因此这一次
+  // 段目录在导航里是隐藏的（转写已在智能体正文显示，收件箱是内部机制），因此这一次
   // list 要带 `withHidden`：导航问「有什么可浏览」，发现问「这一段叫什么」——
   // 后者只能看清单，隐藏只挡前者。
   const children =

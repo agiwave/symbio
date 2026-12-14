@@ -46,7 +46,7 @@ fn trivial_spec_is_the_s01_baseline() {
 ///
 /// 挡的是「口径分叉」：能力名（`Capability::AssignWork`）若在插件侧再抄一份表，
 /// 改一处即静默错位，而错位方向是**放行**（fail-open）。四个主体覆盖
-/// 登记行（会话 / 对等 / 抢占判定者）与未登记的 `agent/<id>`（表里没有行 ⇒ 全拒）。
+/// 登记行（智能体 / 对等 / 抢占判定者）与未登记的 `agent/<id>`（表里没有行 ⇒ 全拒）。
 #[test]
 fn spec_judgment_agrees_with_matrix_predicate_for_every_principal_shape() {
     use crate::sdk::authz::{production_matrix, PRINCIPAL_MAIN, PRINCIPAL_PEER, PRINCIPAL_REFLEX};

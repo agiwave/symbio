@@ -18,13 +18,13 @@
 //!             资源信号（无载荷：标题 / metadata 等，与本轮渲染无关，丢弃）
 //! ```
 //!
-//! 归属由信封的 `path` 给出（`<根>/agent/<aid>/…`）：订阅一次覆盖所有会话，
-//! 切会话不必重连。单一 FIFO 给出顺序保证：后端在「清在途 → 复位 is_working」
-//! **之后**才发运行态帧，「会话离开 working」因此蕴含本轮全部消息帧已在它之前
+//! 归属由信封的 `path` 给出（`<根>/agent/<aid>/…`）：订阅一次覆盖所有智能体，
+//! 切智能体不必重连。单一 FIFO 给出顺序保证：后端在「清在途 → 复位 is_working」
+//! **之后**才发运行态帧，「智能体离开 working」因此蕴含本轮全部消息帧已在它之前
 //! 落地——不需要流内序号，也不需要跨通道推理。
 //!
 //! **这条推理不成立**：消息与智能体运行态分属两条通道时，两者的到达顺序没有
-//! 机制保证，「会话报不忙」推不出「本轮消息都已终态」，前端因此挂过一张宽限期复查
+//! 机制保证，「智能体报不忙」推不出「本轮消息都已终态」，前端因此挂过一张宽限期复查
 //! 的兜底网。根因是把「数据的属性」当成了「传输的属性」——顺序由单一订阅连接给出，
 //! 不由帧里的序号给出。
 //!
@@ -66,14 +66,14 @@ use crate::transport_metrics::{FrameClass, TransportMetrics};
 /// 单轮等待上限。取一个远大于真实模型耗时的值，只在「后端彻底无响应」时兜底失败。
 const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
 
-// 会话新建类型词、发送动作、中止结局词与自动模式词由 `crate::protocol`
+// 智能体新建类型词、发送动作、中止结局词与自动模式词由 `crate::protocol`
 // 单点定义：CLI 只持有一份协议词表（M-010），不持有智能体内部地址段。
 use crate::protocol::{AGENT_CREATE_EXT, OUTCOME_ABORTED};
 
 /// 留痕开关（`SYMBIO_ROUTE_LOG=1`）：出站 `route` 与**入站变更帧**都打到 stderr。
 ///
 /// CLI 走**进程内**路由，没有前端那层的 `Start routing`
-/// （`crates/symbio-plugin-gateway/src/plugin.rs`），于是「一次会话到底发了多少请求」在 CLI
+/// （`crates/symbio-plugin-gateway/src/plugin.rs`），于是「一次智能体到底发了多少请求」在 CLI
 /// 上无处可查——排查多余 IPC 只能靠它。与 `SYMBIO_LOG` 同一套约定：默认关闭，
 /// 逐行输出走 stderr（与 stdout 的正文分流，`2>&1 | grep '^\[route\]'` 即可统计）。
 ///
@@ -94,7 +94,7 @@ fn route_log_enabled() -> bool {
 /// 消息 / 智能体运行态 / 资源信号共用这条频道（见模块文档）；单一 FIFO 给出
 /// 顺序保证，调用侧不必 `select!` 多条连接，也不必做任何跨通道的顺序推理。
 pub enum Frame {
-    /// 一条数据变更。会话归属由 `path` 给出（`<根>/agent/<aid>/…`），
+    /// 一条数据变更。智能体归属由 `path` 给出（`<根>/agent/<aid>/…`），
     /// 语义全在 `data` 的字段上（信封没有操作枚举）。
     Change(Box<VdfsChange>),
     /// 背压标记：后端明示「你可能漏了变更」。唯一恢复路径是整份重读，
@@ -143,22 +143,22 @@ pub struct SymbioClient {
     host: Arc<RuntimeHost>,
     /// `vdfs` 频道的下行帧（见 [`Frame`]）
     events: mpsc::UnboundedReceiver<Frame>,
-    /// 当前会话的完整可路由地址
+    /// 当前智能体的完整可路由地址
     pub agent_adr: String,
-    /// 会话工作目录（绝对路径字符串）
+    /// 智能体工作目录（绝对路径字符串）
     pub workdir: String,
     /// 模型配置完整地址；None = 使用 model owner 的有效默认配置
     pub model_adr: Option<String>,
-    /// 会话运行模式
+    /// 智能体运行模式
     pub mode: String,
     /// 可选发言主体完整地址
     pub principal_adr: Option<String>,
-    /// VDFS 根地址（仅用于发现可创建会话的挂载目录，不用于解析已有智能体地址）
+    /// VDFS 根地址（仅用于发现可创建智能体的挂载目录，不用于解析已有智能体地址）
     root_addr: String,
     /// 本机传输读数（进程内诊断；见 `transport_metrics`）
     metrics: Arc<TransportMetrics>,
     /// 本端运行选项自上次 `ensure_agent` 以来变过 —— 置位则**下一次发送前**
-    /// 先补写会话 metadata。见 `switch_model_adr`。
+    /// 先补写智能体 metadata。见 `switch_model_adr`。
     ///
     /// 只在「改选项」这条路上置位：启动期与 `switch_agent` 各自已落库一次，
     /// 故初值为 `false`。若初值为 `true`，REPL 的第一轮发送就会凭空多出一趟写入。
@@ -191,11 +191,11 @@ impl SymbioClient {
         //
         // 与前端同构（`services/eventBus.ts` 的 `subscribe({ kind: 'vdfs' })`）。
         // 单一订阅连接 = 单一 FIFO：后端在「清在途 → 复位 is_working」**之后**才发
-        // 运行态帧，因此「会话离开 working」蕴含本轮全部消息帧已在它之前落地——
+        // 运行态帧，因此「智能体离开 working」蕴含本轮全部消息帧已在它之前落地——
         // 顺序由通道给，不需要流内序号，也不需要跨通道推理。
         //
         // 后端**广播**给全部订阅者，归属由信封的 `path` 给出（`<根>/agent/<aid>/…`）：
-        // 订阅一次覆盖所有会话，切会话不必重连。
+        // 订阅一次覆盖所有智能体，切智能体不必重连。
         let mut stream = host.subscribe().await?;
 
         // 一个转发任务：解包后送进无界通道，主逻辑只面对 [`Frame`]。
@@ -219,7 +219,7 @@ impl SymbioClient {
         let mut client = Self {
             host,
             events,
-            // 新建会话时先由 ensure_agent 创建并从写回执取得完整地址。
+            // 新建智能体时先由 ensure_agent 创建并从写回执取得完整地址。
             agent_adr: agent_adr.unwrap_or_default(),
             workdir,
             model_adr,
@@ -248,7 +248,7 @@ impl SymbioClient {
     /// metadata 上的动作标识（契约类型的 `ACTION_KEY`；无载荷路由传空串即不落标记）。
     /// `addr` 是本次调用针对的**节点地址**（仅 vdfs 有）。留痕带上它是为了让
     /// 「同一个动作上到底做了哪一件事」在 stderr 里可分辨——`vdfs.write` 同时承担
-    /// 「写会话 metadata」与「写收件箱」，只有动作名的痕迹会把两者算成一件。
+    /// 「写智能体 metadata」与「写收件箱」，只有动作名的痕迹会把两者算成一件。
     async fn route<T: serde::Serialize>(
         &self,
         path: &str,
@@ -333,7 +333,7 @@ impl SymbioClient {
             .ok_or_else(|| "虚拟根未声明可创建 agent 的挂载目录".to_string())
     }
 
-    /// 创建或更新当前会话。未提供地址时先发现智能体挂载目录，再采用写回执中的
+    /// 创建或更新当前智能体。未提供地址时先发现智能体挂载目录，再采用写回执中的
     /// 完整 `adr`；已有地址则原样写入该节点。
     pub async fn ensure_agent(&mut self) -> Result<(), String> {
         let mut metadata = serde_json::Map::new();
@@ -370,7 +370,7 @@ impl SymbioClient {
         if let Some(err) = resp.get("error").and_then(Value::as_str) {
             if !err.is_empty() {
                 self.metrics.note_error_payload();
-                return Err(format!("会话初始化未成功: {err}"));
+                return Err(format!("智能体初始化未成功: {err}"));
             }
         }
         if creating {
@@ -379,7 +379,7 @@ impl SymbioClient {
                 .and_then(Value::as_str)
                 .filter(|adr| !adr.is_empty())
                 .map(str::to_string)
-                .ok_or_else(|| format!("会话创建未返回完整地址：{resp}"))?;
+                .ok_or_else(|| format!("智能体创建未返回完整地址：{resp}"))?;
         }
         Ok(())
     }
@@ -395,15 +395,15 @@ impl SymbioClient {
     /// 切换 Provider（下次发送即生效，无需重建连接）。
     ///
     /// 落库推迟到**下一次发送**（`ask` 见 `options_dirty`）：`model_adr` 描述的是
-    /// **会话级事实**（这个会话用哪个模型配置），
-    /// 它的落点是会话 metadata，不是某条消息的写体。置脏而不是立刻写，是为了让
+    /// **智能体级事实**（这个智能体用哪个模型配置），
+    /// 它的落点是智能体 metadata，不是某条消息的写体。置脏而不是立刻写，是为了让
     /// 「开着 REPL 连续切几次」只落最后一次。
     pub fn switch_model_adr(&mut self, model_adr: Option<String>) {
         self.model_adr = model_adr;
         self.options_dirty = true;
     }
 
-    /// 切换下一轮写入会话 metadata 的发言主体完整地址。
+    /// 切换下一轮写入智能体 metadata 的发言主体完整地址。
     pub fn switch_principal_adr(&mut self, principal_adr: Option<String>) {
         self.principal_adr = principal_adr;
         self.options_dirty = true;
@@ -418,7 +418,7 @@ impl SymbioClient {
     ///
     /// ## 两类变更各司其职（同一条订阅、单一 FIFO）
     ///
-    /// 会话是**容器**，其下是若干**并列的集合**（消息 / 子智能体 / 记忆 / 工作目录，
+    /// 智能体是**容器**，其下是若干**并列的集合**（消息 / 子智能体 / 记忆 / 工作目录，
     /// 后续还会有任务列表、请求队列……），地址形状统一为 `<aid>/<集合段>/<项 id>`，
     /// **身份就是地址末段**：
     ///
@@ -428,7 +428,7 @@ impl SymbioClient {
     /// - **智能体运行态**（落点 = 智能体节点自身 `<aid>`）：**本轮结束的唯一判据**，见下。
     ///
     /// 同一条订阅是**必要条件**：订阅连接是单一 FIFO，后端在「清在途 → 复位
-    /// `is_working`」**之后**才发运行态帧，因此「会话离开 working」蕴含本轮
+    /// `is_working`」**之后**才发运行态帧，因此「智能体离开 working」蕴含本轮
     /// 全部消息帧已交到渲染器手上——顺序是通道给的，不是调度巧合。
     ///
     /// ## 为什么结束判据只能看智能体节点
@@ -445,20 +445,20 @@ impl SymbioClient {
         r.begin_turn();
         self.metrics.note_round();
 
-        // 本端选项自上次落库以来变过，才先把它们落成会话 metadata。
+        // 本端选项自上次落库以来变过，才先把它们落成智能体 metadata。
         //
         // `agent/chat/send` 已随输入面双轨退役，
         // 收件箱写入面**不承载运行选项**。从前「随请求携带 provider / mode /
-        // risk」的语义因此改走会话 metadata——而 metadata 本就是这三项的**唯一**写入
-        // 落点（ 理由 1：同一件会话级事实有两个 owner 正是双轨期的病）。
-        // 从前那条注释写的「即便会话元数据被外部改写，本次发送依然生效」是**刻意**的
+        // risk」的语义因此改走智能体 metadata——而 metadata 本就是这三项的**唯一**写入
+        // 落点（ 理由 1：同一件智能体级事实有两个 owner 正是双轨期的病）。
+        // 从前那条注释写的「即便智能体元数据被外部改写，本次发送依然生效」是**刻意**的
         // 调用级覆盖意图；它没有被否决，否决的是把它寄托在消息写体上——覆盖仍在下一次
-        // 发送前生效（本段就是），只是落点是会话而不是消息。
+        // 发送前生效（本段就是），只是落点是智能体而不是消息。
         //
         // 于是「改了就落、没改不落」：`ensure_agent` 是同一次相对帧下的 **upsert**，
         // 而每轮都写一遍只会让一轮对话多出一趟与内容无关的写入。
         //
-        // 启动期与切会话时已各落一次（见 `connect` / `switch_agent`），故初值为
+        // 启动期与切智能体时已各落一次（见 `connect` / `switch_agent`），故初值为
         // `false`；REPL 内改选项（`switch_model_adr` / `switch_principal_adr`）把它置脏。
         if self.options_dirty {
             self.ensure_agent().await?;
@@ -483,8 +483,8 @@ impl SymbioClient {
             }
         }
 
-        // 收件箱写路径在 worker 内自行开轮、收轮并投影；CLI 只等事件总线的会话状态收敛，
-        // 不在控制面打开同一会话的 WAL（那会与 worker 的写者令牌冲突）。
+        // 收件箱写路径在 worker 内自行开轮、收轮并投影；CLI 只等事件总线的智能体状态收敛，
+        // 不在控制面打开同一智能体的 WAL（那会与 worker 的写者令牌冲突）。
 
         // 本轮的业务错误（失败结局的 `error`）。**不预置初值**：循环的每个出口都在
         // 赋值之后 `break`，预置一个 `None` 只会是"赋值了但没人读"的死写。
@@ -508,9 +508,9 @@ impl SymbioClient {
                 //
                 // 消息正文已打印、不可回收，但**运行态可恢复**——它是一次 `stat`
                 // 就能取回的当前值。少了这一步，「漏掉收尾帧」就退化成静默挂起：
-                // 会话早已结束，CLI 却一直等到 `ROUND_TIMEOUT` 才报错。
+                // 智能体早已结束，CLI 却一直等到 `ROUND_TIMEOUT` 才报错。
                 // 回读一次是**有代价的**，因此它只挂在「后端明示漏帧」这个信号上，
-                // 而不是挂在每一帧无载荷的会话变更上（见 `agent_state_of_change`）。
+                // 而不是挂在每一帧无载荷的智能体变更上（见 `agent_state_of_change`）。
                 Frame::Resync => {
                     r.warn("⚠ vdfs 频道背压（后端已重同步），本轮输出可能不完整");
                     if let Some(node) = self.stat_node(&self.agent_adr).await {
@@ -596,9 +596,9 @@ impl SymbioClient {
     /// 智能体叶子事件的 `path` 就是完整 `agent_adr`；调用方只做地址相等比较，
     /// 不解释其下有哪些集合段。
     ///
-    /// `scope` 决定**认哪些会话**，且这一步只看地址、不看载荷：
+    /// `scope` 决定**认哪些智能体**，且这一步只看地址、不看载荷：
     /// - `Some(agent_adr)` ⇒ 只要这一个。不归我的帧**零成本丢弃**。
-    /// - `None` ⇒ 认任何会话（心跳守护模式要观察所有会话）。
+    /// - `None` ⇒ 认任何智能体（心跳守护模式要观察所有智能体）。
     ///
     /// ## 无载荷 ⇒ 直接丢弃
     ///
@@ -607,11 +607,11 @@ impl SymbioClient {
     ///
     /// | 无载荷的来源 | 回读的结果 |
     /// |---|---|
-    /// | 资源信号（标题 / metadata / 创建，见 `symbio_platform::sdk::vdfs::changes::vdfs_notify_change`） | 会话还在，`status` 没变 ⇒ 空转 |
-    /// | `emit_agent_state` 取不到视图（**唯一原因**：会话已不在） | `stat` 同样 `NotFound` ⇒ 仍然丢弃 |
+    /// | 资源信号（标题 / metadata / 创建，见 `symbio_platform::sdk::vdfs::changes::vdfs_notify_change`） | 智能体还在，`status` 没变 ⇒ 空转 |
+    /// | `emit_agent_state` 取不到视图（**唯一原因**：智能体已不在） | `stat` 同样 `NotFound` ⇒ 仍然丢弃 |
     ///
-    /// 也就是说：那次回读**永远改变不了结论**，却是一笔真实请求——实测每会话一次
-    /// （首个用户消息落盘后的自动命名），心跳守护模式下还是「每个会话各一次」。
+    /// 也就是说：那次回读**永远改变不了结论**，却是一笔真实请求——实测每智能体一次
+    /// （首个用户消息落盘后的自动命名），心跳守护模式下还是「每个智能体各一次」。
     /// 兜底改挂在 [`Frame::Resync`] 上：后端**明示**可能漏帧时才回读一次，那才是
     /// 真正需要「重读作用域」的时刻。
     pub async fn agent_state_of_change(
@@ -663,11 +663,11 @@ impl SymbioClient {
     }
 
     /// 从一条变更中解出**消息节点**。消息主键由节点载荷携带；
-    /// 是否属于当前会话由完整 `agent_adr` 的通用子树边界另行判定。
+    /// 是否属于当前智能体由完整 `agent_adr` 的通用子树边界另行判定。
     /// 无载荷 / 解析失败 ⇒ `None`（资源信号不归消息面管）。
     pub fn message_of_change(change: &VdfsChange) -> Option<ChatNode> {
-        // 不再从 path 提取会话或消息 id：能反序列化成 ChatNode 的载荷才是消息帧，
-        // 记录主键由消息体自带；是否属于当前会话由完整 agent_adr 前缀另行判定。
+        // 不再从 path 提取智能体或消息 id：能反序列化成 ChatNode 的载荷才是消息帧，
+        // 记录主键由消息体自带；是否属于当前智能体由完整 agent_adr 前缀另行判定。
         serde_json::from_value::<ChatNode>(change.data.clone()?).ok()
     }
 
@@ -688,7 +688,7 @@ impl SymbioClient {
 
     /// 读取下一条下行帧（心跳守护模式用）。
     ///
-    /// 心跳触发的会话与普通对话走同一套编排与发布，守护进程在这里消费即可观察到
+    /// 心跳触发的智能体与普通对话走同一套编排与发布，守护进程在这里消费即可观察到
     /// 无人值守轮次。守护模式只关心智能体运行态（智能体叶子上的变更），消息帧在此被
     /// 丢弃——但它**必须被取走**：不取就会把订阅通道塞满（满了后端补 resync，
     /// 代价是消费端整份重读）。返回 `None` 表示下行连接已关闭。
@@ -708,7 +708,7 @@ impl SymbioClient {
         eprint!("{}", self.metrics.snapshot().render());
     }
 
-    /// 全局收尾：先停会话 worker，再对整棵插件树发一次
+    /// 全局收尾：先停智能体 worker，再对整棵插件树发一次
     /// `stop(PluginStopReason::Shutdown)`。调用点 = `main` 的**唯一出口**。
     ///
     /// `SYMBIO_ROUTE_LOG=1` 时顺带打一次传输读数：非交互 / 管道模式没有 REPL，
@@ -722,7 +722,7 @@ impl SymbioClient {
         }
     }
 
-    /// 读当前会话的读数并打到 stderr（REPL 的 `/stats`）。
+    /// 读当前智能体的读数并打到 stderr（REPL 的 `/stats`）。
     ///
     /// ## 本方法是**渲染器**，不是统计器
     ///

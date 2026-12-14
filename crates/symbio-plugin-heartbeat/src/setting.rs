@@ -2,15 +2,15 @@
 //!
 //! ## 它为什么在本插件里，却写进别人的存储
 //!
-//! 会话 metadata 是**透传的场景数据**：存储侧（`crates/symbio-plugin-agent`）只按键做浅合并，
+//! 智能体 metadata 是**透传的场景数据**：存储侧（`crates/symbio-plugin-agent`）只按键做浅合并，
 //! 不认识任何键的内容（`heartbeat` 与 `my_plugin_flag` 对它而言是同一种东西）。
 //! 「这块数据是什么意思」的 owner 是本插件——读写它的两半（[`crate::scheduler`]
 //! 的扫描与 [`crate::tool`] 的设置入口）因此共用这一个形状，
 //! 而不是各拼一份 JSON。
 //!
-//! 唯一的例外要说清：会话写路径在推导自主轮的运行参数时会读 `heartbeat.include_history`
+//! 唯一的例外要说清：智能体写路径在推导自主轮的运行参数时会读 `heartbeat.include_history`
 //! 这一格（ #5 的裁决——运行参数由服务端按
-//! 会话自己的数据推导，不从写体随身带）。那是**读**，不是第二份定义。
+//! 智能体自己的数据推导，不从写体随身带）。那是**读**，不是第二份定义。
 //!
 //! ## 落盘的通道
 //!
@@ -20,22 +20,22 @@
 
 use serde::{Deserialize, Serialize};
 
-/// 会话心跳任务配置
+/// 智能体心跳任务配置
 ///
-/// 存储于 `Agent.metadata.heartbeat`，由「会话」配置页（[`super::option`]）或模型侧工具
-/// （[`super::tool`]）写入；[`super::scheduler`] 据此判定「这个会话现在该不该开一轮」。
+/// 存储于 `Agent.metadata.heartbeat`，由「智能体」配置页（[`super::option`]）或模型侧工具
+/// （[`super::tool`]）写入；[`super::scheduler`] 据此判定「这个智能体现在该不该开一轮」。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HeartbeatConfig {
     /// 是否启用心跳任务
     #[serde(default)]
     pub enabled: bool,
-    /// 启动间隔（秒）：会话空闲达到该时长后触发一次心跳
+    /// 启动间隔（秒）：智能体空闲达到该时长后触发一次心跳
     #[serde(default = "default_heartbeat_interval")]
     pub interval_seconds: u64,
     /// 心跳任务提示词（每次触发时作为一条用户消息发送给模型）
     #[serde(default)]
     pub prompt: String,
-    /// 启动心跳时是否携带历史会话信息
+    /// 启动心跳时是否携带历史智能体信息
     /// - `true`（默认）：心跳消息作为普通对话追加，模型能看到历史
     /// - `false`：本次发送不加载任何历史（"无上下文"心跳）
     #[serde(default = "default_heartbeat_include_history")]
@@ -62,7 +62,7 @@ impl Default for HeartbeatConfig {
 }
 
 impl HeartbeatConfig {
-    /// 从会话 metadata 解析心跳配置。字段缺失时返回默认（未启用）配置。
+    /// 从智能体 metadata 解析心跳配置。字段缺失时返回默认（未启用）配置。
     pub fn from_metadata(metadata: &serde_json::Value) -> Self {
         let Some(obj) = metadata.get("heartbeat").and_then(|v| v.as_object()) else {
             return Self::default();

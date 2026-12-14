@@ -103,6 +103,6 @@ export interface MessagePromptAnswerPayload {
 /**
  * 用户拒绝工具执行时上报的原因（`resume action=reject` 的 `reason` 字段）。
  *
- * 是**协议的一部分**（后端会把它记进会话记录），因此放在契约层而不是渲染组件里。
+ * 是**协议的一部分**（后端会把它记进智能体记录），因此放在契约层而不是渲染组件里。
  */
 export const MESSAGE_REJECT_REASON = '用户拒绝'

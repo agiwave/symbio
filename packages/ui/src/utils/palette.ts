@@ -11,13 +11,13 @@
  * ## 为什么分组键是「类别目录的 title」
  *
  * 面板要回答的是「这条结果属于哪一类」，而条目自己只带着地址。类别 = 根的直接子节点
- * （`rel` 恰好一段），它的 title 由 provider 给（「会话」「模型」…），是**产品词**而不是
+ * （`rel` 恰好一段），它的 title 由 provider 给（「智能体」「模型」…），是**产品词**而不是
  * 地址段名——用它当组名，界面就不会出现 `<根>/agent` 这种内部地址。
  *
  * ## 为什么不接 `vdfs.search`
  *
  * 后端那条搜索只匹配**文件**（`actions::search_via` 显式跳过目录节点），而这里的资源条目
- * 就是目录；它找不到「那一段会话」。`tree` 一次请求给出「地址 + 自述」的扁平清单，
+ * 就是目录；它找不到「那一段智能体」。`tree` 一次请求给出「地址 + 自述」的扁平清单，
  * 筛词在本地做——于是打字不需要再发请求，面板的开与关也不会放大后端的读放大。
  */
 
@@ -98,7 +98,7 @@ export function splitPaletteNodes(
     if (segs.length === 1) categories.push(n)
     else if (segs.length === 2) resources.push(n)
     // 更深一层不进面板：请求的 `depth` 本来只到条目这一层，
-    // 而「在会话里找一条消息」是会话页筛选的事，不是全局跳转的事。
+    // 而「在智能体里找一条消息」是智能体页筛选的事，不是全局跳转的事。
   }
   return { categories, resources }
 }
@@ -217,7 +217,7 @@ export function buildPalette(nodes: AdrItem[], opts: PaletteOptions): PaletteGro
   if (commands.length > 0) groups.unshift({ name: COMMANDS_GROUP, entries: commands })
 
   // 整屏上限按组序依次给额度：命令组在最前，因此**牺牲的是最靠后的类别**，
-  // 而不是把动作砍掉一半（用户打「会」字时至少要看到「新建会话」）。
+  // 而不是把动作砍掉一半（用户打「会」字时至少要看到「新建智能体」）。
   let room = max
   const capped: PaletteGroup[] = []
   for (const g of groups) {

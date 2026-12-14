@@ -1,14 +1,14 @@
 /**
- * 会话级 UI 状态（纯前端，按 agentAdr 记忆）——**唯一实现**
+ * 智能体级 UI 状态（纯前端，按 agentAdr 记忆）——**唯一实现**
  *
  * ## 为什么要有它
  *
- * 会话面板是**按地址重挂载**的（`ChatMainPanel` 用 `:key="store.activeAdr"`，
+ * 智能体面板是**按地址重挂载**的（`ChatMainPanel` 用 `:key="store.activeAdr"`，
  * 见那里的说明）。切走再切回时组件是全新的：输入框草稿、滚动位置一并不见。
  * 这不影响正确性，却是「切一下再回来，刚才写的东西没了」这类最高频的挫败感。
  *
  * 状态因此搬到一个**按 id 索引**的 store：面板重挂载后自取，不需要记住任何
- * 「上一个会话是谁」。放在 store 而不是某个上层组件里，也是因为两个消费点
+ * 「上一个智能体是谁」。放在 store 而不是某个上层组件里，也是因为两个消费点
  * （输入框在 `ModelChatPanel`，滚动容器在同文件）各自重挂载，没有共同祖先可传。
  *
  * ## 边界（写清楚，避免它长成第二个消息缓存）
@@ -24,8 +24,8 @@
  *
  * ## 为什么不需要守卫
  *
- * 读写的都是「本会话自己的」值，键由调用方给（面板只知道自己的 `agentAdr`）。
- * 面板 A 永远读不到面板 B 的状态，故不存在「慢响应覆盖新会话」那类竞态
+ * 读写的都是「本智能体自己的」值，键由调用方给（面板只知道自己的 `agentAdr`）。
+ * 面板 A 永远读不到面板 B 的状态，故不存在「慢响应覆盖新智能体」那类竞态
  * （那类问题的唯一来源是**共享单例**，见 `useGenerationGuard`）。
  */
 
@@ -40,7 +40,7 @@ export const useAgentUiStateStore = defineStore('agentUiState', () => {
   /** agentAdr → 渲染窗口铺出来的根节点条数（无记录 = 用首屏默认值） */
   const windowSizes = ref<Record<string, number>>({})
 
-  /** 该会话的输入草稿（无记录 ⇒ 空串） */
+  /** 该智能体的输入草稿（无记录 ⇒ 空串） */
   function draftOf(agentAdr: string): string {
     return (agentAdr && drafts.value[agentAdr]) || ''
   }
@@ -61,9 +61,9 @@ export const useAgentUiStateStore = defineStore('agentUiState', () => {
   }
 
   /**
-   * 该会话的阅读位置 = **离底多少像素**；`null` = 没有记录（调用方按「贴底」处理）。
+   * 该智能体的阅读位置 = **离底多少像素**；`null` = 没有记录（调用方按「贴底」处理）。
    *
-   * 记的不是 `scrollTop`：会话流的尾部在长，而渲染层还有一道窗口（只铺最近若干条
+   * 记的不是 `scrollTop`：智能体流的尾部在长，而渲染层还有一道窗口（只铺最近若干条
    * 根节点），于是「从顶部量」在这两件事上都对不上——同一条消息，隔一次挂载换算了
    * 起点就不再是那个数字。离底距离的两个端点都稳定（最新的一条恒在 DOM 里）。
    * 表示本身只有一份实现：`composables/useChatScroll` 的 `gapFromBottom`。
@@ -81,7 +81,7 @@ export const useAgentUiStateStore = defineStore('agentUiState', () => {
   }
 
   /**
-   * 该会话上次的渲染窗口条数；`null` = 没有记录（调用方用首屏默认值）。
+   * 该智能体上次的渲染窗口条数；`null` = 没有记录（调用方用首屏默认值）。
    *
    * 它与离底距离是**一对**：窗口决定 DOM 里有多少内容，位置决定落在这段内容的哪一处。
    * 只还原位置不还原窗口，往上翻过的位置会因为内容不够而落到窗口顶部。
@@ -98,7 +98,7 @@ export const useAgentUiStateStore = defineStore('agentUiState', () => {
     windowSizes.value = { ...windowSizes.value, [agentAdr]: size }
   }
 
-  /** 丢弃某会话的 UI 状态（会话被删除时调用，避免按会话数无限增长） */
+  /** 丢弃某智能体的 UI 状态（智能体被删除时调用，避免按智能体数无限增长） */
   function forget(agentAdr: string): void {
     if (!agentAdr) return
     const drop = <T>(map: Record<string, T>): Record<string, T> | null => {

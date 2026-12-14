@@ -52,7 +52,7 @@ impl ToolBehavior for GlossaryRecord {
         Kind::LandsFacts
     }
 
-    /// 同一会话里已经用同样的释义定义过同一个术语 ⇒ 拒绝这次写入。
+    /// 同一智能体里已经用同样的释义定义过同一个术语 ⇒ 拒绝这次写入。
     ///
     /// 判据只看 `req.facts` 里的 `glossary.defined`（本插件自己的事件名）：既不需要
     /// 知道工具名，也不需要任何跨插件约定。

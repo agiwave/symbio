@@ -1,5 +1,5 @@
 /**
- * 会话实时状态派生规则 —— 纯函数单测（node 环境）
+ * 智能体实时状态派生规则 —— 纯函数单测（node 环境）
  *
  * 「智能体节点 / 清单快照 → 本地实时状态」这条映射最容易出错、又最难肉眼验证：
  * 判错的表现是侧栏计数归零、发送按钮闪回、状态灯不亮/不灭这类**静默退化**。
@@ -23,7 +23,7 @@ function item(p: Partial<AgentListItem> & { agent_adr: string }): AgentListItem 
   return { message_count: 0, updated_at: 0, metadata: {}, ...p }
 }
 
-describe('listItemPatchOf：会话节点 → 清单条目就地补丁', () => {
+describe('listItemPatchOf：智能体节点 → 清单条目就地补丁', () => {
   it('状态 / 时间 / 计数 / 标题都随节点收敛', () => {
     const out = listItemPatchOf(
       { title: '新标题', updated_at: 999, message_count: 12 },
@@ -54,7 +54,7 @@ describe('listItemPatchOf：会话节点 → 清单条目就地补丁', () => {
   })
 
   // 水位与标题/计数同路（都来自 `agent_node`），但**保留旧值**的理由不一样：
-  // 一次运行态帧只带变化了的属性，把「这帧没带水位」读成「本会话没有水位」，
+  // 一次运行态帧只带变化了的属性，把「这帧没带水位」读成「本智能体没有水位」，
   // 输入区那条水位条会在一次标题更新后凭空消失。
   it('context_watermark 随节点收敛；这帧没带 → 保留上一次读数', () => {
     const prev = item({
@@ -164,7 +164,7 @@ describe('mergeListWithLive：服务端快照权威，仅保护请求期间的�
     expect(mergeListWithLive(items, { '@vfs/agent/a': live('working') })[0].status).toBe('active')
   })
 
-  it('本地没有该会话 → 原样保留服务端条目', () => {
+  it('本地没有该智能体 → 原样保留服务端条目', () => {
     const src = item({ agent_adr: '@vfs/agent/a', status: 'active' })
     expect(mergeListWithLive([src], {})[0]).toEqual(src)
   })
@@ -191,7 +191,7 @@ describe('titleOf / workdirOf：清单项取值', () => {
 /**
  * 流尾等待骨架的**兜底判据**。
  *
- * 它回答的是「会话在跑，但屏幕上什么都没有」——正是「点了发送却半天没反应」
+ * 它回答的是「智能体在跑，但屏幕上什么都没有」——正是「点了发送却半天没反应」
  * 那类反馈缺失的判据。因此这里成组钉住两件事：
  *
  * 1. 「在跑」只看**智能体节点**，与「根级骨架帧到没到」无关（变更不重放，
@@ -203,21 +203,21 @@ describe('titleOf / workdirOf：清单项取值', () => {
 describe('needsTypingRow：流尾等待骨架（根级骨架帧丢失时的兜底来源）', () => {
   const msg = (p: Record<string, unknown>) => p as never
 
-  it('会话没在跑 → 不补（哪怕流里一条消息都没有）', () => {
+  it('智能体没在跑 → 不补（哪怕流里一条消息都没有）', () => {
     expect(needsTypingRow(false, [])).toBe(false)
     expect(needsTypingRow(false, [msg({ status: 'streaming', type: 'body', content: '半截' })])).toBe(
       false,
     )
   })
 
-  it('会话在跑、流里什么都没有 → 补（根级骨架的 created 还没到 / 丢了一次）', () => {
+  it('智能体在跑、流里什么都没有 → 补（根级骨架的 created 还没到 / 丢了一次）', () => {
     expect(needsTypingRow(true, [])).toBe(true)
     expect(needsTypingRow(true, [msg({ status: 'completed', type: 'body', content: '上一轮' })])).toBe(
       true,
     )
   })
 
-  it('会话在跑、有在途正文 → 不补（正文本身在说话，根级骨架也已在位）', () => {
+  it('智能体在跑、有在途正文 → 不补（正文本身在说话，根级骨架也已在位）', () => {
     expect(needsTypingRow(true, [msg({ status: 'streaming', type: 'body', content: '正在写' })])).toBe(
       false,
     )
@@ -226,7 +226,7 @@ describe('needsTypingRow：流尾等待骨架（根级骨架帧丢失时的兜�
     ).toBe(false)
   })
 
-  it('会话在跑、只有**空壳**流式节点 → 补（空壳渲染不出任何东西）', () => {
+  it('智能体在跑、只有**空壳**流式节点 → 补（空壳渲染不出任何东西）', () => {
     expect(needsTypingRow(true, [msg({ status: 'streaming', type: 'notice', content: '' })])).toBe(
       true,
     )

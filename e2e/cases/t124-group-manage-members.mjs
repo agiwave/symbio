@@ -12,7 +12,7 @@ import {
 
 const LEAD = agentAdr('lead');
 const DEVELOPER = agentAdr('developer');
-// 新角色由模型自己起名（路径末段即会话 id），地址静态可知。
+// 新角色由模型自己起名（路径末段即智能体 id），地址静态可知。
 const TESTER = agentAdr('tester');
 const SETUP = '先扩编：查看候选，邀请开发者，再创建一名测试员。';
 const DELIVERY = '现在让开发者实现，再让测试员验证，最后收尾。';
@@ -173,11 +173,11 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     let tester = members.find((address) => address.startsWith('vap://agent/')
       && ![LEAD, DEVELOPER].includes(address));
     assert(tester, `应存在第三个新建 agent：${members.join(',')}`);
-    assertEq(tester, TESTER, '模型用路径末段命名新会话');
+    assertEq(tester, TESTER, '模型用路径末段命名新智能体');
 
     const testerId = tester.split('/').pop();
     const definitionPath = join(hd.homedir, 'agent', testerId, 'agent.json');
-    assert(existsSync(definitionPath), `新会话应落盘：${definitionPath}`);
+    assert(existsSync(definitionPath), `新智能体应落盘：${definitionPath}`);
     const definition = JSON.parse(readFileSync(definitionPath, 'utf8'));
     assertEq(definition.metadata.title, '测试员');
     assertEq(definition.metadata.enabled, true);

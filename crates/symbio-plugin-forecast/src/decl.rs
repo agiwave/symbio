@@ -39,7 +39,7 @@ pub(crate) const VIEWS: &[ViewDecl] = &[ViewDecl {
     evidence: &[],
     cost: COST,
     eval: remaining,
-    // 没有跨会话合并的那一半：剩余量是**当前会话**的读数，把两个会话的剩余量并起来
+    // 没有跨智能体合并的那一半：剩余量是**当前智能体**的读数，把两个智能体的剩余量并起来
     // 不是任何一个读数的口径（与 `task.readyset` / `memory.live` 同一族判断）。
     agg: None,
 }];

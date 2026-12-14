@@ -28,7 +28,7 @@
 //! （事实切片 / 用户发言 / 读方主体 / 工具预算）。两个理由：
 //!
 //! 1. **事实是值**（DE-001 ）——同一轮内各读方看到的是同一刻的事实，不各开各的源；
-//! 2. provider 因此是纯函数：可单测、不持状态、也不需要让 plugin-api 认识宿主的会话句柄
+//! 2. provider 因此是纯函数：可单测、不持状态、也不需要让 plugin-api 认识宿主的智能体句柄
 //!    （那会变成一条插件 → 宿主的反向依赖）。
 //!
 //! ## 两种节奏
@@ -76,7 +76,7 @@ pub mod slots {
     pub const KNOWN: &[&str] = &[RECALL, READYSET, DELEGATE];
 }
 
-/// 召回视图里的一行：过往会话的原文 + 它的认知标签。
+/// 召回视图里的一行：过往智能体的原文 + 它的认知标签。
 ///
 /// 形状而不是 `RecallView`：那个类型住 `symbio-plugin-loop`（产出方与消费方都在那里），
 /// plugin-api 不能也不该认识它。控制面把它**转成这一份**再交给 provider——转的是形状，
@@ -110,7 +110,7 @@ pub struct ContextRequest<'a> {
     pub principal: &'a str,
     /// 本轮用户发言（语义维的输入；`None` = resume / 心跳这类没有新发言的请求）。
     pub query: Option<&'a str>,
-    /// 本会话的事实切片（只读）：开关与折叠的输入都在这里。
+    /// 本智能体的事实切片（只读）：开关与折叠的输入都在这里。
     pub facts: &'a [Event],
     /// 已判过的召回视图（见 [`RecallFacts`]）。`None` = 本轮没召回。
     pub recall: Option<&'a RecallFacts<'a>>,

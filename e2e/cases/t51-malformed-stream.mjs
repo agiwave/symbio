@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T51 不规范响应（黑盒）：真实 provider 偶尔吐脏帧——data 行坏 JSON / chunk JSON 半途截断 /
 // 非 SSE 杂散行。用户视角判据：脏帧**不打断对话**，用户照常拿到**完整**回复（一个字都不少），
-// 会话正常收敛；历史可读。
+// 智能体正常收敛；历史可读。
 // 断言只走用户可见出口：stdout 正文 + 生产读出口的转写不变量。
 import {
   agentAdr, modelAdr, MockLlm,
@@ -54,7 +54,7 @@ export default defineCase('T51 不规范响应：三种脏帧混入流中，用�
       );
     }
 
-    // 收口在用户出口：三个轮都在同一会话历史里，不变量成立。
+    // 收口在用户出口：三个轮都在同一智能体历史里，不变量成立。
     api = await startReadbackCli({
       homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t51'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });

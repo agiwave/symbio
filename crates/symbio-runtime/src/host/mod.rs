@@ -1,4 +1,4 @@
-//! 宿主：发现全部 port 行、按会话起一次驱动、把债表当数据读。
+//! 宿主：发现全部 port 行、按智能体起一次驱动、把债表当数据读。
 //!
 //! 宿主不是插件：它依赖契约层，但插件不依赖它；插件之间互不依赖仍成立。
 //! **宿主不认识环的任何类型**：驱动执行者经既有的**能力收集机制**（`drive` 族的一行）
@@ -6,7 +6,7 @@
 //! 端口名与债行都不在这里构造：执行体由 `port` 族的行解析，债行由插件经 `debt` 族自报。
 //! 收束谓词由读方自算，宿主不落业务事实。
 //!
-//! **宿主运行时也在这里**：驱动入口（`HostDrive` / 每会话重入位 / 按根绑定表）住在
+//! **宿主运行时也在这里**：驱动入口（`HostDrive` / 每智能体重入位 / 按根绑定表）住在
 //! [`drive`]，主部署驱动入口的装配登记住在 [`entry`]——状态与登记随宿主同一个 crate。
 //! 装配根 `symbio` 依赖本 crate，并在组合边界注入根工厂；本 crate 不认识具体插件，
 //! 也不反向依赖装配根（RB-001）。
@@ -40,7 +40,7 @@ use symbio_plugin_api::{ExecEventSink, FactDraft};
 
 pub use symbio_plugin_api::drive::{DriveKey, DriveOutcome, DriveReport};
 
-/// 宿主运行时：驱动入口与每会话推进状态（`P1` 批一：状态归宿主）。
+/// 宿主运行时：驱动入口与每智能体推进状态（`P1` 批一：状态归宿主）。
 pub mod declared_drive_runner;
 pub mod drive;
 
@@ -71,18 +71,18 @@ impl Host {
 
     /// 指定事实源（持久化实现替换时调用方零改动）。
     ///
-    /// 同轮派发固定串行：唯一调用方是驱动入口，它按会话一次一轮推进；宿主不提供
+    /// 同轮派发固定串行：唯一调用方是驱动入口，它按智能体一次一轮推进；宿主不提供
     /// 「并发上限」参数（并行债的挑选判据在单 provider 场景不存在）。
     pub fn with_store(root: Arc<dyn Plugin>, source: Arc<dyn FactSource>) -> Self {
         Self { root, source }
     }
 
-    /// 本会话的全量事实投影（**从事实源读**，含执行体写口）。
+    /// 本智能体的全量事实投影（**从事实源读**，含执行体写口）。
     pub fn world_facts(&self) -> Vec<PortFact> {
         self.source.facts().into_iter().map(event_to_fact).collect()
     }
 
-    /// 本会话事实的只读投影（读方自算谓词用）。
+    /// 本智能体事实的只读投影（读方自算谓词用）。
     ///
     /// 投影直接来自事实源——**没有第二本账**：环写下的协议事实与任何写方写下的
     /// 世界事实都从同一个读面出来。
@@ -94,7 +94,7 @@ impl Host {
             .collect()
     }
 
-    /// 按本会话起一次驱动。`base` 提供工作目录等上下文字段。
+    /// 按本智能体起一次驱动。`base` 提供工作目录等上下文字段。
     ///
     /// 调用方**不得**在外层写 `loop { drive }`——环内部的轮次推进归环，
     /// 外层每看到一条新事实只触发一次。
@@ -132,7 +132,7 @@ impl Host {
             .ctx
             .set(symbio_platform::kernel::exec::EVENT_SINK, sink.clone());
         // 入站来源主体：宿主从本轮 ctx 取好——`metadata.source_principal` 由
-        // 网关落 ctx、收件箱写口随会话轮装配挂回来。缺席 = 本机用户发起，效果面
+        // 网关落 ctx、收件箱写口随智能体轮装配挂回来。缺席 = 本机用户发起，效果面
         // 回落智能体身份；这一格的解析是宿主的事，不往下推给扩展插件。
         let source = gathered
             .ctx
@@ -141,7 +141,7 @@ impl Host {
         let handles = PortExecHandles {
             ctx: Some(Arc::clone(&gathered.ctx)),
             scratch_dir: (!workdir.is_empty()).then(|| PathBuf::from(&workdir)),
-            // 出口由装配层按**本部署根**交来（会话插件给真实转写句柄，
+            // 出口由装配层按**本部署根**交来（智能体插件给真实转写句柄，
             // 内部请求显式静默）；宿主不再写死静默。
             sink,
             // 智能体身份就是主体地址：执行体读这一格时不解段、不拼接。
@@ -229,7 +229,7 @@ impl Host {
             .map_err(|e| format!("能力收集失败: {e:?}"))?;
 
         // 审批模式与阈值由 sandbox 的 ApprovalPolicy 在执行前统一求值；宿主不再把
-        // profile 参数回写会话 ctx，避免覆盖用户偏好或形成第二份策略真相。
+        // profile 参数回写智能体 ctx，避免覆盖用户偏好或形成第二份策略真相。
 
         // 执行视图与 agent 侧的描述视图由**同一次装配收集**的结果读出：端口集是
         // 插件在 traverse 里申报进容器的绑定，不是能力表的行。快照对冲突
@@ -308,7 +308,7 @@ struct HostDriveSupport {
     sources: Vec<Arc<dyn DeclaredDebtSource>>,
     agent_adr: String,
     model_adr: Option<String>,
-    /// 本会话主体（**主体地址**，随债表请求下传）。
+    /// 本智能体主体（**主体地址**，随债表请求下传）。
     principal: String,
     /// 交给执行体的不透明句柄束（宿主装配，环原样转交）。
     handles: PortExecHandles,
@@ -480,7 +480,7 @@ impl DriveSupport for HostDriveSupport {
 
     /// 同轮派发上限：**恒为串行**。
     ///
-    /// 环按轮推进，同一会话不存在两笔可并行的债（`Waiting` 在飞时本轮就结束）；
+    /// 环按轮推进，同一智能体不存在两笔可并行的债（`Waiting` 在飞时本轮就结束）；
     /// 因此这个上限是常量，不是配置项——宿主不持有它，调用方也设不了。
     fn concurrency(&self) -> usize {
         1
@@ -506,7 +506,7 @@ impl DriveSupport for HostDriveSupport {
     }
 }
 
-/// 只读事实面：交出本会话事实源全种类的副本（载荷不透明）。
+/// 只读事实面：交出本智能体事实源全种类的副本（载荷不透明）。
 struct HostReader {
     source: Arc<dyn FactSource>,
 }
@@ -563,8 +563,8 @@ impl PortFactWriter for WorldWriter {
     async fn emit_owned(&self, owner: &str, facts: Vec<FactDraft>) {
         for fact in facts {
             let mut draft = fact;
-            // 草稿自带溯源时用它；否则指向本会话里刚落地的那条事实（I2 的声明类
-            // 不接受无源）。空会话不填——那是真正的无源声明，交给事实源拒绝。
+            // 草稿自带溯源时用它；否则指向本智能体里刚落地的那条事实（I2 的声明类
+            // 不接受无源）。空智能体不填——那是真正的无源声明，交给事实源拒绝。
             draft.produced_by = draft.produced_by.or_else(|| provenance_at(&*self.source));
             // 世界事实的拒收同样不许静默：落不进格 = 写口拒了，不是「写成功了但看不见」。
             let kind = draft.kind.clone();
@@ -653,12 +653,12 @@ fn ring_event_id(fact: &DriveFact) -> String {
     }
 }
 
-/// I2 的溯源位：本会话里**最近一条已入库事实**的 seq。
+/// I2 的溯源位：本智能体里**最近一条已入库事实**的 seq。
 ///
 /// 协议事实（`turn × asserted`）与世界事实（端口执行体交的断言 / 收束）都在 I2 的
 /// 「声明类」里，必须带 `produced_by`。宿主这一层拿不到执行体内心的因果，能指出的
-/// 最准确上游就是**本会话刚落地的那条事实**——它们是同一义务链上的前件。
-/// 空会话（没有任何前件）返回 `None`，由事实源按 I2 拒绝（那是真正的无源声明）。
+/// 最准确上游就是**本智能体刚落地的那条事实**——它们是同一义务链上的前件。
+/// 空智能体（没有任何前件）返回 `None`，由事实源按 I2 拒绝（那是真正的无源声明）。
 fn provenance_at(source: &dyn FactSource) -> Option<u64> {
     source
         .facts()

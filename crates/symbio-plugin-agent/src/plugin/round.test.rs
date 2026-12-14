@@ -123,7 +123,7 @@ fn candidate_names(metas: Vec<CapabilityMeta>, bound: &HashSet<String>) -> Vec<S
 /// 孤儿描述行（有说明、无有效绑定）不得进候选：候选 = 显式暴露 ∩ 有效绑定。
 ///
 /// 协议命名与碰撞裁决在模型插件的投影里（`tool_projection.test.rs`）；
-/// 本用例只钉会话侧那一半：它不猜工具，也不替投影造别名。
+/// 本用例只钉智能体侧那一半：它不猜工具，也不替投影造别名。
 #[test]
 fn orphan_description_row_is_not_exposed() {
     let metas = vec![meta("vdfs_read"), meta("ghost_tool")];
@@ -281,7 +281,7 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     });
     let p = context_plugin(dir.path(), Some(Arc::clone(&parent)));
     let mut agent = Agent::new("round-context");
-    // 会话即智能体：声明的主体就是自己的 id（不存在「另选一个档案」的第二身份）。
+    // 智能体即智能体：声明的主体就是自己的 id（不存在「另选一个档案」的第二身份）。
     agent.metadata["principal_adr"] =
         serde_json::json!(crate::identity::agent_adr("round-context"));
     p.save_agent(&agent).await.unwrap();

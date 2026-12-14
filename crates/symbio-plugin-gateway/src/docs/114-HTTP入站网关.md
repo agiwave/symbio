@@ -79,7 +79,7 @@ crates/symbio-plugin-gateway/src/
 父级以 `Weak` 保存，不产生循环引用；`home/reload` 重建插件树时网关实例随之重建，
 转发目标恒为当前树。
 
-生产环境另有一条宿主分发桥：`RuntimeHost` 对 `Model` 只接管**会话 worker 调用**与
+生产环境另有一条宿主分发桥：`RuntimeHost` 对 `Model` 只接管**智能体 worker 调用**与
 `vdfs/*`；对可信 `Manager` 调用按 root 路由。前者复用 worker 的写入令牌与恢复语义，
 后者由宿主注入物理保护根；其余路由返回 `None`，继续落到上面的 `parent.route`。
 分发桥接收宿主侧构造的 `VdfsCaller`：共享传输确认本地请求带同源证据
@@ -122,7 +122,7 @@ crates/symbio-plugin-gateway/src/
 | 配置写入 | `vdfs.write` `<根>/gateway/PLUGIN.yml` → `PluginConfigFile::apply` 落盘 → 本插件在自己的 `write` 返回后 **stop 旧 server + start 新 server**（端口/开关变更必须重启监听，不能像普通配置那样只改内存） |
 | `home/reload` | 插件实例被重建（worker composite 清空重建），旧实例 `Drop` → cancel token → 端口释放；新实例按新配置启动 |
 | `Drop` | `CancellationToken::cancel` + `abort` task |
-| 客户端断开 | 连接读写半关闭 → 结束该会话的 pump 任务（**不** abort 后端任务，AI 继续跑完并持久化） |
+| 客户端断开 | 连接读写半关闭 → 结束该智能体的 pump 任务（**不** abort 后端任务，AI 继续跑完并持久化） |
 
 > ⚠️ 注意：改配置**不会**自动触发 `home/reload`（`reload` 只在切 homedir 时用）。
 > 所以"开关/端口热生效"必须由插件自己在写配置之后完成，这是插件自治，符合机制
@@ -161,7 +161,7 @@ POST /api/v1/invoke
 **语义裁决：拒绝重放，不缓存旧结果**（锁式，不是缓存式）。三条理由：
 
 1. **两种传输必须同一条规则**：WS 是双向长连接，没有「重放同一条连接」这回事；本入口的
- HTTP 响应还可能是流式会话折叠后的末帧。缓存式会在 HTTP 上成立、在 WS 上不成立，
+ HTTP 响应还可能是流式智能体折叠后的末帧。缓存式会在 HTTP 上成立、在 WS 上不成立，
  同一份「幂等」于是要写两遍、且必然漂移。
 2. **缓存式会把客户端 bug 变成静默的错误答案**：同一把键换了请求体时，返回旧结果看起来
  像成功。拒绝式让「键用错了」当场可见（`409`）。
@@ -182,11 +182,11 @@ WS /api/v1/ws
 Authorization: Bearer <token>
 ```
 
-**一条 WS = 一个会话**，帧载荷与前端完全同构，不引入第二套帧协议：
+**一条 WS = 一个智能体**，帧载荷与前端完全同构，不引入第二套帧协议：
 
 1. 客户端**首帧**发 `PluginMessageWire`（与 `route_v2` 请求体一字不差）；
 2. 后端返回 `Agent` 通道 → 该连接此后**双向转发 `PluginFrame`**
- （`{"Data": …}` / `{"Error": [message, details]}`），会话结束即关闭；
+ （`{"Data": …}` / `{"Error": [message, details]}`），智能体结束即关闭；
 3. 后端返回一次性数据 → 回一帧后关闭。
 
 并发请求由客户端开多条连接承担，因此不需要 `connection_id` / 请求 id 一类的复用机制。
@@ -208,8 +208,8 @@ Authorization: Bearer <token>
 
 服务端内部：首帧 → Model 入站策略（§4.1：路由/地址白名单与 metadata 清洗；Manager 保持
 原管理面）→ `build_ctx`（`metadata` 逐键注入上下文，并强制写入传输层确认的 `VdfsCaller`）
-→ 宿主分发桥（仅 worker 会话调用与 `vdfs/*`）→ 未接管时 `parent.route(path, ctx)` → 按
-`PluginPayload` 三态分派。Model 返回会话通道时，入口在通道外包一层
+→ 宿主分发桥（仅 worker 智能体调用与 `vdfs/*`）→ 未接管时 `parent.route(path, ctx)` → 按
+`PluginPayload` 三态分派。Model 返回智能体通道时，入口在通道外包一层
 智能体地址过滤；Manager 通道保持完整管理面。
 
 ### 5.3 ⚠️ AI 流式输出：WebSocket 之后还必须**再开一条**订阅连接
@@ -220,11 +220,11 @@ Authorization: Bearer <token>
  后台任务受理后**立即返回**，**不会**返回一个可以读流的 Agent 通道。
  （收件箱的 `vdfs.write` 已关闭：投递只有 `message.post` 一条路，
  见 [DE-063-消息投递](../../../../docs/003-design/063-消息投递.md "DE-063-消息投递")。）
-- AI 的增量**不在**那条写入连接上。会话实时面——消息转写**与智能体运行态**——
- 是 **VDFS 变更**（`kind = "vdfs"`），落在会话子树 `<根>/agent/<id>` 上
+- AI 的增量**不在**那条写入连接上。智能体实时面——消息转写**与智能体运行态**——
+ 是 **VDFS 变更**（`kind = "vdfs"`），落在智能体子树 `<根>/agent/<id>` 上
  （`<根>` 是对外展示根，运行期取回，不写字面量——见 `docs/004-ref/003-ROUTES.md`）。
 
-**因此第三方必须再建一条 WS 连接，按会话地址订阅**：
+**因此第三方必须再建一条 WS 连接，按智能体地址订阅**：
 
 ```jsonc
 // 第二条连接：订阅总线（发消息那条用完即走，不是同一条）
@@ -241,7 +241,7 @@ Authorization: Bearer <token>
 ```
 
 - **信封没有操作枚举**：形状 `{path, data?}`。**`path` 恒为被变更节点自身的
- 地址**——会话是容器，其下是若干并列的集合（消息 / 子智能体 / 记忆 / 工作目录……），
+ 地址**——智能体是容器，其下是若干并列的集合（消息 / 子智能体 / 记忆 / 工作目录……），
  集合项的形状统一为 `<aid>/<集合段>/<项 id>`，消息帧的落点就是 `<aid>/message/<mid>`
  这个节点，**身份在地址末段**（与 `data.id` 同一事实）。`data` 就是那条 `ChatNode`：
  `delta` ⇒ **尾部追加**（零回读）、`content` ⇒ 整条替换、`status = removed` ⇒ 就地
@@ -254,12 +254,12 @@ Authorization: Bearer <token>
  （`data.data.type == "resync"`）——收到就按自己的作用域**整份重读**（幂等，安全）。
 
 外部 Model 按 §4.1 使用同一条公开聊天契约，但订阅地址必须落在智能体地址域内；
-若在订阅 metadata 与作用域里声明同一个 `agent_adr`，实时帧进一步收窄到该会话。
-未声明时只保证不越过整个会话域，不能把它当作不同会话之间的授权隔离。
+若在订阅 metadata 与作用域里声明同一个 `agent_adr`，实时帧进一步收窄到该智能体。
+未声明时只保证不越过整个智能体域，不能把它当作不同智能体之间的授权隔离。
 Manager 客户端的订阅不受这层公开聊天限制。
 
-> 换个说法：**WebSocket 把"通道"问题解决了，但"信源"是订阅作用域里的会话子树。**
-> 设计里必须显式包含「另开一条连接 + 按会话地址订阅」这两步，否则实现的人会以为
+> 换个说法：**WebSocket 把"通道"问题解决了，但"信源"是订阅作用域里的智能体子树。**
+> 设计里必须显式包含「另开一条连接 + 按智能体地址订阅」这两步，否则实现的人会以为
 > 连上 WS 发个 `message.post` 就能收到流——收不到。
 
 > **为什么实时面是 VDFS 变更，不是另立一条流式协议**：订阅写进代码很容易，
@@ -290,11 +290,11 @@ data: {"type":"bus_event","data":{"kind":"system","data":{"event":"connected","c
 - 每条 `data:` 承载**总线信封原样**（`{type:"bus_event", data:{kind, data}}`），
   `kind` 由消费方自行分派；WS 客户端看到的是同一份东西，只是外层多包一层
   `{"Data": …}`。不写 `event:` 具名事件——那会让 `EventSource.onmessage` 收不到。
-- **收不收得到会话流取决于订阅地址**（见 §5.3）：`?agent_adr=` 既是可见范围声明，
+- **收不收得到智能体流取决于订阅地址**（见 §5.3）：`?agent_adr=` 既是可见范围声明，
   也是投递过滤口径；本端点不按 `kind` 过滤。
 - 鉴权与 HTTP 同一规则（`Authorization`，**不接受查询串令牌**）。浏览器 `EventSource`
   不能自定义头，因此浏览器仍走 WS 子协议携带令牌；SSE 面向 `curl -N` / SDK 调试。
-- **只读模式拒绝**（`403`）：它是长连接广播，一次订阅覆盖作用域内全部会话的在途内容
+- **只读模式拒绝**（`403`）：它是长连接广播，一次订阅覆盖作用域内全部智能体的在途内容
   （含尚未落库的增量），与「逐个地址去读」的只读口径不同（同一条取舍见 §6 与
   [配置参考](../../../../docs/004-ref/001-CONFIGURATION.md "RE-001-CONFIGURATION")）。
 - 空闲期每 15s 发一行注释 `: ping` 保活；连接断开（读到 FIN 或写失败）即取消订阅令牌，
@@ -334,13 +334,13 @@ data: {"type":"bus_event","data":{"kind":"system","data":{"event":"connected","c
  `PLUGIN.yml::$DATA`）在任何 I/O 前失败关闭，不能依赖 `canonicalize` 识别，因为它会隐藏流名。
  根名仍由空地址 `vdfs.read` 运行期提供，入站策略不硬编码。模型条目的凭据由 provider 在通用 `read`
  出口投影，插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。
- 生产调用经 RuntimeHost 分发桥接管 worker 会话调用与 `vdfs/*`，统一注入宿主上下文；
+ 生产调用经 RuntimeHost 分发桥接管 worker 智能体调用与 `vdfs/*`，统一注入宿主上下文；
 共享传输只把已通过令牌鉴权、或带明确同源证据的本地请求标为可信并赋予 `Manager`，
 其余保留 `VdfsCaller::Model`。Model 在进入分发桥之前先过 §4.1 的外部调用面策略，
 Runtime 的转发条件不是授权白名单。只有没有运行时的独立 ingress
 测试才走构造期插件树兜底，网关不自行推导 homedir 或维护第二套保护根。
-- **外部 Model 调用面**（§4.1）：只放行地址根、事件订阅、会话域 VDFS 读/监听与收件箱文本写入；
- 路由、地址与 metadata 在 Runtime / worker 之前校验和清洗，实时帧只在外部 Model 通道上按会话域过滤。
+- **外部 Model 调用面**（§4.1）：只放行地址根、事件订阅、智能体域 VDFS 读/监听与收件箱文本写入；
+ 路由、地址与 metadata 在 Runtime / worker 之前校验和清洗，实时帧只在外部 Model 通道上按智能体域过滤。
  这是外部客户端的公开聊天协议，不改变宿主内部 worker / 子智能体的 Model 语义。
 - 危险操作分级（`local/cmd`（Windows）/ `local/sh` 类、`vdfs.write|delete` 归为
  `danger`）：**预留**，现行只有只读白名单与外部 Model 白名单两层。home 的分支不在任何分级里——
@@ -401,7 +401,7 @@ curl -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuidgen)" \
 | 端口占用 / 重启端口未释放 | 中 | `CancellationToken` + `abort` + 启动失败信息回写到设置页 |
 | ~~HTTPS 与"无 C 编译"冲突~~ **已消解** | 低 | 依赖不再是阻碍（TLS 已走平台原生栈）；现状仍默认回环 HTTP，TLS 交外部反代 |
 | 第三方以为连上 WS 就有 AI 流 | 中 | §5.3 显式设计 + SDK 内置"连接即自动订阅"默认行为 |
-| `message.post` 无 `is_working` 守卫，多客户端并发投递互踩 | 低 | 文档声明需自行串行；预留方向：会话租约 |
+| `message.post` 无 `is_working` 守卫，多客户端并发投递互踩 | 低 | 文档声明需自行串行；预留方向：智能体租约 |
 | 路由无注册表 → 文档漂移 | 低 | 预留方向：manifest 机制（§7） |
 | **请求重放 / 网络层重试导致同一次写入被处理两次** | **高** | `Idempotency-Key`（§5.1.1，拒绝重放）；边界：键表在进程内，跨重启不保证——需要时先补持久化裁决 |
 | **并发连接洪峰打穿进程（无上限）** | **高** | `inbound_max_connections` + `Semaphore` 背压（§6）；上限是运行时参数，不是新增机制键 |

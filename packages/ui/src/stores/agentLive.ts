@@ -1,10 +1,10 @@
 /**
- * 会话实时状态的派生规则 —— 纯逻辑（无响应式、无 IPC、无 store）
+ * 智能体实时状态的派生规则 —— 纯逻辑（无响应式、无 IPC、无 store）
  *
  * ## 职责
  *
  * 「智能体节点 / 清单快照 → 本地实时状态」的映射。与 `agentTranscript` 并列：
- * 前者管**消息**，本模块管**会话本身**（运行态 / 结局 / 清单条目 / 选项回填）。
+ * 前者管**消息**，本模块管**智能体本身**（运行态 / 结局 / 清单条目 / 选项回填）。
  *
  * 这里放的都是**判定**，不是状态：store 持有 ref 并调用它们。
  * 判定抽出来的直接收益是「节点状态 → 运行态」这条最容易出错、又最难肉眼验证的
@@ -19,11 +19,11 @@ import type { AgentListItem } from '@/services/agent'
 
 /** 单个 agent 的实时状态（用于缩略卡展示） */
 export interface AgentLiveStatus {
-  /** 会话的运行状态：与 VDFS 节点 `status` **同一词表**（`working` / `active` / …）。
+  /** 智能体的运行状态：与 VDFS 节点 `status` **同一词表**（`working` / `active` / …）。
    *
    * 这里不是「第二份真相」，而是**节点状态的本地镜像**：`status` 只在
    * `list` / `stat` 时可见，而 busy / idle 是事件流；两次采样之间（尤其是
-   * send 的乐观置位）必须有处落脚。分页后当前会话也可能不在这一页里，
+   * send 的乐观置位）必须有处落脚。分页后当前智能体也可能不在这一页里，
    * 按 list 取节点会落空——所以按 id 索引的这份 map 不能省。
    *
    * 读法一律走 `isWorkingStatus(status)`：**不要**再引入 `is_working` 布尔。 */
@@ -34,7 +34,7 @@ export interface AgentLiveStatus {
    * 最近一次"状态写入"的本地时间（毫秒）。
    *
    * 注意：
-   * - 写入来源是**节点状态**，不是事件：`vdfs` 频道的两类帧（消息节点帧与会话
+   * - 写入来源是**节点状态**，不是事件：`vdfs` 频道的两类帧（消息节点帧与智能体
    *   节点的运行态帧），以及 send / resume 的乐观置位。
    * - `putStatus` 内部每次都会**自动更新**此字段（避免漏写）；
    *   `applyTranscriptMessage` 只在产生 assistant 文本预览时同步更新。
@@ -57,7 +57,7 @@ export interface AgentLiveStatus {
   outcome?: AgentOutcome
 }
 
-/** 会话运行模式 / 执行风险等级 —— 定义在 `schemas/agent_meta`（唯一定义处），
+/** 智能体运行模式 / 执行风险等级 —— 定义在 `schemas/agent_meta`（唯一定义处），
  *  此处 import + re-export：既有消费方一直从 `./agentLive` 取，不必改路径。 */
 import {
   AGENT_MODES,
@@ -138,10 +138,10 @@ export function liveStatusPatchOf(
 }
 
 /**
- * 从清单项回填会话级选择（mode / risk_level）。
+ * 从清单项回填智能体级选择（mode / risk_level）。
  *
  * 与 principal_adr / model_adr 不同，mode / risk_level 的 UI 状态在 store（不在组件 ref），
- * 故需在清单刷新 / 元数据补丁时回填，使切换会话或改写后下拉态一致。
+ * 故需在清单刷新 / 元数据补丁时回填，使切换智能体或改写后下拉态一致。
  * 只回填**合法取值**：非法值不写，避免把脏数据搬进 UI 状态。
  */
 export function modeRiskBackfillOf(items: AgentListItem[]): {
@@ -166,7 +166,7 @@ export function modeRiskBackfillOf(items: AgentListItem[]): {
  * 清单快照与本地实时状态的合并。
  *
  * 清单是服务端权威快照，运行与终态都双向收敛。只有读取发起后本地又发生过
- * 状态迁移的会话才保留本地值，防止旧回包覆盖新的发送/恢复操作。
+ * 状态迁移的智能体才保留本地值，防止旧回包覆盖新的发送/恢复操作。
  */
 export function mergeListWithLive(
   items: AgentListItem[],
@@ -192,17 +192,17 @@ export function workdirOf(it: AgentListItem): string | undefined {
 }
 
 /**
- * 是否需要在会话流末尾补一条等待提示（三点脉动 +「正在思考…」）。
+ * 是否需要在智能体流末尾补一条等待提示（三点脉动 +「正在思考…」）。
  *
  * ## 它补的是哪个窟窿
  *
  * 消息流里的等待提示原先只有**一个**触发点：`SkeletonNode` 的「根级骨架节点已到、
- * 尚无子节点」。这要求骨架节点**先于**任何内容到达前端——而两者是同一会话里
+ * 尚无子节点」。这要求骨架节点**先于**任何内容到达前端——而两者是同一智能体里
  * 相邻的两帧，首帧丢失只能靠整份重读补回来，中间那段空窗期没有任何东西可看。
  * 于是用户看到的就是：点了发送之后**什么都没有发生**，直到重读落地或第一个 token 到达。
  *
- * 「会话在跑」是**智能体节点**的属性（`status === working`），与「骨架节点到没到」
- * 是两件事。于是这里给出第二个来源：**会话在跑，而流里没有任何在途节点**。
+ * 「智能体在跑」是**智能体节点**的属性（`status === working`），与「骨架节点到没到」
+ * 是两件事。于是这里给出第二个来源：**智能体在跑，而流里没有任何在途节点**。
  * 两个来源天然互斥——有在途节点时骨架的等待态必然已显示，于是同一时刻只会出现一条。
  * （它是**兜底**，不是主路径：主路径是骨架节点自己把等待态画出来。）
  *
@@ -228,7 +228,7 @@ export function workdirOf(it: AgentListItem): string | undefined {
  * 抽出来才能逐条断言（见 `__tests__/agentLive.spec.ts`）。
  *
  * @param working  智能体节点自述是否在处理中
- * @param messages 该会话本地全部消息（含被渲染层过滤的空内容叶子）
+ * @param messages 该智能体本地全部消息（含被渲染层过滤的空内容叶子）
  */
 export function needsTypingRow(
   working: boolean,

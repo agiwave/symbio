@@ -30,5 +30,5 @@ registerMessageRenderer('skeleton', markRaw(SkeletonNode))
 registerMessageRenderer('body', markRaw(BodyNode))
 registerMessageRenderer('notice', markRaw(NoticeNode))
 registerMessageRenderer('interaction', markRaw(InteractionNode))
-// 未登记类型 / typing 占位的兜底：仍把内容当正文显示（会话流永不空白）
+// 未登记类型 / typing 占位的兜底：仍把内容当正文显示（智能体流永不空白）
 registerMessageRenderer('fallback', markRaw(BodyNode))

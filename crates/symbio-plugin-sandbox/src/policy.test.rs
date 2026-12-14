@@ -103,7 +103,7 @@ fn unselected_uses_default_and_agent_preference_cannot_raise_profile_ceiling() {
     assert!(evaluation
         .reason()
         .unwrap()
-        .contains("高于本会话自动放行偏好"));
+        .contains("高于本智能体自动放行偏好"));
     assert!(!evaluation.reason().unwrap().contains("高于当前沙箱"));
     assert_eq!(
         Fixture::evaluate(

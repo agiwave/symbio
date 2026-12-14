@@ -123,10 +123,10 @@ async fn different_servers_have_different_locks() {
     assert!(!Arc::ptr_eq(&lock1, &lock2), "不同 server 应独立锁");
 }
 
-/// McpAgentCache 基本 CRUD
+/// McpSessionCache 基本 CRUD
 #[tokio::test]
-async fn agent_cache_basic_crud() {
-    let cache = McpAgentCache::new();
+async fn session_cache_basic_crud() {
+    let cache = McpSessionCache::new();
     assert!(cache.get("a").await.is_none());
     cache.insert("a".to_string(), "aid-1".to_string()).await;
     assert_eq!(cache.get("a").await, Some("aid-1".to_string()));
@@ -272,15 +272,15 @@ async fn forget_server_clears_cache() {
 
 /// forget_server 清理 agent cache
 #[tokio::test]
-async fn forget_server_clears_agent_cache() {
+async fn forget_server_clears_session_cache() {
     let mgr = McpManager::new();
-    mgr.agent_cache
+    mgr.session_cache
         .insert("ghost".to_string(), "aid-x".to_string())
         .await;
-    assert!(mgr.agent_cache.get("ghost").await.is_some());
+    assert!(mgr.session_cache.get("ghost").await.is_some());
     mgr.forget_server("ghost").await;
     assert!(
-        mgr.agent_cache.get("ghost").await.is_none(),
+        mgr.session_cache.get("ghost").await.is_none(),
         "agent cache 应被清理"
     );
 }

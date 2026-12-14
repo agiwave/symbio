@@ -50,7 +50,7 @@ import {
   assertTranscriptInvariants,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t31';
 
 /** 声明这一轮的触发串（mock 场景 `match` 与用户正文共用同一个词） */

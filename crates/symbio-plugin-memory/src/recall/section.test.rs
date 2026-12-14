@@ -1,4 +1,4 @@
-//! 召回段的排版口径（抬头 / 跨会话同文只印一行 / 降级说得出来 / 空不印空壳）。
+//! 召回段的排版口径（抬头 / 跨智能体同文只印一行 / 降级说得出来 / 空不印空壳）。
 //!
 //! 这四条原来住 `loop` 的 `memory_events.test.rs`（`prompt_section_*` 两条）。排版随
 //! 能力迁走后判据跟着走——判的是**读数的出口**，不是谁调用它。
@@ -10,7 +10,7 @@ fn line<'a>(seq: u64, content: &'a str, tag: &'a str) -> RecallLine<'a> {
     RecallLine { seq, content, tag }
 }
 
-/// 抬头 + 逐条一行、跨会话同文只印一行、空读数不印空壳标题。
+/// 抬头 + 逐条一行、跨智能体同文只印一行、空读数不印空壳标题。
 #[test]
 fn prints_one_line_per_memory_and_nothing_when_empty() {
     let lines = [
@@ -30,12 +30,12 @@ fn prints_one_line_per_memory_and_nothing_when_empty() {
     assert_eq!(
         section.matches("同文的一句").count(),
         1,
-        "两个会话各记了一条同样的内容 ⇒ 排版只印一行（事实仍各留一格）"
+        "两个智能体各记了一条同样的内容 ⇒ 排版只印一行（事实仍各留一格）"
     );
     assert!(section.contains("- 「另一句」"));
     assert!(
         section.contains("不要在本轮执行"),
-        "条目要说清身份：旧会话里的祈使句被新一轮照做，就是当轮任务被顶掉（实测）"
+        "条目要说清身份：旧智能体里的祈使句被新一轮照做，就是当轮任务被顶掉（实测）"
     );
     assert!(
         section.find("另一句").unwrap() < section.find("同文的一句").unwrap(),

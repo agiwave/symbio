@@ -2,7 +2,7 @@
 //!
 //! ## 它为什么不在 agent 的选项定义里
 //!
-//! 会话的选项定义是**收集期汇流**的结果（`agent/options/mod.rs`：宿主声明自己的字段，
+//! 智能体的选项定义是**收集期汇流**的结果（`agent/options/mod.rs`：宿主声明自己的字段，
 //! 各贡献方在自己的 `traverse(available_options)` 分支里注册）。`heartbeat` 这一格的意思
 //! 只有本插件知道（[`super::setting`] 是它的 owner），所以声明也该由本插件产出——
 //! 与 `agent` 贡献「智能体」、`model` 贡献「Model」同一条通道，零新机制。
@@ -18,7 +18,7 @@
 //! ## 落库走的是前端已在用的同一条写通道
 //!
 //! `binding = "option"`：值预填自节点 `attributes.metadata`，保存回
-//! `vdfs.write(<会话>)` 的 `{"metadata": {<字段 key>: <值>}}`。本文件因此**不需要**
+//! `vdfs.write(<智能体>)` 的 `{"metadata": {<字段 key>: <值>}}`。本文件因此**不需要**
 //! 任何写代码——它只声明字段。
 
 use serde_json::{json, Value};
@@ -41,7 +41,7 @@ fn option(value: &str, label: &str, description: &str) -> DetailOption {
 /// 心跳任务的**缺省配置**（未启用 / 300 秒 / 空提示词 / 携带历史）。
 ///
 /// 它是 [`heartbeat_field`] 的 `default`（`form` widget 的子对象缺省值）：
-/// 未配置过心跳的会话因此显示「未开启」而不是把字段名印在按钮上，子表单也据此预填。
+/// 未配置过心跳的智能体因此显示「未开启」而不是把字段名印在按钮上，子表单也据此预填。
 /// 与 `HeartbeatConfig::default` 同义，
 /// 两处的一致性由 `option.test.rs` 钉着。
 fn heartbeat_defaults() -> Value {
@@ -62,7 +62,7 @@ pub(crate) fn heartbeat_field() -> DetailField {
     DetailField {
         key: "heartbeat".to_string(),
         label: "心跳任务".to_string(),
-        description: Some("会话空闲时自动触发一次对话（定时任务）".to_string()),
+        description: Some("智能体空闲时自动触发一次对话（定时任务）".to_string()),
         widget: "form".to_string(),
         icon: Some("⏰".to_string()),
         options: vec![option("true", "已开启", ""), option("false", "未开启", "")],
@@ -85,7 +85,7 @@ pub(crate) fn heartbeat_field() -> DetailField {
 ///
 /// 「立即执行一次」**已取消**（2026-09-18）：它原是一个独立命令选项（图标
 /// `play`，点了直接调 `agent/heartbeat/trigger`），但它的作用与「在输入框里
-/// 直接发一条消息」完全重复——心跳的实质就是往会话发一轮提示词，用户想立刻
+/// 直接发一条消息」完全重复——心跳的实质就是往智能体发一轮提示词，用户想立刻
 /// 做一次，直接在输入框发即可。留着它等于给同一件事两个入口，而按钮那个还
 /// 绕开了对话本身。
 fn heartbeat_definition() -> DetailDefinition {
@@ -103,8 +103,8 @@ fn heartbeat_definition() -> DetailDefinition {
                     key: "enabled".to_string(),
                     label: "启用心跳任务".to_string(),
                     description: Some(
-                        "开启后，会话空闲达到设定间隔会自动以「任务提示词」触发一次对话；\
-                         正在工作中的会话不会触发"
+                        "开启后，智能体空闲达到设定间隔会自动以「任务提示词」触发一次对话；\
+                         正在工作中的智能体不会触发"
                             .to_string(),
                     ),
                     widget: "toggle".to_string(),
@@ -115,7 +115,7 @@ fn heartbeat_definition() -> DetailDefinition {
                 DetailField {
                     key: "interval_seconds".to_string(),
                     label: "空闲间隔（秒）".to_string(),
-                    description: Some("会话无活动多久后自动触发".to_string()),
+                    description: Some("智能体无活动多久后自动触发".to_string()),
                     widget: "number".to_string(),
                     default: Some(json!(DEFAULT_HEARTBEAT_INTERVAL)),
                     min: Some(10.0),
@@ -137,7 +137,7 @@ fn heartbeat_definition() -> DetailDefinition {
                 },
                 DetailField {
                     key: "include_history".to_string(),
-                    label: "携带历史会话信息".to_string(),
+                    label: "携带历史智能体信息".to_string(),
                     description: Some(
                         "关闭后，心跳触发时不带历史上下文（以全新上下文执行）".to_string(),
                     ),

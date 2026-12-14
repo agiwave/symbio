@@ -7,7 +7,7 @@
 
 use super::*;
 
-/// 没有 `heartbeat` 键 ⇒ 默认（未启用）配置，而不是报错：清单里绝大多数会话
+/// 没有 `heartbeat` 键 ⇒ 默认（未启用）配置，而不是报错：清单里绝大多数智能体
 /// 从没配过心跳，那是一棵子树的常态。
 #[test]
 fn from_metadata_missing_returns_disabled_default() {
@@ -37,7 +37,7 @@ fn from_metadata_parses_full_config() {
 }
 
 /// 单格缺失各自回落默认，**不受其他格影响**：`include_history` 缺省是 `true`，
-/// 所以「只写了 enabled」的会话照样携带历史。
+/// 所以「只写了 enabled」的智能体照样携带历史。
 #[test]
 fn from_metadata_missing_fields_use_defaults() {
     let m = serde_json::json!({ "heartbeat": { "enabled": true } });

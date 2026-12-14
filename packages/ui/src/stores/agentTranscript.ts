@@ -1,5 +1,5 @@
 /**
- * 会话转写规则 —— 消息级的**纯逻辑**（无响应式、无 IPC、无 store）
+ * 智能体转写规则 —— 消息级的**纯逻辑**（无响应式、无 IPC、无 store）
  *
  * ## 为什么从这里拆
  *
@@ -95,7 +95,7 @@ export interface HydratedTranscript {
 /**
  * 把后端拉来的历史快照装进本地消息表（**快照即权威，整表装载**）。
  *
- * 转写的权威副本在存储：`loadMessages`（切换会话 / 显式刷新）以此整表装载，
+ * 转写的权威副本在存储：`loadMessages`（切换智能体 / 显式刷新）以此整表装载，
  * 增量由 `agentTranscriptSync`（VDFS 变更消费端）持续收敛——装载与增量消费是同一条数据链路的
  * 两个入口，不存在需要"合并"的两个真相来源。
  *
@@ -119,7 +119,7 @@ export function hydrateTranscript(
     if (!m.id) continue
     const seq = typeof m.seq === 'number' ? m.seq : cursor++
     map[m.id] = { ...m, seq }
-    // 还原「等待审批」状态，使会话卡片角标在重开会话时正确显示
+    // 还原「等待审批」状态，使智能体卡片角标在重开智能体时正确显示
     if (m.status === NODE_STATUS_WAITING_USER_ACTION) waitingApproval = true
   }
 
@@ -168,10 +168,10 @@ export function isInProgressMessage(msg: Pick<ChatNode, 'status'>): boolean {
  * `notice`，常夹在容器子流之间），它**不落库**，但前端会短暂收到。两处需要
  * 同一条判据，且必须**同源**：
  *
- * 1. 树构建（`useChatConnection.messageTree`）：空壳叶子不渲染，否则会话流里
+ * 1. 树构建（`useChatConnection.messageTree`）：空壳叶子不渲染，否则智能体流里
  *    出现空白块；
  * 2. 等待骨架的兜底（`agentLive.needsTypingRow`）：**空壳节点不算「有东西可看」**，
- *    否则它会把「会话在跑但什么都没显示」这个本该补一条骨架的时刻判成「已有内容」——
+ *    否则它会把「智能体在跑但什么都没显示」这个本该补一条骨架的时刻判成「已有内容」——
  *    结果正是用户看到的「点完发送，什么都没有发生」。
  *
  * 两处分头写一份，就会出现「一处过滤、另一处却把它算作内容」的静默分叉：
@@ -196,7 +196,7 @@ export function isBlankContentNode(msg: Pick<ChatNode, 'type' | 'content'>): boo
  *
  * 后端的呈现读出口**不丢**任何东西：全树带标注交出去，「看不见」与「不存在」是
  * 分开的两件事——切回去还在，而 `message.removed` 才是真没了。于是「现在读哪一支」
- * 是**呈现**判定，得有人在前端执行它，否则两支答复并排画在会话流里，用户看到的是
+ * 是**呈现**判定，得有人在前端执行它，否则两支答复并排画在智能体流里，用户看到的是
  * 两条互相矛盾的助手发言。
  *
  * ## 子树判据是 `parent_id ∪ meta.scope_root`，不是只看 `parent_id`
@@ -205,7 +205,7 @@ export function isBlankContentNode(msg: Pick<ChatNode, 'type' | 'content'>): boo
  * `meta.scope_root` 记号认回）。只按 `parent_id` 收集，那一档下旧支只剩根节点被藏掉，
  * 它的工具结果与正文全部留在屏幕上——这条缺陷不报错，只是「切了分支但没换干净」。
  *
- * 没有任何分支标注时**原样返回**（同一个数组引用）：绝大多数会话没有并存两支，
+ * 没有任何分支标注时**原样返回**（同一个数组引用）：绝大多数智能体没有并存两支，
  * 这里不该为它们新建一份列表。
  */
 export function dropUnselectedBranches(messages: ChatNode[]): ChatNode[] {

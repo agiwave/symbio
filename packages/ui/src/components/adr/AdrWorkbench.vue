@@ -14,7 +14,7 @@
     呈现方式由宿主决定——通常是 push 一个新地址页（同一控件承接）；
   - **宿主件**：`rail-header`（左上角，如返回键）、`rail-footer`
     （左下角，如系统目录入口）由宿主注入，控件不关心宿主是谁——首页绑
-    `<根>`、会话/智能体内部页绑 `<根>/agent/<id>`，对控件毫无区别。
+    `<根>`、智能体/智能体内部页绑 `<根>/agent/<id>`，对控件毫无区别。
 -->
 <template>
   <Workbench
@@ -461,7 +461,7 @@ const {
 
 // ==================== 当前空间声明 ====================
 //
-// 「能新建会话的目录」就是**智能体挂载目录**——判据与 `services/adrScheme`
+// 「能新建智能体的目录」就是**智能体挂载目录**——判据与 `services/adrScheme`
 // 认出根挂载用的是同一个（`new_type.ext === 'agent'`），因此这里不需要任何
 // 段名字面量。智能体挂载**不止一份**（根空间 / 各子智能体空间各一棵子树），
 // 所以「我在哪个空间」是个随目录变化的事实，而不是常量。
@@ -471,17 +471,17 @@ const {
 // 当前目录就是那个空间。于是把这条事实交给 store（清单读哪份、新建写哪份、
 // 发送落哪个 inbox 都按它寻址），草稿态的懒创建才不会建到根空间去。
 //
-// 选中一个**已存在**的会话时不必依赖它：那条路径的地址里本来就带着挂载目录
+// 选中一个**已存在**的智能体时不必依赖它：那条路径的地址里本来就带着挂载目录
 // （`Agent.vue` 传 `node.path` → `store.selectAgent` 解析）。
 //
-// ⚠️ 判据必须三条同时成立，缺一条都会把**不是挂载目录**的地址声明成会话空间：
+// ⚠️ 判据必须三条同时成立，缺一条都会把**不是挂载目录**的地址声明成智能体空间：
 // 1. 自述声明 `new_type.ext === 'agent'`（判据与 `services/adrScheme` 同源）；
 // 2. 它是**目录**（访问位含 `l`）——智能体节点自己的 ext 也是 `agent`，但它是叶子
-//    （`rw`）。少了这条，选中一个会话就会把 `<挂载目录>/<id>` 当成"空间"，
+//    （`rw`）。少了这条，选中一个智能体就会把 `<挂载目录>/<id>` 当成"空间"，
 //    清单、新建、转写订阅全部按一个不是挂载目录的地址寻址；
 // 3. 自述与当前目录**同源**（`cwdAddr === cwd`）——换目录时 `cwdNode` 一步滞后，
-//    少了这条会把上一栏的类型套到这一栏（进入会话后切到 `message` / `subagent`
-//    就把它们声明成了会话空间）。
+//    少了这条会把上一栏的类型套到这一栏（进入智能体后切到 `message` / `subagent`
+//    就把它们声明成了智能体空间）。
 const agentsStore = useAgentsStore()
 watch(
   () => {
@@ -917,7 +917,7 @@ const hasDetail = computed(() => {
  * 右栏那张详情是不是**新建草稿**——收栏判据的最后一环（见
  * `common/Workbench.vue` 的 `showList`），也是「取消新建」出口的显隐判据。
  *
- * 判据取 `isAdrDraft`（**没有 path**），与资源类型无关：模型 / 技能 / 会话的
+ * 判据取 `isAdrDraft`（**没有 path**），与资源类型无关：模型 / 技能 / 智能体的
  * 草稿都该让中栏，而那些类型各有自己的 `ext`，按类型判必然漏。
  *
  * **必须真有选中的节点**：`isAdrDraft(null)` 为真（没有 path），若不限定
@@ -995,7 +995,7 @@ function onAction(id: string, payload?: unknown, file?: File) {
  * 与后端回执的 `data.effects` 走同一个执行入口；事件是单个 effect，这里归一
  * 成列表交给 `applyEffects`。
  *
- * ⚠️ 一次交互可能连发**多个有序** effect（如会话首条消息创建成功：`refresh-list`
+ * ⚠️ 一次交互可能连发**多个有序** effect（如智能体首条消息创建成功：`refresh-list`
  * 紧跟 `select`）。`applyEffects` 的顺序保证只在**同一次调用**内成立；若每个事件
  * 各自 `void applyEffects([effect])`，后一个会和前一个的 `refresh` 并发，`select`
  * 在清单还没填上新项时去找目标 → 新建后「没有任何一项被选中」。
@@ -1075,7 +1075,7 @@ const pendingAction = shallowRef<PendingAction | null>(null)
 const pendingActionMessage = computed(() => {
   const pending = pendingAction.value
   if (!pending) return ''
-  // 危险动作的确认必须点名目标：同名资源成排时（如一批「智能体 · xxx」会话），
+  // 危险动作的确认必须点名目标：同名资源成排时（如一批「智能体 · xxx」智能体），
   // 只说「确定执行删除」用户无从核对要删的是哪一个。目标取点击时冻结的节点。
   const target = pending.node.title.trim()
   return target

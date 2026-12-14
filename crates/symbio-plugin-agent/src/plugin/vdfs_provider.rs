@@ -13,7 +13,7 @@
 //!   它们服务的是「同一个值在几个域里长一样」，红的是**几面同时**，因此留在路由
 //!   这一处，不跟着域分散；
 //! - 写侧：**本文件不实现任何写语义**——各域方法把 `Write` / `Delete` / `Action` 翻译成
-//!   对 `commands` 的调用（消息改写 / 截断 / 清空、会话新建 /
+//!   对 `commands` 的调用（消息改写 / 截断 / 清空、智能体新建 /
 //!   覆盖 / 删除），再把变更直投事件总线。写语义归 `commands`，调用身份与资源域的
 //!   权限边界由各域入口收窄。
 
@@ -88,7 +88,7 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
                 .map_err(plugin_error_as_vdfs)?
                 .content,
         }),
-        // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
+        // 智能体域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
         Some(vdfs_delete::Request::ACTION_KEY) => Ok(VdfsOp::Delete),
         Some(symbio_plugin_api::message_post::ACTION_KEY) => {
             let request = ctx
@@ -225,7 +225,7 @@ impl AgentPlugin {
     /// `route` 在带动作标识时整体转入；`path` 是**子树内相对
     /// 地址**（`""` = 本插件根，转发方已规范化）。
     ///
-    /// 配置文件（`PLUGIN.yml`）是文档不是会话——先判路径再分流操作；其余全部经
+    /// 配置文件（`PLUGIN.yml`）是文档不是智能体——先判路径再分流操作；其余全部经
     /// [`parse_agent_path`] 定域，各域逻辑在按域分文件的 `*_at` 方法里（见模块头）。
     pub(crate) async fn handle_actions(
         self: &Arc<Self>,
@@ -237,7 +237,7 @@ impl AgentPlugin {
         // 但和资源动作同走这张表——动作标识是唯一的动词来源，不另开入口。
         match ctx.payload_key().as_deref() {
             // 只读读数：作用在智能体地址上（身份从 ctx 的 AGENT_KEY 取），不解析地址域。
-            // 它们从 path 路由搬进 adr/action——调用方只需持有会话 adr，不必知道
+            // 它们从 path 路由搬进 adr/action——调用方只需持有智能体 adr，不必知道
             // 「stats/changes」由哪个插件处理（地址即路由，见 DE-012 / DE-005）。
             Some(actions::stats::ACTION_KEY) => return self.handle_stats(ctx.clone()).await,
             Some(actions::changes::ACTION_KEY) => return self.handle_changes(ctx.clone()).await,
@@ -304,12 +304,12 @@ impl AgentPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
         req: VdfsOp,
     ) -> VdfsResult<VdfsReply> {
-        // 配置文件优先：`PLUGIN.yml` 是文档，不是会话
+        // 配置文件优先：`PLUGIN.yml` 是文档，不是智能体
         if path == PLUGIN_FILE {
             return self.plugin_file_at(ctx, path, req).await;
         }
-        // 参与方是根的**只读投影集合**（`<挂载>/participants`），不是会话。
-        // 它不进入根清单（那是给人看的会话列表），按地址直接可达。
+        // 参与方是根的**只读投影集合**（`<挂载>/participants`），不是智能体。
+        // 它不进入根清单（那是给人看的智能体列表），按地址直接可达。
         if path == symbio_plugin_api::participant::SEG {
             return self.participants_at(ctx, req).await;
         }
@@ -329,7 +329,7 @@ impl AgentPlugin {
         }
     }
 
-    /// `PLUGIN.yml`（配置文档）：文档不是会话——先判路径再分流操作。
+    /// `PLUGIN.yml`（配置文档）：文档不是智能体——先判路径再分流操作。
     async fn plugin_file_at(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -341,7 +341,9 @@ impl AgentPlugin {
             VdfsOp::Read => Ok(VdfsReply::Read(self.config_file.read(&self.config).await?)),
             VdfsOp::Write { content } => {
                 if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
-                    return Err(VdfsError::Forbidden("只有管理界面可以修改会话配置".into()));
+                    return Err(VdfsError::Forbidden(
+                        "只有管理界面可以修改智能体配置".into(),
+                    ));
                 }
                 Ok(VdfsReply::Write(
                     self.config_file.apply(&self.config, &content).await?,
@@ -357,7 +359,7 @@ impl AgentPlugin {
 }
 
 impl AgentPlugin {
-    /// 会话转写（**含在途消息**）——`<根>/agent/<id>/message` 的唯一数据源。
+    /// 智能体转写（**含在途消息**）——`<根>/agent/<id>/message` 的唯一数据源。
     ///
     /// 落库转写 ∪ 本轮在途缓冲。之所以要并上后者：流式期间消息**还没落库**
     /// （`persist_messages` 只在每轮结束时写盘），只读存储的话列表在流式期间
@@ -388,7 +390,7 @@ impl AgentPlugin {
         Ok(messages.into_iter().map(present_message).collect())
     }
 
-    /// 该会话本轮的在途消息（无活跃状态 ⇒ 无在途消息）
+    /// 该智能体本轮的在途消息（无活跃状态 ⇒ 无在途消息）
     pub(super) async fn live_messages_of(&self, id: &str) -> Vec<cm::ChatNode> {
         let active = self.active_mgr.agents.read().await;
         match active.get(id) {
@@ -397,7 +399,7 @@ impl AgentPlugin {
         }
     }
 
-    /// 按 id 取会话（**存在性校验**：`load_agent` 对未命中会返回空会话，
+    /// 按 id 取智能体（**存在性校验**：`load_agent` 对未命中会返回空智能体，
     /// 因此这里走带存在性判据的 `load_agent_checked`）
     pub(crate) async fn agent_of(&self, id: &str) -> VdfsResult<Agent> {
         self.get_store()
@@ -406,7 +408,7 @@ impl AgentPlugin {
             .load_agent_checked(id)
             .await
             .map_err(plugin_error_as_vdfs)?
-            .ok_or_else(|| VdfsError::not_found(format!("会话不存在：{id}")))
+            .ok_or_else(|| VdfsError::not_found(format!("智能体不存在：{id}")))
     }
 
     /// 智能体清单 → VDFS 节点（携带实时运行态）
@@ -414,7 +416,7 @@ impl AgentPlugin {
     /// 逐项取名册的运行态（不再整段持名册读锁跨过存储读取）：每一项的合并规则
     /// 由 `ActiveAgentManager::runtime_of` 单点承担。
     ///
-    /// 访问位：活跃会话 `rw`、归档备份 `r`（见 [`agent_node`]）。
+    /// 访问位：活跃智能体 `rw`、归档备份 `r`（见 [`agent_node`]）。
     pub(super) async fn nodes_of_agents(
         &self,
         agents: &[AgentSummary],
@@ -423,7 +425,7 @@ impl AgentPlugin {
         self.nodes_of_agents_with(agents, schema, agent_node).await
     }
 
-    /// **只读**智能体清单（子智能体记录 / 历史打包会话）：所有项访问位都是 `r`。
+    /// **只读**智能体清单（子智能体记录 / 历史打包智能体）：所有项访问位都是 `r`。
     ///
     /// 与 [`Self::nodes_of_agents`] 同一份装配，差的是节点构造——只读集合里的
     /// 东西不该再被写入，于是连「可写」这个形态都不出现。
@@ -456,7 +458,7 @@ impl AgentPlugin {
 
     /// 运行态的**唯一读取入口**：存储交事实投影，名册交进程内缓存并合并。
     ///
-    /// 事实投影只是 `Option`（无 WAL 的 v1 会话没有），名册的合并规则
+    /// 事实投影只是 `Option`（无 WAL 的 v1 智能体没有），名册的合并规则
     /// 决定「缓存优先、无缓存读投影」（见 `ActiveAgentManager::runtime_of`）。
     pub(crate) async fn runtime_of(&self, id: &str) -> AgentRuntime {
         // 运行态只读：用只读快照，绝不 `open` 写句柄——智能体清单常在开轮之前被前端
@@ -472,17 +474,17 @@ impl AgentPlugin {
         self.active_mgr.runtime_of(id, facts.as_ref()).await
     }
 
-    /// 会话的选项定义（`node.schema` / `new_type.schema` 的取值）。
+    /// 智能体的选项定义（`node.schema` / `new_type.schema` 的取值）。
     ///
-    /// 定义与「是哪个会话」无关（见 `options::AgentPlugin::build_option_definition`），
+    /// 定义与「是哪个智能体」无关（见 `options::AgentPlugin::build_option_definition`），
     /// 因此清单里每一项挂的是**同一份**——`VdfsNode::schema` 是 `Value`，逐项 clone
     /// 一份即可（设计文档 §7 已量化这份重复：量级 ~2 KB/项，换前端零额外请求）。
     /// 序列化失败（理论上不会：定义里没有非字符串键的 map）退化为**不挂 schema**，
-    /// 前端按「无定义」处理——选项栏为空，会话本身照常可用。
+    /// 前端按「无定义」处理——选项栏为空，智能体本身照常可用。
     pub(crate) async fn agent_schema(&self) -> Option<Value> {
         match serde_json::to_value(self.build_option_definition().await) {
             Ok(mut v) => {
-                // 「编辑 / 状态」是纯导航，落点用**相对当前会话的子段名**说明：
+                // 「编辑 / 状态」是纯导航，落点用**相对当前智能体的子段名**说明：
                 // 静态声明因此可以逐字节复用到每一项与草稿，前端按地址代数拼，
                 // 不认识 definition / status 这些场景词。
                 //
@@ -513,14 +515,14 @@ impl AgentPlugin {
         }
     }
 
-    /// 会话的工作目录（未声明 workdir ⇒ 该会话无目录树能力）
+    /// 智能体的工作目录（未声明 workdir ⇒ 该智能体无目录树能力）
     pub(super) async fn workdir_of(&self, id: &str) -> VdfsResult<String> {
         let agent = self.agent_of(id).await?;
         super::super::workdir::workdir_of(&agent)
-            .ok_or_else(|| VdfsError::not_found(format!("会话 {id} 没有工作目录")))
+            .ok_or_else(|| VdfsError::not_found(format!("智能体 {id} 没有工作目录")))
     }
 
-    /// 取子智能体（**归属校验**：必须确实挂在 `id` 之下，避免跨会话越权访问）
+    /// 取子智能体（**归属校验**：必须确实挂在 `id` 之下，避免跨智能体越权访问）
     pub(super) async fn sub_agent_of(
         &self,
         id: &str,
@@ -533,7 +535,7 @@ impl AgentPlugin {
             Ok(agent)
         } else {
             Err(VdfsError::not_found(format!(
-                "会话 {id} 下不存在子智能体 {sub}"
+                "智能体 {id} 下不存在子智能体 {sub}"
             )))
         }
     }

@@ -77,7 +77,7 @@ const ROOT = rootArg ? path.resolve(rootArg.slice('--root='.length)) : path.reso
  * `channels = 1`：`CollectingWriter` 只有一条跨 await 累积的 `collected: Mutex<…>`；
  * 同步返回的端口结果不是通道。
  * `fullScans = 0`：驱动 / 回合路径三处（`ring/engine.rs`、`crates/symbio-runtime/src/host/entry.rs`、
- * `agent/plugin/round.rs`）都不再从 0 扫全量——终答投影随会话基底改写为按 `scope`
+ * `agent/plugin/round.rs`）都不再从 0 扫全量——终答投影随智能体基底改写为按 `scope`
  * 读视图，`ring/engine.rs` 只读当前站的 `FactView`，`drive.rs` 按 `head - 1` 续读。
  * 基线已随实测收到 0：留着的余量会被下一次新增正好填进来。
  */

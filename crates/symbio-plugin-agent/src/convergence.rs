@@ -16,7 +16,7 @@
 //!
 //! ## `kind = "agent"` 事件频道已废除
 //!
-//! 会话域原先还往事件总线发一整套 `StreamEvent` 帧（`Status` / `Error` / `Abort`
+//! 智能体域原先还往事件总线发一整套 `StreamEvent` 帧（`Status` / `Error` / `Abort`
 //! / 消息 `Update`），供**进程内**消费者（子智能体转播、CLI）使用。那两个消费者
 //! 现已改订阅 VDFS 变更（`kind = "vdfs"` 一频道），端口随之关闭：
 //! 后端只发 VDFS 一条频道，`event_bus` 退化为「VDFS 变更的传输层」。
@@ -60,13 +60,13 @@ pub enum AgentStateChange {
     },
 }
 
-/// 会话**收敛**手柄：把一个会话的运行态与终态落到它身上所需的那四样。
+/// 智能体**收敛**手柄：把一个智能体的运行态与终态落到它身上所需的那四样。
 ///
 /// ## 为什么是手柄而不是插件（ 前置 P2）
 ///
-/// 收敛这件事的调用方是会话动作（开轮 / 收轮 / 中止收口）——它们要的就是
-/// 「打开会话（存储 + 配置）+ 取会话摘要（存储）+ 取运行态（名册）+ 写进这一份
-/// 会话状态并发一帧」，把整个插件背进来既多于所需，又把 provider 注册与路由
+/// 收敛这件事的调用方是智能体动作（开轮 / 收轮 / 中止收口）——它们要的就是
+/// 「打开智能体（存储 + 配置）+ 取智能体摘要（存储）+ 取运行态（名册）+ 写进这一份
+/// 智能体状态并发一帧」，把整个插件背进来既多于所需，又把 provider 注册与路由
 /// 一起钉住。
 ///
 /// `store` 是**同一个** `OnceCell`（不是解析好的 store）：存储的懒初始化只有一条路，
@@ -98,7 +98,7 @@ impl Convergence {
         super::store::resolve_store(&self.store, &self.dir).await
     }
 
-    /// 打开会话引擎（存储 + 配置 + id）——`AgentPlugin::open_chat_agent` 的实现就在这里，
+    /// 打开智能体引擎（存储 + 配置 + id）——`AgentPlugin::open_chat_agent` 的实现就在这里，
     /// 那里只是门面。
     pub(crate) async fn open_chat_agent(
         &self,
@@ -126,7 +126,7 @@ impl Convergence {
     ///
     /// 调用本函数前运行态刚写完，此时经 `agent_node`（与 `list` / `stat` 同一
     /// 构造点）取视图——它读的是**同一份** `ActiveAgentStateInner`，因此发出去
-    /// 的就是「此刻的状态」，不是过期副本。会话已被删时取不到视图，退化为
+    /// 的就是「此刻的状态」，不是过期副本。智能体已被删时取不到视图，退化为
     /// 无载荷变更（回读 `NotFound` 即收敛）。
     ///
     /// ## 与消息变更的关系：同一条频道，不靠顺序
@@ -148,7 +148,7 @@ impl Convergence {
         let AgentStateChange::Finished { outcome, error } = change else {
             state.begin_turn().await;
             // 开轮即把**流式进度**的投递接上：此后这一轮的每条消息帧都会顺带
-            // 检查「该不该再发一次『这个会话在动』」（见 `Transcript::maybe_emit_progress`）。
+            // 检查「该不该再发一次『这个智能体在动』」（见 `Transcript::maybe_emit_progress`）。
             // 绑定是幂等的，重复开轮只是换同一份工厂。
             self.bind_progress(state).await;
             let rt = self.active.runtime_of(&state.agent_id, None).await;
@@ -162,16 +162,16 @@ impl Convergence {
     }
 
     /// 运行态变更挂在智能体叶子 `<aid>` 上，`data` = 全量节点视图。
-    /// 会话已被删时退化为无载荷变更，消费端回读 `stat` 得到 `NotFound`。
+    /// 智能体已被删时退化为无载荷变更，消费端回读 `stat` 得到 `NotFound`。
     async fn emit_agent_view(&self, state: &ActiveAgentState, rt: &AgentRuntime) {
         let node = self.agent_view(state, rt).await;
         state.transcript.lock().await.emit_agent_state(node);
     }
 
-    /// 把一个会话转写接上**流式进度**的投递（幂等）。
+    /// 把一个智能体转写接上**流式进度**的投递（幂等）。
     ///
     /// 开轮时调用（见 [`Self::emit_agent_state`] 的 `Working` 分支）：此后这一轮
-    /// 的每条消息帧都会顺带检查「该不该再发一次『这个会话在动』」。绑定的是两份
+    /// 的每条消息帧都会顺带检查「该不该再发一次『这个智能体在动』」。绑定的是两份
     /// **同步只读**的闭包——载荷工厂（折全量节点视图）与工作态查询（投递闸），
     /// 它们都不跨异步运行时，因此可以在持着转写 `Mutex` 的上下文里被调用。
     ///
@@ -187,7 +187,7 @@ impl Convergence {
 
     /// 折一份**此刻**的全量节点视图（与 `stat` 同一构造点 `agent_node`）。
     ///
-    /// 会话已被删 / 存储取不到 ⇒ `None`（消费端回读 `NotFound` 即收敛）。
+    /// 智能体已被删 / 存储取不到 ⇒ `None`（消费端回读 `NotFound` 即收敛）。
     async fn agent_view(&self, state: &ActiveAgentState, rt: &AgentRuntime) -> Option<VdfsNode> {
         let summary = match self.get_store().await {
             Ok(store) => match store.load_agent_checked(&state.agent_id).await {
@@ -199,7 +199,7 @@ impl Convergence {
         summary.map(|s| agent_node(&s, rt))
     }
 
-    /// **流式进度帧**的载荷工厂（绑定到会话的转写上，见
+    /// **流式进度帧**的载荷工厂（绑定到智能体的转写上，见
     /// [`Transcript::bind_progress_view`]）。
     ///
     /// 与开轮 / 收轮的运行态帧**同形**（`<根>/agent/<aid>` 上 `data` = 全量
@@ -212,7 +212,7 @@ impl Convergence {
     /// - 运行态走名册的 `runtime_snapshot`（`try_read`，取不到即按忙回答）；
     /// - 视图走 store 的 `summary_sync`（同步读 `agent.json`，与消息量无关）。
     ///
-    /// 视图取不到（会话已删 / 存储不可用）⇒ `None` ⇒ 退化为无载荷变更，
+    /// 视图取不到（智能体已删 / 存储不可用）⇒ `None` ⇒ 退化为无载荷变更，
     /// 与资源信号同一条收敛规则。
     ///
     /// ## 最新流文本：列表第二行的实时来源
@@ -237,7 +237,7 @@ impl Convergence {
         })
     }
 
-    /// **工作态查询**（绑定到会话的转写上，见 [`Transcript::bind_working_query`]）：
+    /// **工作态查询**（绑定到智能体的转写上，见 [`Transcript::bind_working_query`]）：
     /// 进度帧的投递闸。同步只读（名册 `try_read`），不跨异步运行时。
     ///
     /// 空闲 ⇒ 不发进度帧：本轮已收束，终态帧已把结局交代清楚。
@@ -251,7 +251,7 @@ impl Convergence {
     ///
     /// 不用 `blocking_lock().now_or_later()` 之外的任何 await 路径——工厂的
     /// 调用上下文是同步的（见 [`Self::progress_view_factory`]）。`OnceCell`
-    /// 未就绪（会话还没被打开过）时返回 `None`，进度帧退化为无载荷信号。
+    /// 未就绪（智能体还没被打开过）时返回 `None`，进度帧退化为无载荷信号。
     fn store_blocking(&self) -> Option<Arc<super::store::AgentStore>> {
         self.store.get().cloned()
     }
@@ -280,7 +280,7 @@ impl Convergence {
             event.kind == EVENT_USER_MESSAGE && event.seq.map(|seq| seq.value()) == Some(user_seq)
         }) else {
             return Err(PluginError::NotFound(format!(
-                "会话 {agent_id} 中没有序号 {user_seq} 的开轮事实"
+                "智能体 {agent_id} 中没有序号 {user_seq} 的开轮事实"
             )));
         };
         let root_id = user.event_id.clone();
@@ -327,7 +327,7 @@ impl Convergence {
         if let Some(entry) = drive {
             // 驱动的推进状态按**地址**建键（`DriveTarget.agent_adr`）：这里必须
             // 交同一把键，否则等到的是另一份永远空闲的状态，收轮会在驱动还在跑
-            // 时提前投影、然后因没有终答而提前退出——会话永远停在 working。
+            // 时提前投影、然后因没有终答而提前退出——智能体永远停在 working。
             entry.settled(&crate::identity::agent_adr(agent_id)).await;
         }
         if let Some(error) = opening_error {
@@ -345,9 +345,9 @@ impl Convergence {
     /// 节点由 `rebuild` 从**同一条事实**折出（读路径与写路径同一个折叠）。幂等：
     /// 同一条事实再投影一次时，`apply` 见到节点已存在会跳过（不重复追加）。
     ///
-    /// `drive` 是**本部署根**的驱动实例（会话插件经 `drive_entry` 取，收轮任务用
+    /// `drive` 是**本部署根**的驱动实例（智能体插件经 `drive_entry` 取，收轮任务用
     /// 开轮时绑好的那一份）。这里刻意不读进程级 `declared_drive_entry()`：那是
-    /// 主根的一份，子智能体容器的会话等它会等到别人的空闲上（t29 / ）。
+    /// 主根的一份，子智能体容器的智能体等它会等到别人的空闲上（t29 / ）。
     pub(crate) async fn project_final_turn(
         &self,
         agent_id: &str,
@@ -364,7 +364,7 @@ impl Convergence {
             .cloned();
         // 终答一落格就踢起一轮驱动，让本轮编码 / 收束贡献都在本轮之内落格（ / t29）。
         // 之后的记忆巩固**不在这里**：它的格位是债（ 订正），由 memory 端口的
-        // 执行体在看见本轮 `memory.encoded` 之后自己还，会话不留调用点。
+        // 执行体在看见本轮 `memory.encoded` 之后自己还，智能体不留调用点。
         if let Some(entry) = drive {
             // 与 `settle_round` 同一把键：驱动状态按地址建键，见彼处的说明。
             entry.settled(&crate::identity::agent_adr(agent_id)).await;
@@ -396,8 +396,8 @@ impl Convergence {
             // 照样了结——拒绝是记录层的结论，不是静默中断。判据按**格位 + 语音键**
             // 认：写侧闸的否定事实落在 `(Scope, Asserted)`、载荷
             // `key = chat.assistant.final`，`root_id` 归属本轮。名字是写方的私有拼写，
-            // 会话不再按名字取。
-            // 没有这一支，会话停在 `working`、CLI 等不到收束（t73 的 B 侧）。
+            // 智能体不再按名字取。
+            // 没有这一支，智能体停在 `working`、CLI 等不到收束（t73 的 B 侧）。
             let speech_denied = waiting_events.iter().any(|e| {
                 CHAT_VOCAB.denies_speech(e)
                     && e.payload.get("root_id").and_then(Value::as_str)
@@ -405,7 +405,7 @@ impl Convergence {
             });
             if !waiting_on_user && !speech_denied {
                 // 失败也要收束：本轮落了 `failed`（模型 / 工具失败）却没有终答事实，
-                // 就没有任何节点承载「这一轮怎么结束的」——会话停在 working、CLI
+                // 就没有任何节点承载「这一轮怎么结束的」——智能体停在 working、CLI
                 // 等不到收束。这里补一条**失败终态**：正文取 `failed` 的可读原因，
                 // 与卡片 / 终答走同一条折叠 + 发布（同一个 closer、同一份事实源，
                 // 不新增契约、不新增写点）。
@@ -535,7 +535,7 @@ impl Convergence {
                 // 按它算兜底率，`runtime` 按它判结局（两处声明都在，缺的只是写方，t47）。
                 //
                 // **与环的 `failed` 的关系**：环的 `failed` 是执行事实（哪个端口、
-                // 为什么），先落；这一格是会话对**这一轮**的收束，后落，两者不重复
+                // 为什么），先落；这一格是智能体对**这一轮**的收束，后落，两者不重复
                 // ——前者回答「哪一步坏了」，后者回答「这一轮以什么结束」。
                 // 键按轮固定并在写前查重：重入（CLI 投影 / 后台收轮重复调用）每轮
                 // 至多写一条。
@@ -751,7 +751,7 @@ impl Convergence {
 ///
 /// 停在卡片上 = 某张 `needs_user_action` 的产物之后**没有**答复 / 批准事实。
 /// 两张决策事实在消费侧各有一个读法：
-/// - `user.answer{call_id, kind}`：答复 / 批准动作原文（写方：会话消息面）；
+/// - `user.answer{call_id, kind}`：答复 / 批准动作原文（写方：智能体消息面）；
 /// - `authz.granted{id, basis:"approved"}`：批准结论（写方：工具端口，风险档从
 ///   闸门已交回的 `prompt.risk_level` 取，不在消费端重算）。
 ///

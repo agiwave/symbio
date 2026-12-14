@@ -105,7 +105,7 @@ fn one_settlement_encodes_question_and_conclusion() {
     assert_eq!(
         payload_str(j, "vis_scope"),
         Some("thread_private"),
-        "判断 = 会话私有的工作记忆（C10）"
+        "判断 = 智能体私有的工作记忆（C10）"
     );
 }
 

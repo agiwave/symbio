@@ -5,8 +5,8 @@
  * `prompt.policy.sandbox_adr`。本服务不接受空地址，也不回落到 `default`：
  * 服务端缺失 / 畸形绑定时必须失败，让用户刷新审批卡或重新发起调用。
  *
- * 它不写会话 metadata，也不是 VDFS CRUD。放在 `services/` 而不是 `stores/`：
- * 调用方拿到的响应只用于确认写入结果，会话视图不据此渲染。
+ * 它不写智能体 metadata，也不是 VDFS CRUD。放在 `services/` 而不是 `stores/`：
+ * 调用方拿到的响应只用于确认写入结果，智能体视图不据此渲染。
  */
 
 import { ADR_ACTION_SANDBOX_GRANT } from '@/schemas/adr'

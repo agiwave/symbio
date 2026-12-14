@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * ChatMainPanel —— 没有工作目录不再拦住会话
+ * ChatMainPanel —— 没有工作目录不再拦住智能体
  *
- * 工作目录只决定文件工具的作用范围，不是会话能否打开的前置条件。无论会话在不在
+ * 工作目录只决定文件工具的作用范围，不是智能体能否打开的前置条件。无论智能体在不在
  * 本空间清单里（子智能体住在父智能体内部的 `subagent` 下），只要详情已加载，就照常
  * 给转写与输入区；否则没有工具区的智能体点开只有「请选择目录」，对话看不到。
  */
@@ -40,7 +40,7 @@ describe('ChatMainPanel：没有工作目录时的分支', () => {
     mocks.store.loadMessages.mockImplementation(async () => [])
   })
 
-  it('不在清单里的会话（子会话）：直接给转写面板', async () => {
+  it('不在清单里的智能体（子智能体）：直接给转写面板', async () => {
     const w = mountPanel()
     await flushPromises()
 
@@ -48,16 +48,16 @@ describe('ChatMainPanel：没有工作目录时的分支', () => {
     expect(w.html()).not.toContain('empty-workdir-state-stub')
   })
 
-  it('清单里的会话没有工作目录：也照常打开对话，不再弹选目录引导', async () => {
+  it('清单里的智能体没有工作目录：也照常打开对话，不再弹选目录引导', async () => {
     mocks.store.activeAgentListed = true
     const w = mountPanel()
     await flushPromises()
 
     expect(w.html()).toContain('model-chat-panel-stub')
-    expect(w.html(), '没有工具区也是正常会话').not.toContain('empty-workdir-state-stub')
+    expect(w.html(), '没有工具区也是正常智能体').not.toContain('empty-workdir-state-stub')
   })
 
-  it('有工作目录的会话：与「在不在清单里」无关，照常给转写面板', async () => {
+  it('有工作目录的智能体：与「在不在清单里」无关，照常给转写面板', async () => {
     mocks.store.activeAgentListed = true
     mocks.store.activeWorkdir = 'D:/work/a'
     const w = mountPanel()

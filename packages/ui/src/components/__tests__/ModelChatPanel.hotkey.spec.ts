@@ -13,7 +13,7 @@
  *
  * 机制本身（判键、三条守卫、派发序）由 `composables/__tests__/useHotkeys.spec.ts`
  * 钉；这里只把「这条绑定登记了什么」钉住。桩只打在 `useChatConnection` 一层
- * （它是唯一出站的），store 用真的——本组件对 store 只做按会话 id 的读写。
+ * （它是唯一出站的），store 用真的——本组件对 store 只做按智能体 id 的读写。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
@@ -140,8 +140,8 @@ describe('ModelChatPanel 的 Esc（停止生成）', () => {
   })
 
   /**
-   * 卸载即注销：面板按智能体地址**重挂载**（`:key`），漏注销会让上一个会话的绑定
-   * 继续抢键——表现为「切了会话，Esc 停的是上一轮」。
+   * 卸载即注销：面板按智能体地址**重挂载**（`:key`），漏注销会让上一个智能体的绑定
+   * 继续抢键——表现为「切了智能体，Esc 停的是上一轮」。
    */
   it('unmount 后这条绑定不再命中', () => {
     chatStub().isLoading.value = true

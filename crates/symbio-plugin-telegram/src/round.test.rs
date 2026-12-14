@@ -1,6 +1,6 @@
 //! `round` 的**纯判据**：地址形状 / 正文累积 / 重同步标记。
 //!
-//! 这三件事都不需要跑一轮会话就能判——它们是「一帧该不该认」「认了怎么落」
+//! 这三件事都不需要跑一轮智能体就能判——它们是「一帧该不该认」「认了怎么落」
 //! 「这帧是不是重同步指令」，而这三条正是回归缺陷（回复永远是「无响应」）
 //! 背后真正会写错的地方。协议舞步（订阅 / 开闸 / 入队 / 摘除）由 e2e 覆盖，
 //! 这里不重复造一个假容器。
@@ -14,7 +14,7 @@ use symbio_plugin_api::EVENT_BUS_KIND_SYSTEM;
 const AID: &str = "chat-1";
 const AGENT_ADDR: &str = "root/agent/chat-1";
 
-/// 身份写 `principal`夹具模仿的是**会话广播面**的帧，`role` 只是读侧残留格。
+/// 身份写 `principal`夹具模仿的是**智能体广播面**的帧，`role` 只是读侧残留格。
 fn principal_for(role: NodeRole) -> symbio_plugin_api::principal::Principal {
     use symbio_plugin_api::principal::Principal;
     match role {
@@ -52,7 +52,7 @@ fn assistant(id: &str, status: NodeStatus, content: &str) -> ChatNode {
 
 #[test]
 fn agent_node_itself_is_not_a_message() {
-    // 智能体节点自身归运行态，不归消息面——认错了会让「会话离开 working」被当成一条消息。
+    // 智能体节点自身归运行态，不归消息面——认错了会让「智能体离开 working」被当成一条消息。
     let c = change(AGENT_ADDR, serde_json::json!({}));
     assert!(message_at(AGENT_ADDR, &c).is_none());
 }
@@ -74,7 +74,7 @@ fn message_item_is_recognised_and_identity_comes_from_the_address() {
         &format!("{AGENT_ADDR}/{SEG_MESSAGES}/m1"),
         serde_json::json!({ "id": "载荷里的旧 id", "role": "assistant" }),
     );
-    let m = message_at(AGENT_ADDR, &c).expect("`<会话>/message/<mid>` 是一条消息");
+    let m = message_at(AGENT_ADDR, &c).expect("`<智能体>/message/<mid>` 是一条消息");
     assert_eq!(m.id, "m1");
 }
 
@@ -89,7 +89,7 @@ fn deeper_than_a_message_item_is_not_a_message() {
 
 #[test]
 fn other_collections_are_not_messages() {
-    // 收件箱 / 记忆 / 工作目录都长成 `<会话>/<集合段>/<项 id>`——本判据只认「消息」
+    // 收件箱 / 记忆 / 工作目录都长成 `<智能体>/<集合段>/<项 id>`——本判据只认「消息」
     // 那一段，这样新增一类集合时它不需要改。
     for seg in [SEG_INBOX, "memory", "workdir"] {
         let c = change(
@@ -274,11 +274,11 @@ fn a_real_change_is_not_a_resync_marker() {
     assert!(!is_resync(&frame));
 }
 
-// ==================== 会话名到地址 ====================
+// ==================== 智能体名到地址 ====================
 
 #[test]
-fn session_name_is_only_a_path_segment() {
-    // 地址由「根 + 挂载段 + 会话名」拼成，会话名不参与路径语义——一条断言钉住
+fn agent_name_is_only_a_path_segment() {
+    // 地址由「根 + 挂载段 + 智能体名」拼成，智能体名不参与路径语义——一条断言钉住
     // 这个形状，免得哪天有人把 telegram 的 chat_id 拼进更深的层级。
     let addr = format!("{}/{}/{}", "root", PLUGIN_ID_AGENT, AID);
     assert_eq!(addr, "root/agent/chat-1");

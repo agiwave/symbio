@@ -118,7 +118,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      // REPL 会话 = 被测会话（t34 同形）：`cli.send` 喂的发言进的就是这个会话，
+      // REPL 智能体 = 被测智能体（t34 同形）：`cli.send` 喂的发言进的就是这个智能体，
       // 实时面订阅与断言才看得见。
       agentAdr: agentAdr(AID),
       modelAdr: modelAdr(PROVIDER_ID),

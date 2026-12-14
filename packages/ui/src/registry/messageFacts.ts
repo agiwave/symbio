@@ -142,7 +142,7 @@ export interface ConversationImage {
  * 智能体对话里一条用户消息带的图片引用（唯一住 `meta.images`）。
  *
  * 与群聊的 `ChatMessage.images`（顶层字段）是两个住处：群聊的消息模型把图片
- * 当一等字段，会话转写模型里场景细节都住 meta——同一件事在两种载荷里各按
+ * 当一等字段，智能体转写模型里场景细节都住 meta——同一件事在两种载荷里各按
  * 自己的形状住，读法各自唯一。字节不在引用里：面板按地址读一次二进制拼
  * data URL（与群聊同一套惰性读），「读一份工作区」的体积因此不随图片数量增长。
  */
@@ -312,7 +312,7 @@ export interface MessageFacets {
   toolResult: boolean
   /** 子节点中存在待审批（工具卡默认展开的例外之一） */
   hasWaitingChild: boolean
-  /** 后端标记该失败**可恢复**（会话因它暂停，用户可就地重试） */
+  /** 后端标记该失败**可恢复**（智能体因它暂停，用户可就地重试） */
   recoverable: boolean
   /** 后端标记的失败类别（`meta.failure_kind`，如 `error`） */
   failureKind?: string
@@ -420,7 +420,7 @@ export function messageIsHeartbeat(node: Pick<ChatNode, 'meta'>): boolean {
 }
 
 /**
- * 后端标记该失败**可恢复**（会话因它暂停，用户可就地重试）。只保证「存在即真」。
+ * 后端标记该失败**可恢复**（智能体因它暂停，用户可就地重试）。只保证「存在即真」。
  */
 export function messageIsRecoverable(node: Pick<ChatNode, 'meta'>): boolean {
   return Boolean((node.meta as Record<string, unknown> | undefined)?.recoverable)
@@ -435,7 +435,7 @@ export function messageFailureKind(node: Pick<ChatNode, 'meta'>): string | undef
 /**
  * 运行时长锚点（后端在工具开始执行那一刻写入的 `meta.started_at`）。
  *
- * **锚点只取后端值，前端不自造**：用挂载时刻当锚点，切会话/重连后会把
+ * **锚点只取后端值，前端不自造**：用挂载时刻当锚点，切智能体/重连后会把
  * 「已经跑了 3 分钟」显示成「刚刚开始」，恰好丢掉用户最需要的那条信息。
  * 缺失（旧数据）返回 `null`——宁可不说，也不给一个看起来合理但没有依据的数。
  */
@@ -675,7 +675,7 @@ export const MESSAGE_FAILURE_KIND_ABORTED = 'aborted'
  *
  * 「工具的结果」在树里是一条**子节点**，`SkeletonNode` 的响应段就按子节点渲染。
  * 后端原先有一条分支只给父节点补终态、不写结果子节点（本批剩余被跳过的调用），
- * 于是卡片有请求、无响应，而会话照常往下走——用户看到一次调用凭空消失。
+ * 于是卡片有请求、无响应，而智能体照常往下走——用户看到一次调用凭空消失。
  * 机制侧已修（后端 `not_executed_result`：有调用必有结果），本函数是**显示层的
  * 兜底**，服务于：
  *

@@ -573,7 +573,7 @@ test('跨文档：封闭集不得在别处成表复述（覆盖职责边界表�
       ]),
     ],
     [
-      'docs/003-design/009-VDFS规范.md',
+      'docs/003-design/009-资源树规范.md',
       new Map([
         [
           'VDFS 操作',

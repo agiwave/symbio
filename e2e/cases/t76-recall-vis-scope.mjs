@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 // T76 召回跨主体读侧预过滤（相应批次）：
-// 召回段（【长期记忆】跨会话召回）按**内容侧可见域 + 本轮主体**收放——
+// 召回段（【长期记忆】跨智能体召回）按**内容侧可见域 + 本轮主体**收放——
 //
 // | 断言 | 判据来自 |
 // |---|---|
@@ -13,7 +13,7 @@ import './_selfrun.mjs';
 // 单测里 viewer 是个字符串参数；生产里它是 `request_principal(ctx)`——**本轮主体**。
 // 只有真跑一轮才能证明接线取的是「谁在跑这一轮」而不是又一处硬编码：C 绑
 // `--agent ghost`（agent 目录只是准入，授权表无登记行 ⇒ 矩阵外），它的召回段
-// 必须看不见任何他人的 shared 记忆，**但看得见自己会话的**（own 判据与可见域
+// 必须看不见任何他人的 shared 记忆，**但看得见自己智能体的**（own 判据与可见域
 // 是两次独立收放）——所以 C 跑两轮：第一轮留下自己的经验，第二轮的召回段
 // 「有自己的、没别人的」才是预过滤生效的完整形状。
 import {
@@ -31,19 +31,19 @@ import {
   PROVIDER_ID,
 } from '../helpers.mjs';
 
-/** 会话 A：正常一轮 ⇒ 经验（shared）+ 判断（thread_private）各一条。 */
+/** 智能体 A：正常一轮 ⇒ 经验（shared）+ 判断（thread_private）各一条。 */
 const SID_A = 'e2e-t76-a';
-/** 会话 B：`agent:main`（矩阵内）⇒ 读得到 A 的经验、读不到 A 的判断。 */
+/** 智能体 B：`agent:main`（矩阵内）⇒ 读得到 A 的经验、读不到 A 的判断。 */
 const SID_B = 'e2e-t76-b';
-/** 会话 C：`agent:ghost`（矩阵外）⇒ 连 A 的经验也读不到，自己的照旧。 */
+/** 智能体 C：`agent:ghost`（矩阵外）⇒ 连 A 的经验也读不到，自己的照旧。 */
 const SID_C = 'e2e-t76-c';
 
 /** A 的用户发言（⇒ 经验记忆，shared）。 */
-const Q_A = '跨会话记忆提问';
+const Q_A = '跨智能体记忆提问';
 /** A 的收束发言（⇒ 判断记忆，thread_private）——B / C 的召回段都不得出现。 */
-const R_A = '这是 A 会话的收束结论，属本部署私有。';
+const R_A = '这是 A 智能体的收束结论，属本部署私有。';
 /** B / C 各自的发言。 */
-const Q_B = 'B 会话想看看邻居记了什么';
+const Q_B = 'B 智能体想看看邻居记了什么';
 const Q_C1 = 'ghost 自身第一问';
 const Q_C2 = 'ghost 自身第二问';
 const R_C1 = 'ghost 第一轮的收束。';
@@ -69,7 +69,7 @@ function recallSection(req) {
 }
 
 export default defineCase(
-  'T76 召回可见域：判断记忆不出会话、shared 只给矩阵内主体（含矩阵外真跑一轮的反判据）',
+  'T76 召回可见域：判断记忆不出智能体、shared 只给矩阵内主体（含矩阵外真跑一轮的反判据）',
   async () => {
     const llm = await new MockLlm([
       { id: 'a-final', match: Q_A, content: R_A },
@@ -90,13 +90,13 @@ export default defineCase(
           inbound_token: '',
           inbound_readonly: false,
         },
-        // 每轮收束把事实写进事实源（actor = 会话主体）。
+        // 每轮收束把事实写进事实源（actor = 智能体主体）。
         ...dialogFaceOff(),
       },
     });
     // ghost 智能体目录：`--agent` 绑定的目录准入（与 t73 的 reflex 同一硬约束）。
     // 目录只是准入；授权表没有 `agent:ghost` 的登记行 ⇒ 矩阵外主体。绑定登记
-    // 只把**能力**随会话装配点绑来（ghost 轮照常跑），**可见域不登记**：
+    // 只把**能力**随智能体装配点绑来（ghost 轮照常跑），**可见域不登记**：
     // `sees_of` 仍为空 ⇒ `can_see` 对 shared 必拒 —— 这条正是本用例的反判据。
     makeAgentDir(hd.homedir, {
       id: 'ghost',
@@ -106,13 +106,13 @@ export default defineCase(
     const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
-      // ── ① 会话 A：一轮 ⇒ 经验（shared）+ 判断（thread_private）各一条 ──
+      // ── ① 智能体 A：一轮 ⇒ 经验（shared）+ 判断（thread_private）各一条 ──
       const a = await runCli({ ...base, agentAdr: agentAdr(SID_A), message: Q_A });
-      assertEq(a.code, 0, `会话 A 一轮退出码（stderr: ${a.stderr.slice(0, 400)}）`);
+      assertEq(a.code, 0, `智能体 A 一轮退出码（stderr: ${a.stderr.slice(0, 400)}）`);
 
-      // ── ② 会话 B（矩阵内）：召回段有 A 的经验、没有 A 的判断 ──
+      // ── ② 智能体 B（矩阵内）：召回段有 A 的经验、没有 A 的判断 ──
       const b = await runCli({ ...base, agentAdr: agentAdr(SID_B), message: Q_B });
-      assertEq(b.code, 0, `会话 B 一轮退出码（stderr: ${b.stderr.slice(0, 400)}）`);
+      assertEq(b.code, 0, `智能体 B 一轮退出码（stderr: ${b.stderr.slice(0, 400)}）`);
       const reqsB = await llm.requests();
       const sectionB = recallSection(reqsB.at(-1));
       assert(sectionB.includes(HEAD), `B 的请求应有召回段（否则判据落空）：${sectionB}`);
@@ -122,20 +122,20 @@ export default defineCase(
       );
       assert(
         !sectionB.includes(R_A),
-        `判断记忆不得跨会话可见：\n${sectionB}`,
+        `判断记忆不得跨智能体可见：\n${sectionB}`,
       );
 
-      // ── ③ 会话 C（矩阵外）：两轮——第二轮的召回段有自己的、没别人的 ──
+      // ── ③ 智能体 C（矩阵外）：两轮——第二轮的召回段有自己的、没别人的 ──
       const c1 = await runCli({ ...base, agentAdr: agentAdr(SID_C), principalAdr: agentAdr('ghost'), message: Q_C1 });
-      assertEq(c1.code, 0, `会话 C 第一轮退出码（stderr: ${c1.stderr.slice(0, 400)}）`);
+      assertEq(c1.code, 0, `智能体 C 第一轮退出码（stderr: ${c1.stderr.slice(0, 400)}）`);
       const c2 = await runCli({ ...base, agentAdr: agentAdr(SID_C), principalAdr: agentAdr('ghost'), message: Q_C2 });
-      assertEq(c2.code, 0, `会话 C 第二轮退出码（stderr: ${c2.stderr.slice(0, 400)}）`);
+      assertEq(c2.code, 0, `智能体 C 第二轮退出码（stderr: ${c2.stderr.slice(0, 400)}）`);
       const reqsC = await llm.requests();
       const sectionC = recallSection(reqsC.at(-1));
       assert(sectionC.includes(HEAD), `C 的请求应有召回段（自己的记忆在，判据才不是落空）：${sectionC}`);
       assert(
         sectionC.includes(Q_C1),
-        `own 判据独立于可见域：本会话自己的经验照常召回（即使主体在矩阵外）：\n${sectionC}`,
+        `own 判据独立于可见域：本智能体自己的经验照常召回（即使主体在矩阵外）：\n${sectionC}`,
       );
       assert(
         !sectionC.includes(Q_A),

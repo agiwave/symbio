@@ -62,7 +62,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t26';
 
 /** mock-mcp 回显的内容标记：它必须从工具结果一路走到第二次请求体 */

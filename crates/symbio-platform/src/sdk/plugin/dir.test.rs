@@ -303,7 +303,7 @@ fn seed_identity_migrates_legacy_icon_name_to_svg_content() {
     let d = dir_at(tmp.path());
     std::fs::write(
         d.config_path(),
-        "plugin_provider: demo\nplugin_name: demo\nplugin_title: 会话\nplugin_icon: agent\n",
+        "plugin_provider: demo\nplugin_name: demo\nplugin_title: 智能体\nplugin_icon: agent\n",
     )
     .unwrap();
 
@@ -313,7 +313,7 @@ fn seed_identity_migrates_legacy_icon_name_to_svg_content() {
         "旧图标名不是 SVG 内容，读身份时按未声明处理"
     );
 
-    let meta = PluginMeta::new("agent", "会话").with_icon(r#"<path d="M4 12h16"/>"#);
+    let meta = PluginMeta::new("agent", "智能体").with_icon(r#"<path d="M4 12h16"/>"#);
     d.seed_identity(&meta).unwrap();
     assert_eq!(
         d.identity().icon.as_deref(),

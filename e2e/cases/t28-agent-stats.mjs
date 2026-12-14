@@ -38,7 +38,7 @@ import {
   PROVIDER_ID,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t28';
 
 export default defineCase(
@@ -77,7 +77,7 @@ export default defineCase(
     });
 
     try {
-      // ── 跑一轮成功 + 一轮失败（两轮共用一个会话 ⇒ 同一个事实源）───────────
+      // ── 跑一轮成功 + 一轮失败（两轮共用一个智能体 ⇒ 同一个事实源）───────────
       const ok = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
@@ -112,7 +112,7 @@ export default defineCase(
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
-        assertEq(stats.agent_adr, agentAdr(AID), '出口应回带会话地址');
+        assertEq(stats.agent_adr, agentAdr(AID), '出口应回带智能体地址');
         assert(stats.has_wal, '跑过两轮 ⇒ 事实源应在');
 
         // ── 证据 ①′：不变量列在**真实生产流量**下必须全绿 ────────────────
@@ -147,7 +147,7 @@ export default defineCase(
           Number(stats.cost.total_ms) > 0,
           `成本台账应记下真实耗时（实际: ${stats.cost.total_ms}）`,
         );
-        // 校准列：本会话没编过技能
+        // 校准列：本智能体没编过技能
         // （`skill_compile_enabled` 默认 off）⇒ **有据的空**，不是缺列。
         assertEq(
           stats.calibration.by_skill,
@@ -156,26 +156,26 @@ export default defineCase(
         );
 
         // ── 证据 ②″：实例级聚合列（P2，2026-10-09）──────────────────
-        // `fleet` = 本实例下**所有**会话的时延 / 兜底合并。本用例只跑了一个会话，
-        // 于是聚合列必须与单会话列**逐字同数**（口径同一套，差别只肯能在范围上：
-        // 一个会话的「全量」就是它自己）。这条钉的正是「范围」：若扫描进了 archive
+        // `fleet` = 本实例下**所有**智能体的时延 / 兜底合并。本用例只跑了一个智能体，
+        // 于是聚合列必须与单智能体列**逐字同数**（口径同一套，差别只肯能在范围上：
+        // 一个智能体的「全量」就是它自己）。这条钉的正是「范围」：若扫描进了 archive
         // 或别人的目录，两个数立刻分家。
         assertEq(
           stats.fleet.agents,
           1,
-          `本实例只有一个会话（实际: ${JSON.stringify(stats.fleet)}）`,
+          `本实例只有一个智能体（实际: ${JSON.stringify(stats.fleet)}）`,
         );
         assertEq(stats.fleet.wals, 1, '读进来一个事实源');
         assertEq(
           stats.fleet.turns,
           row.turns,
-          '聚合列的分母 = 单会话列的分母（全量 = 一个会话时逐字相同）',
+          '聚合列的分母 = 单智能体列的分母（全量 = 一个智能体时逐字相同）',
         );
         assertEq(stats.fleet.fallbacks, row.fallbacks, '分子同理');
         assertEq(
           stats.fleet.by_tier.latency[0].samples,
           row.samples,
-          '样本数同理（并集不是覆盖：一个会话时恰好等于自己）',
+          '样本数同理（并集不是覆盖：一个智能体时恰好等于自己）',
         );
 
         // ── 证据 ②′：读侧可见域（[DE-001 §8](../../docs/003-design/001-核心架构.md "DE-001-核心架构")）──
@@ -201,10 +201,10 @@ export default defineCase(
           '读方 = 属主 ⇒ 档位行逐字相同',
         );
 
-        // 矩阵内主体（`agent/main`）⇒ **读得到**本会话的共享内容（②：
+        // 矩阵内主体（`agent/main`）⇒ **读得到**本智能体的共享内容（②：
         // 内容侧可见域产地——两轮的用户发言都编成了 `vis_scope = shared` 的经验
         // 记忆，读侧闸按内容侧最宽可见域判，不再恒传缺省值）。读数与属主逐字
-        // 相同：闸是整列判定，放行即放行整个快照。负面对照（无共享内容的会话
+        // 相同：闸是整列判定，放行即放行整个快照。负面对照（无共享内容的智能体
         // ⇒ 同一读方照旧空切片）在 t73。
         const asMain = (
           await api.actionInvoke(agentAdr(AID), 'agent.stats', { principal: agentAdr('main') }, { agent_adr: agentAdr(AID) })

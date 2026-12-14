@@ -1,4 +1,4 @@
-//! 会话引擎测试 —— `replace_messages` 孤儿存档配对清理。
+//! 智能体引擎测试 —— `replace_messages` 孤儿存档配对清理。
 //!
 //! 覆盖三条路径：正常配对删除（L2 压缩语义）、保留新列表仍引用的存档
 //! （keep_recent 语义）、以及路径越界防护（`..` 逃逸 / 非 tool_archives 根）。
@@ -55,15 +55,17 @@ fn plain_msg(id: &str) -> ChatNode {
     }
 }
 
-/// 建立临时文件存储 + 会话实例；返回 (会话实例, 会话目录, 清理句柄)。
+/// 建立临时文件存储 + 智能体实例；返回 (智能体实例, 智能体目录, 清理句柄)。
 async fn setup() -> (PersistentChatAgent, PathBuf, tempfile::TempDir) {
     let tmp = tempfile::tempdir().expect("临时目录创建失败");
     let store = Arc::new(AgentStore::new(tmp.path().to_path_buf()));
     let agent_id = "test_replace_cleanup".to_string();
-    // 先落盘一次空会话，使 agent_dir 能解析到实际目录。
+    // 先落盘一次空智能体，使 agent_dir 能解析到实际目录。
     let seed = Agent::new(&agent_id);
-    store.save_agent(&seed).await.expect("种子会话落盘失败");
-    let dir = store.agent_dir(&agent_id).expect("文件后端应返回会话目录");
+    store.save_agent(&seed).await.expect("种子智能体落盘失败");
+    let dir = store
+        .agent_dir(&agent_id)
+        .expect("文件后端应返回智能体目录");
     let agent = PersistentChatAgent::new(
         agent_id,
         Arc::new(RwLock::new(AgentConfig::default())),
@@ -72,7 +74,7 @@ async fn setup() -> (PersistentChatAgent, PathBuf, tempfile::TempDir) {
     (agent, dir, tmp)
 }
 
-/// 在会话 tool_archives/ 下创建一个存档文件，返回其绝对路径。
+/// 在智能体 tool_archives/ 下创建一个存档文件，返回其绝对路径。
 fn make_archive(dir: &Path, name: &str) -> PathBuf {
     let archives = dir.join("tool_archives");
     std::fs::create_dir_all(&archives).expect("tool_archives 创建失败");
@@ -145,7 +147,7 @@ async fn test_replace_messages_keeps_archives_when_all_referenced() {
 #[tokio::test]
 async fn test_replace_messages_rejects_path_traversal() {
     let (agent, dir, _tmp) = setup().await;
-    // 会话目录外的目标文件（模拟攻击者可写的共享位置）。
+    // 智能体目录外的目标文件（模拟攻击者可写的共享位置）。
     let outside = dir.parent().unwrap().join("outside_secret.txt");
     std::fs::write(&outside, "secret").expect("外部文件写入失败");
 
@@ -169,7 +171,7 @@ async fn test_replace_messages_rejects_path_traversal() {
 #[tokio::test]
 async fn test_replace_messages_rejects_absolute_escape() {
     let (agent, dir, _tmp) = setup().await;
-    // 绝对路径指向会话目录外的任意文件。
+    // 绝对路径指向智能体目录外的任意文件。
     let outside = dir.parent().unwrap().join("abs_secret.txt");
     std::fs::write(&outside, "secret").expect("外部文件写入失败");
 
@@ -191,7 +193,7 @@ async fn test_replace_messages_rejects_absolute_escape() {
 
 // ── 写入期工具链裁剪与配置生效性 ────────────────────────────────
 
-/// 同 `setup`，但注入自定义会话配置（验证 `prune_tool_history` / `max_messages` 等开关）。
+/// 同 `setup`，但注入自定义智能体配置（验证 `prune_tool_history` / `max_messages` 等开关）。
 async fn setup_with_config(
     config: AgentConfig,
 ) -> (PersistentChatAgent, PathBuf, tempfile::TempDir) {
@@ -199,8 +201,10 @@ async fn setup_with_config(
     let store = Arc::new(AgentStore::new(tmp.path().to_path_buf()));
     let agent_id = "test_config_semantics".to_string();
     let seed = Agent::new(&agent_id);
-    store.save_agent(&seed).await.expect("种子会话落盘失败");
-    let dir = store.agent_dir(&agent_id).expect("文件后端应返回会话目录");
+    store.save_agent(&seed).await.expect("种子智能体落盘失败");
+    let dir = store
+        .agent_dir(&agent_id)
+        .expect("文件后端应返回智能体目录");
     let agent = PersistentChatAgent::new(agent_id, Arc::new(RwLock::new(config)), store);
     (agent, dir, tmp)
 }
@@ -288,7 +292,7 @@ async fn prune_keeps_recent_turns_and_drops_older_tool_chain() {
 }
 
 /// 裁剪集合**按原列表顺序**给出（事实与回执的 id 序列必须稳定——
-/// `to_remove` 是 `HashSet`，顺序不定；直接倒它会让同一会话的两次裁剪给出不同的序列）。
+/// `to_remove` 是 `HashSet`，顺序不定；直接倒它会让同一智能体的两次裁剪给出不同的序列）。
 #[tokio::test]
 async fn prune_removed_ids_follow_original_list_order() {
     let mut msgs = Vec::new();
@@ -640,7 +644,7 @@ async fn append_messages_assigns_monotonic_authoritative_seq() {
 /// 交给 `append_messages` 的可能是**在途图里的节点**——它的 `seq` 已被
 /// `Transcript::apply` 填成在途号。存储若把它当权威号存下，存储水位就被抬进
 /// 在途号段；此后存储计数器与在途计数器在同一数值区间各自递增，**必然撞号**：
-/// 实测同一会话里两条消息各持 `1099511627781`，`assertTranscriptInvariants`
+/// 实测同一智能体里两条消息各持 `1099511627781`，`assertTranscriptInvariants`
 /// 的「seq 严格递增」当场失败。
 ///
 /// 断言的是**回执上的号**——边界只对"交出去的是什么"负责。
@@ -825,7 +829,7 @@ fn assign_seq_leaves_already_ordered_seqs_untouched() {
 
 /// **压缩契约**：`base` 高于既有序号时，既有序号依然一个都不许动。
 ///
-/// 这正是实测会话 `mtmae8j2wxam4dhrei` 的病态：`replace_messages` 传
+/// 这正是实测智能体 `mtmae8j2wxam4dhrei` 的病态：`replace_messages` 传
 /// `base = max_seq(旧列表)`（868），而新列表是 `[快照(槽位 630), 保留区(631..642)]`。
 /// 旧实现从 868 起步，把保留区整段抬到 870..881；正确行为是原样保留。
 #[test]
@@ -858,7 +862,7 @@ fn assign_seq_uses_base_only_for_fresh_lists() {
 /// 空列表（`replace_messages(Vec::new())`）：无号可补，水位原样回传。
 ///
 /// 这条锁的是「把整份转写替换成空」这条路：若实现改成"无论如何先 +1"，替换就会把
-/// 会话水位推高一格，下一次追加的号与前端手里的号出现空档。
+/// 智能体水位推高一格，下一次追加的号与前端手里的号出现空档。
 #[test]
 fn assign_seq_on_empty_list_returns_base() {
     let mut msgs: Vec<ChatNode> = Vec::new();
@@ -906,7 +910,7 @@ fn events_of(dir: &std::path::Path) -> Vec<Event> {
 
 /// 往事实源里种一条事实，让 `message_events` 的溯源锚有处可站。
 ///
-/// 空切片（会话还没有任何事实）时变更事实会被按口径丢弃（「不硬造一个号」）——
+/// 空切片（智能体还没有任何事实）时变更事实会被按口径丢弃（「不硬造一个号」）——
 /// 生产里压缩记录出现前必然已有轮次事实，测试里补的就是这颗种子。
 /// **作用域包住**：种子的写者令牌必须释放，否则 `message_events` 自己开 WAL 时
 /// 拿到 `NotTheWriter` ⇒ 事实静默丢弃。
@@ -1098,7 +1102,7 @@ async fn apply_removed_lands_a_fact_and_drops_nodes() {
 #[tokio::test]
 async fn apply_reports_a_failed_fact_write_and_writes_nothing() {
     let (agent, dir, _tmp) = setup().await;
-    // 先种一条事实：没有锚的会话走的是 `NoAnchor` 豁免（v1 遗留），不是本条要验的路径。
+    // 先种一条事实：没有锚的智能体走的是 `NoAnchor` 豁免（v1 遗留），不是本条要验的路径。
     seed_fact(&dir);
     let lock = dir.join(format!("{V2_WAL_FILE}.lock"));
     std::fs::remove_file(&lock).expect("移走锁文件");
@@ -1127,51 +1131,51 @@ async fn apply_reports_a_failed_fact_write_and_writes_nothing() {
 
 // ── 作用域的第一个生产构造点 ──────────────────────────────────────
 //
-// `delegating_principal_in` 按会话元数据的**委派链**取值：子智能体挂父主体，顶层会话恒
+// `delegating_principal_in` 按智能体元数据的**委派链**取值：子智能体挂父主体，顶层智能体恒
 // `None`（调用方据此落 `Scope::Root`）。本段钉的是「取值链读得出真值」——语义
 // （委派不放大权威）的判据在 `turn_runner.test.rs::scope_ceiling_tests`。
 //
 
-/// 顶层会话 ⇒ `None`；`agent_run` 登记形态的子智能体 ⇒ `Some(父主体)`。
+/// 顶层智能体 ⇒ `None`；`agent_run` 登记形态的子智能体 ⇒ `Some(父主体)`。
 ///
-/// 父会话的主体取 `metadata.agent_id` + `principal_of`（与写事件的主体同一个派生点），
-/// 故本用例同时钉住「子智能体的作用域不是凭空一个字符串」——它跟着父会话的身份走。
+/// 父智能体的主体取 `metadata.agent_id` + `principal_of`（与写事件的主体同一个派生点），
+/// 故本用例同时钉住「子智能体的作用域不是凭空一个字符串」——它跟着父智能体的身份走。
 #[tokio::test]
 async fn scope_follows_the_delegation_chain_and_defaults_to_root() {
     let tmp = tempfile::tempdir().expect("临时目录创建失败");
     let store = AgentStore::new(tmp.path().to_path_buf());
 
-    // 父会话：`--agent peer-b` 的会话形态（主体 = 对等体）
+    // 父智能体：`--agent peer-b` 的智能体形态（主体 = 对等体）
     let mut parent = Agent::new("parent-sess");
     parent.metadata["principal_adr"] = serde_json::json!(symbio_plugin_api::join_addr(
         symbio_plugin_api::VAP_SCHEME,
         "agent/peer-b"
     ));
-    store.save_agent(&parent).await.expect("父会话落盘失败");
+    store.save_agent(&parent).await.expect("父智能体落盘失败");
 
     assert_eq!(
         delegating_principal_in(&store, &parent).await,
         None,
-        "没有归属声明的会话 = 顶层会话 ⇒ 根作用域"
+        "没有归属声明的智能体 = 顶层智能体 ⇒ 根作用域"
     );
 
-    // 子智能体：`agent_run` 的登记形态（`parent_agent_adr` 指回父会话；自身未选主体）
+    // 子智能体：`agent_run` 的登记形态（`parent_agent_adr` 指回父智能体；自身未选主体）
     let mut child = Agent::new("child-sess");
     child.metadata["parent_agent_adr"] =
         serde_json::json!(crate::identity::agent_adr("parent-sess"));
-    store.save_agent(&child).await.expect("子会话落盘失败");
+    store.save_agent(&child).await.expect("子智能体落盘失败");
 
     let parent_principal =
         symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/peer-b");
     assert_eq!(
         delegating_principal_in(&store, &child).await.as_deref(),
         Some(parent_principal.as_str()),
-        "子会话挂**父会话主体**（不是父会话 id，也不是子会话自己的主体）"
+        "子智能体挂**父智能体主体**（不是父智能体 id，也不是子智能体自己的主体）"
     );
 
     // 反向：归属声明抹掉 ⇒ 同一实例必须回到 `Root`（取值链真的在算）
     let mut orphan = Agent::new("orphan-sess");
     orphan.metadata = serde_json::json!({});
-    store.save_agent(&orphan).await.expect("孤儿会话落盘失败");
+    store.save_agent(&orphan).await.expect("孤儿智能体落盘失败");
     assert_eq!(delegating_principal_in(&store, &orphan).await, None);
 }

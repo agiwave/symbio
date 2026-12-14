@@ -165,7 +165,7 @@ pub(crate) fn sandbox_adr(id: &str) -> String {
     )
 }
 
-/// 本会话选中的沙箱档案名：上下文里是完整 `sandbox_adr`。
+/// 本智能体选中的沙箱档案名：上下文里是完整 `sandbox_adr`。
 fn selected_adr(ctx: &dyn symbio_plugin_api::PluginInvokeRequest) -> Option<String> {
     use symbio_plugin_api::PluginInvokeRequestExt;
     ctx.get(symbio_plugin_api::SANDBOX_ADR)
@@ -214,8 +214,8 @@ fn ensure_control_context(ctx: &dyn PluginInvokeRequest) -> Result<(), PluginErr
 
 /// Sandbox 插件本体。
 ///
-/// **无插件级"当前选中项"**：沙箱选择是会话级数据，随 `ctx[SANDBOX_ADR]`（地址）传来，
-/// 每次 traverse 现取现用并绑定进发布的 [`Engine`]。多会话并行不共享可变选中态。
+/// **无插件级"当前选中项"**：沙箱选择是智能体级数据，随 `ctx[SANDBOX_ADR]`（地址）传来，
+/// 每次 traverse 现取现用并绑定进发布的 [`Engine`]。多智能体并行不共享可变选中态。
 pub struct SandboxPlugin {
     /// 本插件目录（VDFS 存储根）。
     dir: PluginDir,
@@ -592,7 +592,7 @@ impl Plugin for SandboxPlugin {
         // 收集期重建注册表（读磁盘）保证候选与句柄都是最新的。
         self.reload().await;
 
-        // 选项收集广播：贡献 sandbox_adr（唯一的会话安全选项，承接 mode/risk_level）。
+        // 选项收集广播：贡献 sandbox_adr（唯一的智能体安全选项，承接 mode/risk_level）。
         // 号段 70（见 agent::options 模块文档的号段约定）。
         // 广播端点由 traverse 的 `path` 参数携带（与 agent / heartbeat 同一条协议）。
         if path == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS {
@@ -631,8 +631,8 @@ impl Plugin for SandboxPlugin {
             return Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()));
         }
 
-        // 按本会话选中的 sandbox_adr 绑定引擎句柄（地址只在 owner 内解析）：
-        // 选择随 ctx 来自会话 metadata，插件不留跨会话共享选中态。
+        // 按本智能体选中的 sandbox_adr 绑定引擎句柄（地址只在 owner 内解析）：
+        // 选择随 ctx 来自智能体 metadata，插件不留跨智能体共享选中态。
         let selected = selected_profile_id(ctx.as_ref())?;
         let projected_grants = {
             let registry = self.registry.read().unwrap_or_else(|p| p.into_inner());

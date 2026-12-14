@@ -96,7 +96,7 @@ impl ApprovalEffect {
 ///
 /// 这是工具侧的能力（只有工具知道 `command` / `path` 这些参数怎么解释），闸门与沙箱
 /// 都不认识工具名：闸门只拿它产出的开放 kind 事实去查沙箱，沙箱按 kind 配规则。
-/// `ctx` 一并给出，供事实依赖会话级环境（如工作目录）的工具使用。
+/// `ctx` 一并给出，供事实依赖智能体级环境（如工作目录）的工具使用。
 pub type FactsOf =
     Arc<dyn Fn(&Value, &Arc<dyn PluginInvokeRequest>) -> Vec<SandboxFact> + Send + Sync>;
 
@@ -129,7 +129,7 @@ pub(crate) enum FactSource {
 /// 判定与清单就都留在工具这一侧了。
 pub type RiskOf = Arc<dyn Fn(&Value) -> CapabilityRiskLevel + Send + Sync>;
 
-/// 从 `ctx[RISK_LEVEL]` 读 per-agent 阈值；缺席 = `Medium`（新会话的安全默认）。
+/// 从 `ctx[RISK_LEVEL]` 读 per-agent 阈值；缺席 = `Medium`（新智能体的安全默认）。
 ///
 /// 字面量→档位的映射不在这里：[`CapabilityRiskLevel::from_name`] 是唯一解析点
 /// （参数级风险判定 `local::shell` 问同一个方法）。
@@ -139,10 +139,10 @@ pub fn threshold_from_ctx(ctx: &Arc<dyn PluginInvokeRequest>) -> CapabilityRiskL
         .unwrap_or_default()
 }
 
-/// 从 `ctx[APPROVAL_GRANTS]` 读跨会话的永久放行清单；缺席 = 空清单。
+/// 从 `ctx[APPROVAL_GRANTS]` 读跨智能体的永久放行清单；缺席 = 空清单。
 ///
-/// 与会话阈值同一份配置解析点落进 ctx（ 决策 2）：清单与阈值是同一件策略的
-/// 两级（按工具 / 按会话），各从一处读才不会出现「阈值取这边、清单取那边」。
+/// 与智能体阈值同一份配置解析点落进 ctx（ 决策 2）：清单与阈值是同一件策略的
+/// 两级（按工具 / 按智能体），各从一处读才不会出现「阈值取这边、清单取那边」。
 pub fn grants_from_ctx(ctx: &Arc<dyn PluginInvokeRequest>) -> ApprovalGrants {
     ctx.get(APPROVAL_GRANTS)
         .map(|s| ApprovalGrants::parse(&s))
@@ -150,7 +150,7 @@ pub fn grants_from_ctx(ctx: &Arc<dyn PluginInvokeRequest>) -> ApprovalGrants {
 }
 
 // 审批判定的**唯一判据**住在 `CapabilityRiskLevel::approval_basis`：返回放行依据
-// （本次批准 / 会话阈值 / 工具上限），`None` 才需要审批。
+// （本次批准 / 智能体阈值 / 工具上限），`None` 才需要审批。
 //
 // 为什么比较不写在这里：授权级联的记录方（`tool_dispatch` 的工具端口）与真正
 // 执行闸门（`approval_gate`）必须用同一份判据；两处各写一遍「risk > threshold」，
@@ -161,7 +161,7 @@ pub fn grants_from_ctx(ctx: &Arc<dyn PluginInvokeRequest>) -> ApprovalGrants {
 ///
 /// 三条放行条件，任一成立即过（[`CapabilityRiskLevel::approval_basis`]）：
 /// - 本次调用绑定的 [`ApprovalGrant`] 已原子消费；
-/// - `risk(args) ≤ threshold`（工具本次不比会话更危险）；
+/// - `risk(args) ≤ threshold`（工具本次不比智能体更危险）；
 /// - `risk(args) ≤ grant`（该工具有永久放行上限，且本次风险不超过它）。
 ///
 /// 模型参数 `args.approved` 永远不是授权。沙箱存在时只调用一次
@@ -255,7 +255,7 @@ fn approval_gate_inner(
     // 一次性凭据只在此 mandatory pre-execution gate 消费一次。call/tool/args/agent/
     // profile version/expiry 全部由 SDK 原子校验；顶层 args.approved 在绑定比较中被忽略。
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    // 智能体身份以**主体地址**进绑定比较：会话即智能体，主体就是这次调用「算谁的」。
+    // 智能体身份以**主体地址**进绑定比较：智能体即智能体，主体就是这次调用「算谁的」。
     // 不从智能体地址解段——那段怎么排是 agent 域的内部规则。
     let principal = principal_in(ctx.as_ref());
     // 未显式选择档案时沿用“不启用档案策略”的既有路径：没有地址就没有档案绑定，
@@ -325,7 +325,7 @@ fn approval_policy_gate(
     }
 
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    // 智能体身份以**主体地址**进绑定比较：会话即智能体，主体就是这次调用「算谁的」。
+    // 智能体身份以**主体地址**进绑定比较：智能体即智能体，主体就是这次调用「算谁的」。
     // 不从智能体地址解段——那段怎么排是 agent 域的内部规则。
     let principal = principal_in(ctx.as_ref());
     let current_binding = policy.binding();
@@ -407,7 +407,7 @@ fn confirm_prompt_payload_from_evaluation(
     binding: Option<&PolicyBinding>,
 ) -> Value {
     let risk_level = evaluation.risk().unwrap_or_default();
-    // 档案可以声明交互审批，但会话一旦是无人值守，就没有能批准的人：产卡只会把会话
+    // 档案可以声明交互审批，但智能体一旦是无人值守，就没有能批准的人：产卡只会把智能体
     // 钉死。运行模式是本次调用的硬约束，优先于档案的审批方式。
     let mode = if ctx.get(MODE).as_deref() == Some("auto") {
         "auto"

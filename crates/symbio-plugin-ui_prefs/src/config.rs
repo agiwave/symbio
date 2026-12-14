@@ -43,7 +43,7 @@ pub struct UiPrefsConfig {
     #[serde(default = "default_font_size")]
     pub font_size: String,
 
-    /// 会话结束提示音总开关
+    /// 智能体结束提示音总开关
     #[serde(default = "default_true")]
     pub sound_enabled: bool,
     /// 正常结束提示音
@@ -127,7 +127,7 @@ pub fn config_definition() -> DetailDefinition {
                 collapsed: false,
                 visible_when: None,
                 fields: vec![
-                    toggle_field("sound_enabled", "会话结束提示音"),
+                    toggle_field("sound_enabled", "智能体结束提示音"),
                     toggle_field("sound_completed", "正常结束"),
                     toggle_field("sound_aborted", "中止"),
                     toggle_field("sound_failed", "失败"),

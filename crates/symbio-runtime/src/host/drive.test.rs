@@ -106,7 +106,7 @@ async fn settled_does_not_wake_while_a_port_is_in_flight() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(
         !waiting.is_finished(),
-        "还有在飞的债时 settled 不该返回（会话未收口）"
+        "还有在飞的债时 settled 不该返回（智能体未收口）"
     );
 
     // 应答落格：驱动跑完这一轮，出口不再是 `Waiting`，这才会叫醒。

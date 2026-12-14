@@ -44,7 +44,7 @@ import {
 import { modelAdr, agentAdr, trimAddr } from '../helpers.mjs';
 import { extractObservations } from '../../scripts/audits/prompt-shape-audit.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t45';
 
 /** v2 事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同一常量口径） */
@@ -217,7 +217,7 @@ export default defineCase(
         rmSync(messagesPath, { force: true });
         assert(!existsSync(messagesPath), '手术刀必须真的删掉缓存文件');
 
-        const rebuilt = await readLeaf('删缓存后读会话叶子');
+        const rebuilt = await readLeaf('删缓存后读智能体叶子');
         const texts = rebuilt.messages.map(contentText).join('\n');
         assert(
           texts.includes('state_snapshot'),

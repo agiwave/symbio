@@ -56,9 +56,9 @@ fn peers_come_first_then_my_children_with_descriptions() {
     assert_eq!(
         render(&entries),
         format!(
-            "可对话的智能体（`child_agent_adr` 填地址即向它投递；`persona_id` 填它的 id 以它的人格新开私有子会话）：\n\
+            "可对话的智能体（`child_agent_adr` 填地址即向它投递；`persona_id` 填它的 id 以它的人格新开私有子智能体）：\n\
              - 「研究员」{}：查资料\n\
-             你自己的子智能体（只有你能调用，随本会话归档）：\n\
+             你自己的子智能体（只有你能调用，随本智能体归档）：\n\
              - 「↳ 子智能体」{}",
             symbio_platform::vap_addr!("agent/p1"),
             symbio_platform::vap_addr!("agent/c1")
@@ -76,13 +76,13 @@ fn a_missing_description_does_not_leak_the_conversation_summary() {
             symbio_platform::vap_addr!("agent/p1"),
         )),
         msg_type: Some(NodeKind::Body),
-        content: Some(MessageContent::Text("子会话的独立回答。".into())),
+        content: Some(MessageContent::Text("子智能体的独立回答。".into())),
         status: Some(NodeStatus::Completed),
         ..Default::default()
     });
     let entries = [entry(&AgentSummary::of(&agent), false)];
     assert_eq!(
         entries[0].description, "",
-        "转写里的一句话不是职责描述；把它塞进工具描述就是跨会话泄漏"
+        "转写里的一句话不是职责描述；把它塞进工具描述就是跨智能体泄漏"
     );
 }

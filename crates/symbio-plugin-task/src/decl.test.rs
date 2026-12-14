@@ -42,7 +42,7 @@ fn protocol_rows() -> &'static [Decl] {
     Box::leak(out.into_boxed_slice())
 }
 
-/// `agent.config` 的格位夹具：完整进程由会话插件交（ 贡献键的载体），
+/// `agent.config` 的格位夹具：完整进程由智能体插件交（ 贡献键的载体），
 /// 本二进制不链接它 ⇒ `task.readyset` 读 `readyset_cap`会报
 /// `UnknownFact`。它只有事件格位、没有事实声明 ⇒ 视图 reads 冻结为
 /// assertion read，字段形状无从校验也不必校验。
@@ -84,7 +84,7 @@ fn the_task_event_resolves_through_the_process_assembly() {
     ));
 }
 
-/// 就绪集报表：`slot` 已登记、没有跨会话合并的轴。
+/// 就绪集报表：`slot` 已登记、没有跨智能体合并的轴。
 #[test]
 fn the_readyset_report_is_registered_without_a_fleet_axis() {
     let reports = symbio_plugin_api::reports::reports().expect("登记表应合法");
@@ -96,7 +96,7 @@ fn the_readyset_report_is_registered_without_a_fleet_axis() {
     assert_eq!(report.views, &[super::READYSET_VIEW][..], "视图只有一个");
     assert!(
         report.fleet.is_none(),
-        "就绪集是当前候选集：两个会话的候选集并起来不是任何一个读数的口径"
+        "就绪集是当前候选集：两个智能体的候选集并起来不是任何一个读数的口径"
     );
 }
 

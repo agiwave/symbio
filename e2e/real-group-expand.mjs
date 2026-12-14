@@ -47,7 +47,7 @@ try {
   await api.waitGatewayReady(20_000, ' real-expand');
   await createAgent(api, 'lead', {
     title: '主控', description: '负责组建团队、派活与验收',
-    instructions: '你是主控。需要成员时先用 vdfs_read 读房间看候选；缺角色就用 vdfs_write 新建会话并以 create=true 创建，再向房间 members 写入邀请。每次派活后本轮结束，等回执再继续。',
+    instructions: '你是主控。需要成员时先用 vdfs_read 读房间看候选；缺角色就用 vdfs_write 新建智能体并以 create=true 创建，再向房间 members 写入邀请。每次派活后本轮结束，等回执再继续。',
     enabled: true, auto_reply: true, workdir: hd.workdir,
   });
   await createAgent(api, 'developer', {

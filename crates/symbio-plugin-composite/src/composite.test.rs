@@ -514,7 +514,7 @@ async fn option_keys(composite: &Arc<Composite>) -> Vec<String> {
         .collect()
 }
 
-/// 停用 `heartbeat` ⇒ 它的两行一起消失，会话那一侧一行不少
+/// 停用 `heartbeat` ⇒ 它的两行一起消失，智能体那一侧一行不少
 #[tokio::test]
 async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
     let root = guard_root("slice");
@@ -535,7 +535,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
     );
     let composite = Arc::new(Composite::with_registry(Arc::clone(&registry)));
 
-    // —— 停用前：本插件那两行都在，会话的行也都在 ——
+    // —— 停用前：本插件那两行都在，智能体的行也都在 ——
     assert!(
         tool_names(&composite)
             .await
@@ -567,19 +567,19 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         !keys.contains(&"heartbeat".to_string()),
         "停用后选项栏里不该再有 heartbeat 那一格"
     );
-    // —— 而其余行照旧：会话自有项、智能体挂载点 ——
-    //  裁决 B：mode / risk_level 已并入沙箱档案，会话自有的只剩 workdir；
+    // —— 而其余行照旧：智能体自有项、智能体挂载点 ——
+    //  裁决 B：mode / risk_level 已并入沙箱档案，智能体自有的只剩 workdir；
     // 本测试只装了 agent + heartbeat，没有沙箱插件，故 sandbox_adr 也不在该容器里。
     assert!(
         keys.contains(&"workdir".to_string()),
-        "停用一片插件不该动会话自己的选项：缺 workdir"
+        "停用一片插件不该动智能体自己的选项：缺 workdir"
     );
     assert!(
         mount_names(&composite).await.contains(&"agent".to_string()),
-        "会话的 VDFS 挂载点仍在（少掉的只是心跳这一格）"
+        "智能体的 VDFS 挂载点仍在（少掉的只是心跳这一格）"
     );
 
-    // —— 会话侧读写照常：经**容器视图**（route + 动作契约），与心跳插件用的是同一条通道 ——
+    // —— 智能体侧读写照常：经**容器视图**（route + 动作契约），与心跳插件用的是同一条通道 ——
     let ctx = host();
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     let mut create = VdfsContent::text("");
@@ -592,7 +592,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
             sub
         })
         .await
-        .expect("新建会话照常");
+        .expect("新建智能体照常");
     let items = items_of(
         composite
             .clone()
@@ -606,7 +606,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
     );
     assert!(
         items.iter().any(|i| i.node.name == "guard-1"),
-        "新建的会话在清单里"
+        "新建的智能体在清单里"
     );
     composite
         .clone()
@@ -621,7 +621,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         .await
         .expect("投递照常（它不认识心跳在不在装配里）");
 
-    // 收尾：整树停机（会话的收件箱消费者是常驻任务）
+    // 收尾：整树停机（智能体的收件箱消费者是常驻任务）
     Plugin::stop(composite.clone(), PluginStopReason::Shutdown)
         .await
         .expect("收尾不该失败");

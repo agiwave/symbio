@@ -2,7 +2,7 @@
 //!
 //! 成员关系与读游标都不在这里：加入 = 向 `<房间>/members` 写入、退出 = 删除成员
 //! 地址、水位 = 读写 `participant_data/<键>/agent-state.json`，全是标准 VDFS
-//! 动作。跨插件动作（`message.post`）按 DE-061「一动作一契约模块」住在契约层，
+//! 动作。跨插件动作（`message.post`）按 DE-009-资源树规范 §6.2「一动作一契约模块」住在契约层，
 //! 这里只 `pub use` 重导出供本插件内部使用，不与契约层各写一份。
 
 use serde::{Deserialize, Serialize};

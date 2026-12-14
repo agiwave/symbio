@@ -2,44 +2,44 @@
 //!
 //! ## 它不是什么
 //!
-//! **没有可切换的存储后端**：会话只有一种落盘布局。为什么不做多后端选型
+//! **没有可切换的存储后端**：智能体只有一种落盘布局。为什么不做多后端选型
 //! （以及当初那个形状被推翻的两个前提），见 D-008——此处不复述。
 //!
-//! 无事实源的驻留方式已退场：会话只有磁盘一种驻留，因为事实源是
-//! 唯一真相——没有事实源的会话壳既读不到历史，也落不进格。
+//! 无事实源的驻留方式已退场：智能体只有磁盘一种驻留，因为事实源是
+//! 唯一真相——没有事实源的智能体壳既读不到历史，也落不进格。
 //!
 //! | 驻留方式 | 构造 | 条目住在 |
 //!|---|---|---|
-//! | 持久会话 | [`AgentStore::new`]（根 = `<本插件目录>`） | 磁盘 `<根>/<id>/{agent.json, v2-events.wal}` |
+//! | 持久智能体 | [`AgentStore::new`]（根 = `<本插件目录>`） | 磁盘 `<根>/<id>/{agent.json, v2-events.wal}` |
 //!
 //! ## 事件事实源（子模块 `wal`）
 //!
-//! 会话的**权威事件流**也住本模块：JSONL 追加、跨进程写者令牌、被压缩取代的前缀
+//! 智能体的**权威事件流**也住本模块：JSONL 追加、跨进程写者令牌、被压缩取代的前缀
 //! 归档。它实现 core 的 `Store` 端口，而类型本身
-//! **只对本插件可见**——布局 / 锁文件 / 归档段是「会话怎么落事实」的实现细节，
+//! **只对本插件可见**——布局 / 锁文件 / 归档段是「智能体怎么落事实」的实现细节，
 //! 不属于机制层。
 //!
 //! ## 三段分工（判据：这一段错了谁会红）
 //!
 //! | 段 | 住在 | 错了红的是 |
 //! |---|---|---|
-//! | 条目的读 / 写 / 删 / 清单 | 本文件 | 会话打不开、并发丢更新 |
-//! | 事实源句柄与投影值 | `facts` | 落不进格、读到旧结局、召回漏会话 |
+//! | 条目的读 / 写 / 删 / 清单 | 本文件 | 智能体打不开、并发丢更新 |
+//! | 事实源句柄与投影值 | `facts` | 落不进格、读到旧结局、召回漏智能体 |
 //! | 磁盘布局 | `layout` | 目录寻错址、整份写坏 |
 //!
 //! ## 与 VDFS 的关系
 //!
-//! **对外**，会话只有 VDFS 一个入口（`<根>/agent` 的清单 / `消息` / `子智能体` /
+//! **对外**，智能体只有 VDFS 一个入口（`<根>/agent` 的清单 / `消息` / `子智能体` /
 //! `工作目录`，见 `plugin/vdfs_provider` 的动作分发）；本模块是那个视图下面
 //! 的真相源。**对内**，它刻意**不**改用
 //! `providers::vdfs_service` 的三种集中实现：`DirVdfs` 会把条目
-//! 内部原样变成对外地址（`agent.json` / `messages/` / `tool_archives/` …），而会话
+//! 内部原样变成对外地址（`agent.json` / `messages/` / `tool_archives/` …），而智能体
 //! 要求 `<id>` 是叶子、内部只以人读语义段呈现；且条目不是文件字节——`<id>/message/<mid>`
-//! 由整份 `Agent` 派生，seq 分配与剔孤儿是会话专有的写入语义（在 `super::chat_agent`）。
+//! 由整份 `Agent` 派生，seq 分配与剔孤儿是智能体专有的写入语义（在 `super::chat_agent`）。
 //! 共用的只是**寻址**：根由调用方传入，id→段名取
 //! [`symbio_providers::vdfs_safe_segment`]
 //! （经 [`super::paths::safe_id`]），与资源条目同一份规则。判据见
-//! `docs/003-design/009-VDFS规范.md` §3（agent 目录是先例）。
+//! `docs/003-design/009-资源树规范.md` §3（agent 目录是先例）。
 //!
 //! ## 磁盘布局
 //!
@@ -65,33 +65,33 @@ mod wal;
 
 pub(crate) use fact_source::remember_storage_dir;
 
-/// 持久化事实源（`Store` 端口的一种实现）。**可见性只到会话插件**：WAL 的布局 /
-/// 锁文件 / 归档段都是「会话怎么落事实」的私有细节，别的插件要拿事实走 core 的
-/// `Store` 端口或会话的地址面，而不是自己开一个 WAL。
+/// 持久化事实源（`Store` 端口的一种实现）。**可见性只到智能体插件**：WAL 的布局 /
+/// 锁文件 / 归档段都是「智能体怎么落事实」的私有细节，别的插件要拿事实走 core 的
+/// `Store` 端口或智能体的地址面，而不是自己开一个 WAL。
 pub(crate) use wal::EventWalStore;
 // 布局段的自由函数与两种落盘形状（`layout` 是本模块的孩子，`pub(super)` 到这里可见）。
 use layout::*;
 
-/// 父会话目录内存放子智能体的固定子目录名——**唯一定义在 `paths`**（路径词汇
+/// 父智能体目录内存放子智能体的固定子目录名——**唯一定义在 `paths`**（路径词汇
 /// 单点，部署级读侧的下探遍历按同一个名字走，见 `paths::agent_wals_deep`）。
 const SUB_AGENTS_DIR: &str = paths::SUB_AGENTS_SUBDIR;
 
-/// 会话主文件名（元数据 + 清单投影）
+/// 智能体主文件名（元数据 + 清单投影）
 const AGENT_FILE: &str = "agent.json";
 
 /// 智能体存储：磁盘是唯一驻留
 pub struct AgentStore {
     /// 落盘根
     base_dir: PathBuf,
-    /// 每会话一把写入锁（见 `lock_writes`）
+    /// 每智能体一把写入锁（见 `lock_writes`）
     write_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    /// 每会话**一个**事实源句柄（见 `facts`）。
+    /// 每智能体**一个**事实源句柄（见 `facts`）。
     ///
-    /// 这是进程内唯一持有写者令牌的实例：同一会话的第二个 `WalStore::open`
+    /// 这是进程内唯一持有写者令牌的实例：同一智能体的第二个 `WalStore::open`
     /// 会让 `head` 各自重放、写者令牌互斥 ⇒ 要么重复 seq，要么每次写都被拒。
     /// 缓存一次之后，所有引擎写方共享同一把内部锁，`head` 只有一份。
     facts: std::sync::Mutex<HashMap<String, Arc<EventWalStore>>>,
-    /// 每会话的**入站来源主体**槽：开轮写方从收件箱条目的 `params` 发布，
+    /// 每智能体的**入站来源主体**槽：开轮写方从收件箱条目的 `params` 发布，
     /// 事实源在 `append` 时取走并随驱动目标交给驱动（工具侧据此填 `EffectEnv.source`）。
     ///
     /// 值为 `None` = 本条消息没有外部来源（本机用户发起）⇒ 工具侧回落智能体身份。
@@ -111,7 +111,7 @@ impl AgentStore {
         }
     }
 
-    /// 该会话的入站来源主体槽（共享句柄）：事实源在打开时取走同一个 `Arc`。
+    /// 该智能体的入站来源主体槽（共享句柄）：事实源在打开时取走同一个 `Arc`。
     pub(crate) fn source_principal_cell(
         &self,
         agent_id: &str,
@@ -123,7 +123,7 @@ impl AgentStore {
         Arc::clone(map.entry(agent_id.to_string()).or_default())
     }
 
-    /// 发布本会话这一轮的来源主体（`None` = 本机用户发起）。
+    /// 发布本智能体这一轮的来源主体（`None` = 本机用户发起）。
     ///
     /// 发布方是开轮写口与恢复动作的共享准备；开轮值来自收件箱条目的 `params`，
     /// 恢复值来自本次可信请求。事实源只读。**每次都发布**（含 `None`）：上一轮的
@@ -134,14 +134,14 @@ impl AgentStore {
         }
     }
 
-    /// 取得该会话的**写入锁**，串行化「整份 load → 改 → 整份重写」这整段临界区。
+    /// 取得该智能体的**写入锁**，串行化「整份 load → 改 → 整份重写」这整段临界区。
     ///
-    /// 为什么必须包住**整段**而不是只包 `save_agent`：会话写入是「读出来、
+    /// 为什么必须包住**整段**而不是只包 `save_agent`：智能体写入是「读出来、
     /// 改内存、整份写回去」，两次并发调用会各自读到同一份旧数据、各自写回，
     /// 后写的把先写的**整个覆盖**。只锁 save 能防文件写坏，但防不住丢更新——
     /// 而丢更新的后果更隐蔽：消息凭空消失，且磁盘上永远是一个"合法"的文件。
     ///
-    /// 锁按 id 惰性创建、进程生命周期内不清理：会话数有限，guard 释放后表里
+    /// 锁按 id 惰性创建、进程生命周期内不清理：智能体数有限，guard 释放后表里
     /// 留一个空 `Arc` 的成本可忽略。
     pub async fn lock_writes(&self, agent_id: &str) -> OwnedMutexGuard<()> {
         let lock = {
@@ -155,7 +155,7 @@ impl AgentStore {
 
     // ==================== 读 ====================
 
-    /// 加载指定会话；**不存在时返回新建的空 Agent**（不报错——"没有"与
+    /// 加载指定智能体；**不存在时返回新建的空 Agent**（不报错——"没有"与
     /// "读坏了"是两件事，后者才该失败）
     pub async fn load_agent(&self, agent_id: &str) -> Result<Agent, PluginError> {
         Ok(self
@@ -164,11 +164,11 @@ impl AgentStore {
             .unwrap_or_else(|| Agent::new(agent_id)))
     }
 
-    /// 加载指定会话；**不存在时返回 `None`**。
+    /// 加载指定智能体；**不存在时返回 `None`**。
     ///
-    /// 与 [`Self::load_agent`] 的差别只在未命中：那个版本把「没有」也归成空会话，
+    /// 与 [`Self::load_agent`] 的差别只在未命中：那个版本把「没有」也归成空智能体，
     /// 于是调用方拿不到存在性判据。需要区分两者时（VDFS 的 `stat` / `read` 必须对
-    /// 不存在的会话报 `NotFound`）用本方法——**按 id 直取**，不必先列全量清单再 `find`。
+    /// 不存在的智能体报 `NotFound`）用本方法——**按 id 直取**，不必先列全量清单再 `find`。
     pub async fn load_agent_checked(&self, agent_id: &str) -> Result<Option<Agent>, PluginError> {
         let base = &self.base_dir;
 
@@ -176,13 +176,13 @@ impl AgentStore {
         if path.exists() {
             let content = tokio::fs::read_to_string(&path)
                 .await
-                .map_err(|e| PluginError::InternalError(format!("读取会话文件失败: {e}")))?;
+                .map_err(|e| PluginError::InternalError(format!("读取智能体文件失败: {e}")))?;
             // 元数据与消息**分两个文件**：先取元数据，再按需取消息
             let meta = match parse_meta_content(&content) {
                 Some(m) => m,
                 None => {
                     return Err(PluginError::ParseError(
-                        "解析会话失败: 内容无法恢复".to_string(),
+                        "解析智能体失败: 内容无法恢复".to_string(),
                     ))
                 }
             };
@@ -197,7 +197,7 @@ impl AgentStore {
         Ok(None)
     }
 
-    /// **同步**只读地取会话的清单投影（摘要）；不存在 / 读不出 ⇒ `None`。
+    /// **同步**只读地取智能体的清单投影（摘要）；不存在 / 读不出 ⇒ `None`。
     ///
     /// 与 [`Self::load_agent_checked`] 的差别只在**同步**：它只读 `agent.json`
     /// （元数据 + 清单投影，与消息量无关的小文件），不读消息、不跨异步运行时。
@@ -217,16 +217,16 @@ impl AgentStore {
 
     // ==================== 写 / 删 ====================
 
-    /// 持久化保存会话（整份覆盖）
+    /// 持久化保存智能体（整份覆盖）
     pub async fn save_agent(&self, agent: &Agent) -> Result<(), PluginError> {
         let base = &self.base_dir;
 
         // 归属路由：父地址只在 agent 域内换算为父记录键。声明了父地址却无法识别
-        // 时必须拒绝保存；静默降级成顶层会话会把错误归属伪装成无父会话。
+        // 时必须拒绝保存；静默降级成顶层智能体会把错误归属伪装成无父智能体。
         let dir = match agent.parent_agent_adr() {
             Some(parent_adr) => {
                 let parent = crate::identity::id_of(parent_adr).ok_or_else(|| {
-                    PluginError::ValidationError(format!("无法识别父会话地址：{parent_adr}"))
+                    PluginError::ValidationError(format!("无法识别父智能体地址：{parent_adr}"))
                 })?;
                 sub_dir_for(base, parent, &agent.id)
             }
@@ -234,20 +234,20 @@ impl AgentStore {
         };
         tokio::fs::create_dir_all(&dir)
             .await
-            .map_err(|e| PluginError::InternalError(format!("创建会话目录失败: {e}")))?;
+            .map_err(|e| PluginError::InternalError(format!("创建智能体目录失败: {e}")))?;
 
-        // 元数据落盘（**消息正文不归 store 写**）：`v2-events.wal` 是会话消息的
+        // 元数据落盘（**消息正文不归 store 写**）：`v2-events.wal` 是智能体消息的
         // 唯一事实源（由事实路径 `chat_agent/write.rs` 入格）。
         //
         // 只写 `agent.json`（标题 / 条数 / 摘要 / 标签等清单投影）：列一次清单的
-        // 成本与会话聊了多久无关。原子写（tmp + rename）：直接 fs::write 在多个并发
+        // 成本与智能体聊了多久无关。原子写（tmp + rename）：直接 fs::write 在多个并发
         // 保存交错时会留下"短 JSON + 长旧内容残留"，rename 覆盖保证磁盘上永远是
         // 某一刻的完整版本。
         let summary = AgentSummary::of(agent);
         atomic_write(&dir.join(AGENT_FILE), &AgentMetaFile::of(&summary)).await
     }
 
-    /// 删除指定会话（含所有关联存档与——顶层会话的——全部子智能体）
+    /// 删除指定智能体（含所有关联存档与——顶层智能体的——全部子智能体）
     pub async fn delete_agent(&self, agent_id: &str) -> Result<(), PluginError> {
         let base = &self.base_dir;
 
@@ -255,10 +255,10 @@ impl AgentStore {
         if dir.exists() {
             tokio::fs::remove_dir_all(&dir)
                 .await
-                .map_err(|e| PluginError::InternalError(format!("删除会话目录失败: {e}")))?;
+                .map_err(|e| PluginError::InternalError(format!("删除智能体目录失败: {e}")))?;
             self.facts
                 .lock()
-                .expect("会话事实源表锁中毒")
+                .expect("智能体事实源表锁中毒")
                 .remove(agent_id);
             return Ok(());
         }
@@ -266,10 +266,10 @@ impl AgentStore {
         if let Some(nested) = find_nested_dir(base, agent_id) {
             tokio::fs::remove_dir_all(&nested)
                 .await
-                .map_err(|e| PluginError::InternalError(format!("删除会话目录失败: {e}")))?;
+                .map_err(|e| PluginError::InternalError(format!("删除智能体目录失败: {e}")))?;
             self.facts
                 .lock()
-                .expect("会话事实源表锁中毒")
+                .expect("智能体事实源表锁中毒")
                 .remove(agent_id);
         }
         Ok(())
@@ -277,13 +277,13 @@ impl AgentStore {
 
     // ==================== 清单 ====================
 
-    /// 有界清单：最多 `limit` 条，从游标 `before`（某条会话 id）之后继续；
-    /// 两者都 `None` = 全量（按 `updated_at` 降序，只列**顶层**会话，子智能体不在其中）。
+    /// 有界清单：最多 `limit` 条，从游标 `before`（某条智能体 id）之后继续；
+    /// 两者都 `None` = 全量（按 `updated_at` 降序，只列**顶层**智能体，子智能体不在其中）。
     ///
     /// 返回值**不含消息**——类型上就带不走（见 `AgentSummary`）。这是清单
-    /// 与消息量脱钩的关键：读一次清单的成本与「会话聊了多久」无关。
+    /// 与消息量脱钩的关键：读一次清单的成本与「智能体聊了多久」无关。
     ///
-    /// `limit` 计量单位是**清单项**（一个会话 = 一项），与转写窗口的「根节点」
+    /// `limit` 计量单位是**清单项**（一个智能体 = 一项），与转写窗口的「根节点」
     /// 口径不同——这里没有父子结构，一项就是一项。`None` = 不截断。
     ///
     /// 排序与截断都在内存里做：窗口约束的是**响应大小**（少传多少节点给前端），
@@ -346,7 +346,7 @@ impl AgentStore {
 
     // ==================== 目录寻址 ====================
 
-    /// 该会话的本地目录（压缩存档、transcript 转存的落点）；目录不存在 ⇒ `None`。
+    /// 该智能体的本地目录（压缩存档、transcript 转存的落点）；目录不存在 ⇒ `None`。
     pub fn agent_dir(&self, agent_id: &str) -> Option<PathBuf> {
         let base = &self.base_dir;
         let top = dir_for(base, agent_id);
@@ -380,7 +380,7 @@ pub(crate) async fn resolve_store(
 /// 按插件目录共享的存储实例：**进程内一个目录只有一个**。
 ///
 /// 为什么需要它：生产驱动入口要读**同一个**事实源来发现新事实，而 `WalStore`
-/// 在进程内按会话只许有**一个**写句柄（后开的那个不持跨进程令牌）。插件与装配
+/// 在进程内按智能体只许有**一个**写句柄（后开的那个不持跨进程令牌）。插件与装配
 /// 各自 `AgentStore::new` 会各开一份，后开的把先开的顶掉——事实源随即分叉。
 /// 因此目录 → 实例的映射放在进程级，两个取用方拿到同一个 `Arc`。
 struct SharedEntry {

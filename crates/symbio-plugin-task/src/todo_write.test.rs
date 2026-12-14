@@ -65,18 +65,18 @@ async fn merge_updates_by_id_and_appends_unseen_ids() {
 
 #[tokio::test]
 async fn a_fresh_key_starts_empty() {
-    // 进程作用域的边界：换一个 key（= 另一个会话 / 进程重启后的同会话）拿不到
+    // 进程作用域的边界：换一个 key（= 另一个智能体 / 进程重启后的同智能体）拿不到
     // 上一份内存清单。持久状态在 `task.*` 事实里，不在工具里。
     let tool = TodoWriteTool;
     tool.execute_inner(
-        &args(json!([{ "id": "a", "content": "旧会话的任务" }]), false),
+        &args(json!([{ "id": "a", "content": "旧智能体的任务" }]), false),
         "test/todo-write/agent-a",
     )
     .await
     .unwrap();
     let out = tool
         .execute_inner(
-            &args(json!([{ "id": "b", "content": "新会话的任务" }]), true),
+            &args(json!([{ "id": "b", "content": "新智能体的任务" }]), true),
             "test/todo-write/agent-b",
         )
         .await

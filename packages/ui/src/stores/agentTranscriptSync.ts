@@ -1,10 +1,10 @@
 /**
- * agentTranscriptSync — 会话**实时面**的消费端（实时面走 VDFS 变更）
+ * agentTranscriptSync — 智能体**实时面**的消费端（实时面走 VDFS 变更）
  *
  * ## 一条通道，地址即身份
  *
- * 会话域的实时面只有一条（`event_bus` 的 `vdfs` 帧，由 `subscribeAdrChanged`
- * 登记作用域并接上本地通道）。**会话是容器，其下是若干并列的集合**
+ * 智能体域的实时面只有一条（`event_bus` 的 `vdfs` 帧，由 `subscribeAdrChanged`
+ * 登记作用域并接上本地通道）。**智能体是容器，其下是若干并列的集合**
  * （消息 / 子智能体 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
  * 地址形状统一为 `<aid>/<集合段>/<项 id>`，**身份就是地址末段**——路径与身份
  * 是同一个事实，消费端不必再从载荷里反推地址：
@@ -55,19 +55,19 @@
  * 增量，否则就是重复追加。
  *
  * 整份重读是另一条路：收到重同步信号（`event_bus` 的 `resync`，触发点有两个——
- * 后端通道曾满、本端重连成功）⇒ 按见过的会话 `reload`，权威快照直接替换本地转写。
+ * 后端通道曾满、本端重连成功）⇒ 按见过的智能体 `reload`，权威快照直接替换本地转写。
  *
  * ## 合帧：为什么增量要攒一小会儿再落地
  *
  * 后端把窗口内的同节点增量合成一帧后才下发，但一帧仍不等于一次渲染：本层再按
- * 48ms 的窗口把**增量帧按会话攒批**一次交给落地口，避免每帧都付一次 store 提交
+ * 48ms 的窗口把**增量帧按智能体攒批**一次交给落地口，避免每帧都付一次 store 提交
  * 与一次消息树重建（O(历史条数)）。**回读结果不等窗口**（低频且是身份/基线的
  * 权威来源）。
  *
  * ## 单订阅、跨页面
  *
  * 与 `stores/agentNodeSync.ts` 同构：由**应用外壳**（`MainLayout`）显式启动，
- * 落地目标（sink）注入。多会话并发时所有会话的转写都落 store，否则从 A 切到 B
+ * 落地目标（sink）注入。多智能体并发时所有智能体的转写都落 store，否则从 A 切到 B
  * 再切回 A 时，A 在后台收到的消息会丢失。
  */
 
@@ -85,19 +85,19 @@ import { logger } from '@/utils/logger'
  *
  * 生产由应用外壳传 `useAgentsStore()`，测试传普通对象即可。
  *
- * ⚠️ 这里的 `agentAdr` 是**会话完整地址**，与 store 的唯一键同源；VDFS 路径里的
+ * ⚠️ 这里的 `agentAdr` 是**智能体完整地址**，与 store 的唯一键同源；VDFS 路径里的
  * 裸 id 只用于回读寻址，不能拿来当落地键——两者混用会让消息落进一个没人看的桶。
  */
 export interface TranscriptSyncSink {
-  /** 该会话的本地转写图里是否已有这条消息（决定要不要回读补基线） */
+  /** 该智能体的本地转写图里是否已有这条消息（决定要不要回读补基线） */
   hasMessage(agentAdr: string, messageId: string): boolean
   /** 应用一批消息帧（语义与后端 `Transcript::apply` 的前端镜像一致） */
   applyTranscriptMessages(agentAdr: string, messages: ChatNode[]): void
-  /** resync：按会话整份重读（权威快照替换本地转写） */
+  /** resync：按智能体整份重读（权威快照替换本地转写） */
   reload(agentAdr: string): void | Promise<void>
   /**
    * 本端已知的全部智能体地址（可选）。resync 时与 `seenAgents` 取并集：
-   * 断线期间从未收到过帧的会话不在 seenAgents 里，仅按后者重读会永久漏掉
+   * 断线期间从未收到过帧的智能体不在 seenAgents 里，仅按后者重读会永久漏掉
    * 那段正文。生产由外壳传 agents store 的清单；缺省时退化为仅 seenAgents。
    */
   allAgentAdrs?(): string[]
@@ -118,10 +118,10 @@ interface SyncState {
    * 不只一份：子智能体空间（`agent/<id>/…`）是一棵完整子树，内部有自己的
    * `agent` 挂载。只认根那一份会让子空间的消息变更**根本收不到**——它的
    * 地址是 `<根>/subagent/<id>/agent/<aid>/message/<mid>`，匹配不上根挂载的前缀。
-   * 「会话住在哪个空间」是地址的一部分，因此按挂载目录登记，而不是全局一份。
+   * 「智能体住在哪个空间」是地址的一部分，因此按挂载目录登记，而不是全局一份。
    */
   mounts: Map<string, string>
-  /** 会话 → 待落地的增量帧（保持到达顺序；flush 时按会话一次提交） */
+  /** 智能体 → 待落地的增量帧（保持到达顺序；flush 时按智能体一次提交） */
   pending: Map<string, ChatNode[]>
   flushTimer: ReturnType<typeof setTimeout> | null
 /**
@@ -131,7 +131,7 @@ interface SyncState {
   deltaGen: Map<string, number>
   /** 已删除消息地址：作废同生命周期内尚未返回的 stat/read，防止旧回读重建节点 */
   removed: Set<string>
-  /** 收到过消息变更的会话（resync 时按它整份重读） */
+  /** 收到过消息变更的智能体（resync 时按它整份重读） */
   seenAgents: Set<string>
 }
 
@@ -189,7 +189,7 @@ function deltaGenOf(addr: string): number {
   return S.deltaGen.get(addr) ?? 0
 }
 
-/** 把待落地的增量帧交给落地口（按会话各提交一次） */
+/** 把待落地的增量帧交给落地口（按智能体各提交一次） */
 function flushPending(): void {
   if (S.flushTimer) {
     clearTimeout(S.flushTimer)
@@ -200,7 +200,7 @@ function flushPending(): void {
     S.pending.clear()
     return
   }
-  // 键是会话**完整地址**（与 store 的唯一键同源），不是地址末段的裸 id。
+  // 键是智能体**完整地址**（与 store 的唯一键同源），不是地址末段的裸 id。
   for (const [agentAdr, msgs] of S.pending.entries()) {
     S.pending.delete(agentAdr)
     try {
@@ -211,7 +211,7 @@ function flushPending(): void {
   }
 }
 
-/** 丢弃某会话待落地的增量帧（重读前调用：权威快照会覆盖它们） */
+/** 丢弃某智能体待落地的增量帧（重读前调用：权威快照会覆盖它们） */
 function dropPending(agentAdr?: string): void {
   if (agentAdr === undefined) S.pending.clear()
   else S.pending.delete(agentAdr)
@@ -322,7 +322,7 @@ async function readMessage(
       readAdr(reason, addr),
     ])
     if (generation !== S.generation || sink !== S.sink || S.removed.has(addr)) return
-    if (!node) return // 已删（或会话没了）：删除另有 `status = removed` 帧兜底
+    if (!node) return // 已删（或智能体没了）：删除另有 `status = removed` 帧兜底
     const changed = deltaGenOf(addr) !== gen
     const text = content?.text ?? ''
 
@@ -468,7 +468,7 @@ export function handleAdrChange(change: AdrChange): void {
   // 帧里已有的东西。
   //
   // 判据是**节点形态**，不是帧的形状——同一形状的状态帧落在正文叶上时，
-  // 回读确实能补回本端漏掉的正文，那一次是必要的。这也正是每轮会话都会多出
+  // 回读确实能补回本端漏掉的正文，那一次是必要的。这也正是每轮智能体都会多出
   // 一对 `vdfs.read` + `vdfs.read` 的成因（骨架根节点的首帧就是「无正文」）。
   if (isSkeletonKind(nodeKindOf(msg.type))) {
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
@@ -482,7 +482,7 @@ export function handleAdrChange(change: AdrChange): void {
 /**
  * 登记一个智能体挂载目录（幂等）。
  *
- * 进入子智能体空间、或选中该空间里的会话时调用——那棵子树的 `agent` 挂载
+ * 进入子智能体空间、或选中该空间里的智能体时调用——那棵子树的 `agent` 挂载
  * 到此才进入视野，其下的消息变更（地址前缀与根那份**不同**）才开始被路由。
  * 已登记的目录重复调用是空操作。
  *
@@ -490,8 +490,8 @@ export function handleAdrChange(change: AdrChange): void {
  * 智能体节点、一个管转写），名字因此分开：同名的两个函数在接线处要靠别名区分，
  * 而别名正是「谁登记了谁」这件事最容易读错的地方。
  *
- * 解析失败（该挂载下还没有任何会话 ⇒ 推导不出集合段）返回 `false`，调用方
- * 在新建会话 / 清单刷新后补一次即可——与引导窗口同一套兜底。
+ * 解析失败（该挂载下还没有任何智能体 ⇒ 推导不出集合段）返回 `false`，调用方
+ * 在新建智能体 / 清单刷新后补一次即可——与引导窗口同一套兜底。
  */
 export async function registerTranscriptMount(mountDir: string): Promise<boolean> {
   if (!mountDir || S.mounts.has(mountDir)) return false
@@ -502,14 +502,14 @@ export async function registerTranscriptMount(mountDir: string): Promise<boolean
     messagesSeg = (await ensureAgentScheme(mountDir)).messagesSeg
   } catch (err) {
     if (err instanceof NoAgentForSchemeError) return false
-    logger.warn('[transcript-sync]', `会话挂载目录 ${mountDir} 的转写段未解析`, err)
+    logger.warn('[transcript-sync]', `智能体挂载目录 ${mountDir} 的转写段未解析`, err)
     return false
   }
   // 解析期间可能已被另一次调用登记（同一个目录并发进入）——后到者不重复挂
   if (S.mounts.has(mountDir) || generation !== S.generation || sink !== S.sink) return false
   S.mounts.set(mountDir, messagesSeg)
   if (sink) attachMount(mountDir, sink)
-  logger.info('[transcript-sync]', '登记会话挂载目录', mountDir)
+  logger.info('[transcript-sync]', '登记智能体挂载目录', mountDir)
   return true
 }
 
@@ -529,11 +529,11 @@ function subscribeMount(mountDir: string, sink: TranscriptSyncSink): () => void 
     handleAdrChange,
     () => {
       if (generation !== S.generation || sink !== S.sink) return
-      logger.warn('[transcript-sync]', '收到重同步信号，整份重读在途会话')
+      logger.warn('[transcript-sync]', '收到重同步信号，整份重读在途智能体')
       // 先丢弃待落地增量再重读：权威快照会覆盖它们，不丢就会把同一段正文追加两次。
       dropPending()
-      // 与「本端已知全部会话」取并集：seenAgents 只含收到过帧的会话，断线期间
-      // 完全静默的会话不在其中，仅按它重读会永久漏掉那段正文。
+      // 与「本端已知全部智能体」取并集：seenAgents 只含收到过帧的智能体，断线期间
+      // 完全静默的智能体不在其中，仅按它重读会永久漏掉那段正文。
       const targets = new Set([...S.seenAgents, ...(sink.allAgentAdrs?.() ?? [])])
       for (const agentAdr of targets) {
         void Promise.resolve(sink.reload(agentAdr)).catch((err: unknown) =>
@@ -545,7 +545,7 @@ function subscribeMount(mountDir: string, sink: TranscriptSyncSink): () => void 
 }
 
 /**
- * 启动会话转写同步（先停旧订阅再挂新的 → 进程内天然单订阅）。
+ * 启动智能体转写同步（先停旧订阅再挂新的 → 进程内天然单订阅）。
  *
  * @param sink 落地目标。**必须显式注入**（生产由应用外壳传 `useAgentsStore()`，
  *   测试可传普通对象）——本模块不认识 Pinia。
@@ -562,16 +562,16 @@ export async function startAgentTranscriptSync(sink: TranscriptSyncSink): Promis
     scheme = await ensureAgentScheme()
   } catch (err) {
     if (err instanceof NoAgentForSchemeError) return
-    logger.error('[transcript-sync]', '会话挂载目录解析失败，订阅未启动', err)
+    logger.error('[transcript-sync]', '智能体挂载目录解析失败，订阅未启动', err)
     return
   }
   if (generation !== S.generation || S.sink !== sink) return
   if (!S.mounts.has(scheme.mountDir)) S.mounts.set(scheme.mountDir, scheme.messagesSeg)
   for (const m of S.mounts.keys()) attachMount(m, sink)
-  logger.info('[transcript-sync]', '会话转写同步已启动', [...S.mounts.keys()])
+  logger.info('[transcript-sync]', '智能体转写同步已启动', [...S.mounts.keys()])
 }
 
-/** 停止会话转写同步（重复启动 / HMR / 测试时调用） */
+/** 停止智能体转写同步（重复启动 / HMR / 测试时调用） */
 export function stopAgentTranscriptSync(): void {
   S.generation += 1
   for (const u of S.unsubscribes) u()

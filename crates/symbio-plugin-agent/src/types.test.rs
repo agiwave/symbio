@@ -116,7 +116,7 @@ fn summary_skips_textless_assistant_messages() {
 
 // ==================== merge_metadata_object ====================
 //
-// 会话 metadata 有**两个**写入入口：`agent/update` 路由（CLI 用）与
+// 智能体 metadata 有**两个**写入入口：`agent/update` 路由（CLI 用）与
 // VDFS 写入动作（前端用）。下面这几例锁住的是**语义**本身——两处共用
 // 同一份实现，因此这些断言同时是两条路径的契约。
 
@@ -167,7 +167,7 @@ fn merge_metadata_writes_empty_title_verbatim() {
     s.metadata = json!({ "title": "旧名字" });
 
     // 本方法**不做**空串判定：空标题是"显式清空"还是"忽略"由使用方决定，
-    // 它只负责忠实写入。（新建会话时"路径名 vs 显式 title"的优先级是另一件事，
+    // 它只负责忠实写入。（新建智能体时"路径名 vs 显式 title"的优先级是另一件事，
     // 在 VDFS 写入动作的 create 分支里。）
     s.merge_metadata_object(&json!({ "title": "" }));
     assert_eq!(s.metadata["title"], json!(""));
@@ -282,7 +282,7 @@ fn first_exchange_accepts_attachments_but_rejects_internal_triggers_and_compacti
 #[test]
 fn first_exchange_projection_defaults_false_only_for_unknown_legacy_summaries() {
     let legacy: serde_json::Value = serde_json::from_str(
-        r#"{"id":"s","title":"旧会话","created_at":1,"updated_at":2,"metadata":{},"message_count":2,"summary":null,"meta_tags":[],"context":null}"#,
+        r#"{"id":"s","title":"旧智能体","created_at":1,"updated_at":2,"metadata":{},"message_count":2,"summary":null,"meta_tags":[],"context":null}"#,
     )
     .unwrap();
     let summary: AgentSummary = serde_json::from_value(legacy).unwrap();

@@ -2,9 +2,9 @@ import './_selfrun.mjs';
 // T13 智能体选项（schema 化）——「定义 / 值 / 落库」三条通路的真实边界验证。
 //
 // 智能体选项在 2026-09-23 之前走一套**独立于其它资源**的节点协议
-// （`options/list` + `OptionNode`），已整体下线。现在它就是**会话配置表单的字段**：
+// （`options/list` + `OptionNode`），已整体下线。现在它就是**智能体配置表单的字段**：
 //
-//   定义   <根>/agent/<id> → node.schema           （已落盘会话）
+//   定义   <根>/agent/<id> → node.schema           （已落盘智能体）
 //          <根>/agent      → new_type.schema       （新建草稿）
 //   当前值 <根>/agent/<id> → node 上的 metadata     （键 = 定义里的字段 key）
 //   落库   vdfs.write(<根>/agent/<id>, { metadata: … })
@@ -19,9 +19,9 @@ import './_selfrun.mjs';
 //
 // | 断言 | 意图 |
 // |---|---|
-// | 草稿定义挂在 `new_type.schema` | 「新建会话」与「打开会话」进入的是同一份定义 |
+// | 草稿定义挂在 `new_type.schema` | 「新建智能体」与「打开智能体」进入的是同一份定义 |
 // | 清单里每一项的 `schema` 与草稿**逐字节相同** | 一处真相、两处投递 |
-// | 字段 key 含会话自有项 + 沙箱安全项、且各有 `widget` | 定义真的被收集到（不是空壳） |
+// | 字段 key 含智能体自有项 + 沙箱安全项、且各有 `widget` | 定义真的被收集到（不是空壳） |
 //
 //  裁决 B：agent 自有的 mode/risk_level 已并入沙箱档案，智能体选项栏改由
 // sandbox 插件贡献 `sandbox_adr`（唯一安全选项）。本用例装 sandbox 插件后验证该字段
@@ -50,7 +50,7 @@ import {
 import { agentAdr, modelAdr, trimAddr } from '../helpers.mjs';
 
 /** 智能体选项栏的安全项由沙箱插件贡献（ 裁决 B）：mode/risk_level 已并入沙箱档案，
- *  会话自有字段只剩 workdir，另两项由 agent / model 插件贡献，heartbeat 由心跳插件贡献。 */
+ *  智能体自有字段只剩 workdir，另两项由 agent / model 插件贡献，heartbeat 由心跳插件贡献。 */
 const OWN_FIELD_KEYS = ['workdir', 'sandbox_adr', 'heartbeat'];
 
 /** 草稿态选中的沙箱：随 `create: true` 写入，后续覆盖写入验证浅合并 */
@@ -69,7 +69,7 @@ function gatewayConfig(port) {
 }
 
 export default defineCase(
-  'T13 会话选项（schema 化）：定义随节点下发 + 值随节点回读 + vdfs/write 落库 + 重启后仍在',
+  'T13 智能体选项（schema 化）：定义随节点下发 + 值随节点回读 + vdfs/write 落库 + 重启后仍在',
   async () => {
     // 本用例不发言，mock-llm 只是让 model 插件有一个可用 Provider（否则
     // `model_adr` 字段退化为「未配置」占位候选，与本用例无关但会干扰阅读）
@@ -118,19 +118,19 @@ export default defineCase(
         await cli.actionInvoke(mount, 'vdfs.read', { parts: ['children'] }), what,
       );
 
-      // ② 草稿定义：`new_type.schema`——新建会话前选项栏就要能完整渲染
+      // ② 草稿定义：`new_type.schema`——新建智能体前选项栏就要能完整渲染
       const draftList = await listMount('vdfs/list(<根>/agent)');
       const agentType = draftList.node?.new_type;
       assert(
         agentType && agentType.ext === 'agent',
-        `会话挂载目录应声明可新建「会话」类型（实际 new_type: ${JSON.stringify(draftList.node?.new_type)}）`,
+        `智能体挂载目录应声明可新建「智能体」类型（实际 new_type: ${JSON.stringify(draftList.node?.new_type)}）`,
       );
       const draftSchema = agentType.schema;
       assert(draftSchema, `新建类型应携带选项定义（schema），实际 ${JSON.stringify(agentType)}`);
       assertEq(draftSchema.binding, 'option', '选项定义应是 option 绑定（值来自节点 metadata）');
       const draftKeys = (draftSchema.sections ?? []).flatMap((s) => s.fields ?? []).map((f) => f.key);
       for (const k of OWN_FIELD_KEYS) {
-        assert(draftKeys.includes(k), `草稿定义应含会话自有字段 ${k}（实际 ${JSON.stringify(draftKeys)}）`);
+        assert(draftKeys.includes(k), `草稿定义应含智能体自有字段 ${k}（实际 ${JSON.stringify(draftKeys)}）`);
       }
       for (const f of (draftSchema.sections ?? []).flatMap((s) => s.fields ?? [])) {
         assert(
@@ -139,7 +139,7 @@ export default defineCase(
         );
       }
 
-      // ③ 草稿态落库：`create: true` + metadata —— 新建会话前选的值随创建一次写入
+      // ③ 草稿态落库：`create: true` + metadata —— 新建智能体前选的值随创建一次写入
       const created = dataOf(
         await cli.actionInvoke(
           mount,
@@ -150,24 +150,24 @@ export default defineCase(
       // 匿名写（打在智能体挂载根上）→ 回执给出**完整 adr**；调用方原样保存，
       // 不拿 name 拼地址
       const agentPath = created.adr;
-      assert(typeof agentPath === 'string' && agentPath.length > 0, '新建应回执完整会话地址');
+      assert(typeof agentPath === 'string' && agentPath.length > 0, '新建应回执完整智能体地址');
       assertEq(created.created, true, '新建应回执 created=true');
-      assert(agentPath !== mount, `会话地址应由 provider 生成（实得 ${agentPath}）`);
+      assert(agentPath !== mount, `智能体地址应由 provider 生成（实得 ${agentPath}）`);
 
       const findItem = (list, what) => {
         const items = list.children?.items ?? [];
         const item = items.find((n) => n.path === agentPath);
         assert(
           item,
-          `${what} 的清单里应有会话 ${agentPath}（实际 ${JSON.stringify(items.map((n) => n.path))}）`,
+          `${what} 的清单里应有智能体 ${agentPath}（实际 ${JSON.stringify(items.map((n) => n.path))}）`,
         );
         return item;
       };
 
-      // ④ 已落盘会话：**同一份定义**（逐字节）+ 草稿选择已在 metadata 里
+      // ④ 已落盘智能体：**同一份定义**（逐字节）+ 草稿选择已在 metadata 里
       const afterCreate = await listMount('vdfs/list（新建后）');
       const item = findItem(afterCreate, '新建后');
-      assert(item.schema, `清单里的会话节点应携带选项定义（实际字段：${Object.keys(item).join(',')}）`);
+      assert(item.schema, `清单里的智能体节点应携带选项定义（实际字段：${Object.keys(item).join(',')}）`);
       assertEq(
         JSON.stringify(item.schema),
         JSON.stringify(draftSchema),

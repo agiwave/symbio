@@ -230,7 +230,7 @@ impl GatewayIngress {
                     Ok(channel)
                 }
             }
-            Ok(_) => Err("event_bus/subscribe 返回了非会话载荷".to_string()),
+            Ok(_) => Err("event_bus/subscribe 返回了非智能体载荷".to_string()),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -353,7 +353,7 @@ fn authorize_model(message: &mut PluginMessageWire) -> Result<ModelRealtimeScope
 }
 
 fn filter_model_channel(upstream: PluginChannel, scope: ModelRealtimeScope) -> PluginChannel {
-    // 总线是进程级广播，外部 Model 必须在出口按会话域过滤。
+    // 总线是进程级广播，外部 Model 必须在出口按智能体域过滤。
     let (downstream, output_rx) = PluginChannel::pair(4096);
     let downstream_tx = downstream.tx.clone();
     let downstream_cancel = downstream.cancel_token.clone();

@@ -1,7 +1,7 @@
 //! 驱动器请求值（`agent_chat::Request` 的进程内同族）：agent 构造、loop 读取。
 //!
 //! 住 core 的判据§7：
-//! 驱动器切成独立插件后，这个纯值要隔着 E-009 的插件墙被两端命名；它不是会话
+//! 驱动器切成独立插件后，这个纯值要隔着 E-009 的插件墙被两端命名；它不是智能体
 //! 宿主的状态，也不含任何存储实现。
 
 use crate::kernel::chat::chat_node::{ChatNode, ResumeRequest};
@@ -13,10 +13,10 @@ use serde::{Deserialize, Serialize};
 /// 不在此业务结构体中重复定义。
 ///
 /// 核心协议设计说明：
-/// - 本协议采用"单消息输入"模式，不再携带完整会话历史
+/// - 本协议采用"单消息输入"模式，不再携带完整智能体历史
 /// - 具体协议实现层（如 OpenAI Chat/Responses、Anthropic、Gemini）决定是否需要获取历史
 /// - 有状态协议（如 OpenAI Responses）通过 previous_response_id 关联上下文
-/// - 无状态协议（如标准 OpenAI Chat）需主动从会话服务获取历史消息
+/// - 无状态协议（如标准 OpenAI Chat）需主动从智能体服务获取历史消息
 ///
 /// 关于 `Option` 与序列化（契约，2026-09-14 归一）：
 /// - 字段保持 `Option` 是**契约要求**：`None`（调用方未表态）与"零值"语义不同
@@ -35,17 +35,17 @@ pub struct Request {
     /// 是否使用流式输出
     pub stream: Option<bool>,
 
-    /// 本次会话使用的模型配置地址（model owner 生产的完整 VDFS 地址）。
+    /// 本次智能体使用的模型配置地址（model owner 生产的完整 VDFS 地址）。
     /// 为空时由 model owner 按自身缺省规则解析，调用方不把地址解成配置键。
     pub model_adr: Option<String>,
-    /// 是否加载历史会话消息。
+    /// 是否加载历史智能体消息。
     /// - `None` / `Some(true)`：从智能体存储加载历史（默认行为）
-    /// - `Some(false)`：仅使用本次 `single_message`，不携带任何历史会话信息
+    /// - `Some(false)`：仅使用本次 `single_message`，不携带任何历史智能体信息
     ///   （用于心跳任务等"无上下文"场景）
     pub load_history: Option<bool>,
-    /// 会话恢复操作（与 `single_message` 互斥）。
+    /// 智能体恢复操作（与 `single_message` 互斥）。
     ///
-    /// 存在时由 loop 插件的会话循环（`旧会话循环入口 `run_chat_loop``）在 turn 循环前处理：
+    /// 存在时由 loop 插件的智能体循环（`旧智能体循环入口 `run_chat_loop``）在 turn 循环前处理：
     /// - `RetrySubtree`：Failed Turn 那一支**不删**，另开一支重走 LLM 请求（两支并存可切换）
     /// - `Retry`/`Approve`/`Reject`/`Supply`/`Answer`：删除旧工具响应子节点 →
     ///   重新执行工具（approve/retry/supply）或直接生成结果（reject/answer）→

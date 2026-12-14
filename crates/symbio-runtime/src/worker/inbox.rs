@@ -189,7 +189,7 @@ impl DurableInbox {
     ) -> Result<Self, WorkerError> {
         let agent_addr = agent_addr.into();
         if agent_addr.trim().is_empty() {
-            return Err(WorkerError::Invalid("收件箱缺少会话地址".to_string()));
+            return Err(WorkerError::Invalid("收件箱缺少智能体地址".to_string()));
         }
         let agent_dir = agent_dir.into();
         let inbox = Self {
@@ -644,7 +644,7 @@ impl DurableInbox {
             Ok(())
         } else {
             Err(WorkerError::Invalid(
-                "worker 属于另一个会话的 inbox".to_string(),
+                "worker 属于另一个智能体的 inbox".to_string(),
             ))
         }
     }
@@ -719,7 +719,7 @@ fn json_files(dir: &Path) -> Result<Vec<PathBuf>, WorkerError> {
 ///
 /// 目录快照（[`DurableInbox::pending`] / `recover`）是「列目录 → 逐条读」两步，
 /// 中间的窗口里记录完全可能换目录。把这种**正常推进**当故障的后果不是少读一条：
-/// 新建会话的第一条消息会以 `worker 读取 失败（…pending…）: 系统找不到指定的文件`
+/// 新建智能体的第一条消息会以 `worker 读取 失败（…pending…）: 系统找不到指定的文件`
 /// 打成 400，用户看到「发送失败」，而这一轮其实已经跑起来了。
 /// 内容坏 / 版本不认识才是故障，仍照常上报。
 pub(super) fn read_present_record(path: &Path) -> Result<Option<InboxRecord>, WorkerError> {

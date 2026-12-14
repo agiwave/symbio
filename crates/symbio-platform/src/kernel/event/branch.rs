@@ -8,12 +8,12 @@
 //! 「按事实自己回答问题」的插件被迫依赖应用侧门面 `symbio-sdk`——那是插件→应用的反向
 //! 耦合，正是 E-009 / HS-001 拦的形状（DE-051 ）。
 //!
-//! 两条名字由调用方给（owner 是会话插件的事件常量）：内核不认识业务词，只认识
+//! 两条名字由调用方给（owner 是智能体插件的事件常量）：内核不认识业务词，只认识
 //! 「哪两种事实在说读法」。
 //!
 //! ## 一份数据一个构造点
 //!
-//! 折法只有这一处：会话投影（`crates/symbio-plugin-agent/src/projections/branch.rs`）
+//! 折法只有这一处：智能体投影（`crates/symbio-plugin-agent/src/projections/branch.rs`）
 //! 把它盖成 `meta.branch`，请求包侧（[`unselected_roots`]）拿它裁掉不读的支，模型端口的
 //! 请求装配也调同一个函数。三处各写一遍，必然有一份先漏——重试/切换后的裁剪与
 //! 转写投影就会给出不同的答案。
@@ -212,7 +212,7 @@ impl BranchLedger {
         Self { parent, picks }
     }
 
-    /// 一个分支格都没有 ⇒ 本模块对这批事实零改动（绝大多数会话走这条）。
+    /// 一个分支格都没有 ⇒ 本模块对这批事实零改动（绝大多数智能体走这条）。
     fn is_empty(&self) -> bool {
         self.parent.is_empty()
     }

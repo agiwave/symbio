@@ -61,7 +61,7 @@ function baseRequests () {
         tool_choice: 'auto',
         max_tokens: 1024,
         messages: [
-          { role: 'system', content: '【工作区记忆】（与【智能体记忆】相互独立）\n内容\n\n【会话记忆】\n（暂无内容）\n' },
+          { role: 'system', content: '【工作区记忆】（与【智能体记忆】相互独立）\n内容\n\n【智能体记忆】\n（暂无内容）\n' },
           { role: 'system', content: '- 委派判定：未启动 worker\n【能力目录】\n- Chat: agent_run\n' },
           { role: 'user', content: '帮我回显' },
         ],
@@ -76,7 +76,7 @@ function baseRequests () {
         tool_choice: 'auto',
         max_tokens: 1024,
         messages: [
-          { role: 'system', content: '【工作区记忆】x\n【会话记忆】y\n' },
+          { role: 'system', content: '【工作区记忆】x\n【智能体记忆】y\n' },
           { role: 'system', content: '- 委派判定\n【能力目录】z\n' },
           { role: 'user', content: '帮我回显' },
           { role: 'assistant', content: '我先回显一下。', tool_calls: [{ id: 'call_1', function: { name: 'mcp__mockserv__echo', arguments: '{}' } }] },
@@ -92,8 +92,8 @@ function baseRequests () {
 // ================= 提取口径 =================
 
 test('sectionsOf：只有行首的【…】算小节标签（正文里引用别的标签不得切出假小节）', () => {
-  const secs = sectionsOf('【工作区记忆】（全工作区共享，与【智能体记忆】相互独立；改写前先读）\n（暂无内容）\n\n【会话记忆】\n（本会话私有）\n')
-  assert.deepEqual(secs.map((s) => s.tag), ['工作区记忆', '会话记忆'])
+  const secs = sectionsOf('【工作区记忆】（全工作区共享，与【智能体记忆】相互独立；改写前先读）\n（暂无内容）\n\n【智能体记忆】\n（本智能体私有）\n')
+  assert.deepEqual(secs.map((s) => s.tag), ['工作区记忆', '智能体记忆'])
 })
 
 test('sectionsOf：首个标签之前的残留是一节无标签正文（出厂前缀里的委派判定那段）', () => {
@@ -183,7 +183,7 @@ test('反向：正文措辞与规模变化不得红（规模由负载决定，�
   const live = baseRequests()
   // 标签序列**保持不变**，只把字变长——这正是「改用例措辞」的形状：结构没动。
   live[0].body.messages[0].content =
-    '【工作区记忆】（这一节的字比基线长了很多很多，因为用例文本被改了；与【智能体记忆】相互独立）\n内容更多更更长\n\n【会话记忆】\n（本会话私有，现在字也长了）\n'
+    '【工作区记忆】（这一节的字比基线长了很多很多，因为用例文本被改了；与【智能体记忆】相互独立）\n内容更多更更长\n\n【智能体记忆】\n（本智能体私有，现在字也长了）\n'
   live[0].body.messages[2].content = '帮我把这段话改得更长一些再回显'
   assert.deepEqual(diffShapes(extractShape(baseRequests()), extractShape(live)), [])
 })

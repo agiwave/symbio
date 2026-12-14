@@ -122,10 +122,10 @@ async fn cancel_and_clear_only_affect_queued_items() {
     assert!(p.inbox_items("s1").await.is_empty());
 }
 
-/// `run_inbox_turn` 的上下文是**自己造的**：只带目标会话与工作目录。
+/// `run_inbox_turn` 的上下文是**自己造的**：只带目标智能体与工作目录。
 ///
-/// 发起者的 `AGENT_KEY` 刻意不沿用——跨空间写入时那是发起者自己的会话
-/// （父会话 → 子智能体空间），沿用会把消息投错会话。这里从**入口**侧验一次：
+/// 发起者的 `AGENT_KEY` 刻意不沿用——跨空间写入时那是发起者自己的智能体
+/// （父智能体 → 子智能体空间），沿用会把消息投错智能体。这里从**入口**侧验一次：
 /// 入队带 `workdir` 时它会出现在条目上（消费者据此还原请求级上下文）。
 #[tokio::test]
 async fn enqueue_carries_request_params_and_workdir() {
@@ -153,7 +153,7 @@ async fn enqueue_carries_request_params_and_workdir() {
     assert_eq!(item.params.risk_level.as_deref(), Some("high"));
     assert_eq!(item.workdir.as_deref(), Some("C:/w"));
     // 与"哪条消息发给哪个 Agent"无关的字段不在条目参数里（各只有一个位置）；
-    // 也不再有第二个「绑定档案」字段——会话与智能体已合并成一个身份。
+    // 也不再有第二个「绑定档案」字段——智能体与智能体已合并成一个身份。
     assert!(item.params.agent_adr.is_none());
     assert!(item.params.message.is_none());
     assert!(item.params.resume.is_none());
@@ -247,7 +247,7 @@ async fn empty_drain_does_not_reserve_a_turn() {
     assert!(p.take_inbox_batch_when_idle(&state).await.is_empty());
     assert!(
         !state.inner.read().await.is_working(),
-        "空队列不得把会话留在忙态"
+        "空队列不得把智能体留在忙态"
     );
 }
 
@@ -265,7 +265,7 @@ async fn concurrent_front_takers_reserve_only_one_turn() {
             second.as_ref().map(|i| i.id.as_str())
         ],
         [Some("i1"), None],
-        "同一会话不得因两个消费者并发检查而开出两轮"
+        "同一智能体不得因两个消费者并发检查而开出两轮"
     );
     assert!(state.inner.read().await.is_working());
     assert_eq!(p.inbox_items("s1").await.len(), 1);

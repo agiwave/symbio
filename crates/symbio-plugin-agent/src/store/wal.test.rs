@@ -1,4 +1,4 @@
-//! `wal` 单测 —— [DE-035 §6](../../../../docs/003-design/035-长会话与断点恢复.md "DE-035-长会话与断点恢复")
+//! `wal` 单测 —— [DE-035 §6](../../../../docs/003-design/035-长运行智能体与断点恢复.md "DE-035-长运行智能体与断点恢复")
 //! 四条验收逐条落地的出口判据 + C11 / N2（崩溃恢复后投影 == 崩溃前投影）。
 
 use super::*;
@@ -422,7 +422,7 @@ fn checkpoint_state_round_trips_through_json() {
 ///
 /// 为什么必须分开：[`Store::append`] 用 append 模式（写点恒在当前 EOF），
 /// 读方若在写方落一行的中途把它截掉，剩下的字节会接在新的 EOF 上 ⇒ 那一行
-/// 静默损坏。读数口（`agent/stats`）会在会话进行中随时打开同一个 WAL。
+/// 静默损坏。读数口（`agent/stats`）会在智能体进行中随时打开同一个 WAL。
 #[test]
 fn open_readonly_drops_a_torn_tail_without_truncating_the_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -820,7 +820,7 @@ fn reopening_after_archival_sees_only_the_live_tail() {
 /// 归档的前缀，否则压缩后**静默**少算；消息 / 上下文类读者读的也是同一份完整史，
 /// 「被取代」由折叠侧处理（`mutations_latest_snapshot` 从最近一份快照起折）。
 /// 按布局分叉的第二个口（只给 live 窗口）会让「读哪个」取决于调用方是否知道
-/// 「这条会话压缩过没有」——那是布局泄漏进抽象
+/// 「这条上下文压缩过没有」——那是布局泄漏进抽象
 /// （[DE-001 §5](../../../../docs/003-design/001-核心架构.md "DE-001-核心架构") 一源）。
 #[test]
 fn range_unions_archives_with_live_in_seq_order() {
@@ -846,7 +846,7 @@ fn range_unions_archives_with_live_in_seq_order() {
 /// `range(from)` 的 `from` 是**号**，不是 live 段里的下标（trait 契约 `[from, head)`）。
 ///
 /// 归档把被取代的前缀移出 live ⇒ live 首号不再是 0。按下标切会把「从 seq 11 起」
-/// 读成「从 live 的第 11 条起」= 空集，调用方要的那一条因此在压缩过的会话里
+/// 读成「从 live 的第 11 条起」= 空集，调用方要的那一条因此在压缩过的智能体里
 /// **静默**消失（唯一的 `from > 0` 调用点在 `transcript/autonomous`，它取
 /// `.next()`，压缩过才显形）。
 #[test]
@@ -943,7 +943,7 @@ fn range_is_readable_from_a_readonly_instance() {
 
 /// 生产路径：真落一格 `artifact.added` 再从**重开的 WAL** 复核双向完整性。
 ///
-/// 判据住在会话侧而不是 core：它必须开一个真的 WAL，而 WAL 是会话的落事实实现；
+/// 判据住在智能体侧而不是 core：它必须开一个真的 WAL，而 WAL 是智能体的落事实实现；
 /// core 只出让 `verify_prompt_fidelity` / `transcript` 这两个纯函数。
 /// 走 WAL 而不是内存事件，是为了让「窗口裁剪 / 可见域过滤」在生产里经过的
 /// 同一段代码也被覆盖到——内存切片绕过那一层。
@@ -1072,7 +1072,7 @@ fn gate_rejects_a_declaration_without_provenance() {
     assert_eq!(store.len(), 0, "被拒的事件不落盘");
 }
 
-/// 写闸只认「名字与格位同源」和「溯源」：同一会话后来的开轮 / 终答都合法，
+/// 写闸只认「名字与格位同源」和「溯源」：同一智能体后来的开轮 / 终答都合法，
 /// 重复投递由 `Duplicate` 按 id 拦下。
 #[test]
 fn gate_allows_later_turns_of_the_same_agent_but_rejects_replay() {
@@ -1088,7 +1088,7 @@ fn gate_allows_later_turns_of_the_same_agent_but_rejects_replay() {
     ] {
         store
             .append(ev(id, kind, Entity::Scope, verb, 0, text))
-            .expect("同一会话的后续事实必须能写");
+            .expect("同一智能体的后续事实必须能写");
     }
     assert_eq!(store.len(), 4);
 

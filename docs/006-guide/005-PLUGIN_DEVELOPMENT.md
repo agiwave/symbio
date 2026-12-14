@@ -338,7 +338,7 @@ async fn route(
 **返回**：
 - `Ok(PluginPayload::Data(...))` - 一次性数据
 - `Ok(PluginPayload::Empty)` - 成功但无返回值
-- `Ok(PluginPayload::Agent(channel))` - 流式会话（**跨进程传输**）
+- `Ok(PluginPayload::Agent(channel))` - 流式智能体（**跨进程传输**）
 - `Err(PluginError)` - 错误；未知分支一律 `PluginError::NotFound`
 
 ### traverse
@@ -388,7 +388,7 @@ impl Plugin for MyContainer {
 
 ---
 
-## 流式会话实现
+## 流式智能体实现
 
 ```rust
 use symbio_platform::kernel::exec::PluginChannel;

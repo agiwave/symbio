@@ -154,8 +154,8 @@ pub struct McpToolCallResponse {
 impl McpToolCallResponse {
     /// 把内容块压成一段文本：`text` 块取 `text`，其余块保留其 JSON 表示。
     ///
-    /// 压平发生在 **MCP 插件内**（调用点），不外泄给会话层——「内容块数组」
-    /// 是 MCP 自己的形状，会话层只认工具结果的通用字段名。
+    /// 压平发生在 **MCP 插件内**（调用点），不外泄给智能体层——「内容块数组」
+    /// 是 MCP 自己的形状，智能体层只认工具结果的通用字段名。
     pub fn text(&self) -> String {
         if self.content.is_empty() {
             return self

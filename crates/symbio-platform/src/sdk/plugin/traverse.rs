@@ -5,8 +5,8 @@
 //!
 //! | 端点 | 收集什么 | 产物 | 消费链路 |
 //! |---|---|---|---|
-//! | [`TRAVERSE_AVAILABLE_TOOLS`] | 可调用对象（`Capability`）+ 模型服务 + 系统提示词 + VDFS provider | `CapabilityMeta` / provider 实例 | 会话链路（LLM 工具调用） |
-//! | [`TRAVERSE_AVAILABLE_OPTIONS`] | 可展示的数据节点（会话配置表单字段） | `DetailField` | 前端链路（表单 / 详情渲染） |
+//! | [`TRAVERSE_AVAILABLE_TOOLS`] | 可调用对象（`Capability`）+ 模型服务 + 系统提示词 + VDFS provider | `CapabilityMeta` / provider 实例 | 智能体链路（LLM 工具调用） |
+//! | [`TRAVERSE_AVAILABLE_OPTIONS`] | 可展示的数据节点（智能体配置表单字段） | `DetailField` | 前端链路（表单 / 详情渲染） |
 //!
 //! ## 它们**不是**插件路径
 //!
@@ -28,5 +28,5 @@
 /// `traverse` 端点：收集可用工具（LLM 可见能力）、模型服务、系统提示词与 VDFS provider
 pub const TRAVERSE_AVAILABLE_TOOLS: &str = "available_tools";
 
-/// `traverse` 端点：收集可用选项（会话配置表单字段，产物 `DetailField`）
+/// `traverse` 端点：收集可用选项（智能体配置表单字段，产物 `DetailField`）
 pub const TRAVERSE_AVAILABLE_OPTIONS: &str = "available_options";

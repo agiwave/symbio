@@ -3,7 +3,7 @@
  * ModelChatPanel 附件生命周期：真实 ChatComposer / ChatInputArea + 可控发送桩。
  *
  * 钉住所有权的四条路径：成功释放一次、失败 / 取消接回、在途卸载收尾、
- * 切换会话丢弃未发送图片。懒创建邮箱传入的 URL 不属于输入区，也由面板负责；
+ * 切换智能体丢弃未发送图片。懒创建邮箱传入的 URL 不属于输入区，也由面板负责；
  * 新建草稿发送方则负责到「成功转入邮箱」为止的交接。
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
@@ -238,7 +238,7 @@ describe('ModelChatPanel 附件生命周期', () => {
     expect(revokeSpy).toHaveBeenCalledTimes(1)
   })
 
-  it('切换会话丢弃未发送图片并释放 URL，新会话不显示旧预览', async () => {
+  it('切换智能体丢弃未发送图片并释放 URL，新智能体不显示旧预览', async () => {
     panel()
     await attachImage()
 

@@ -54,26 +54,26 @@ deps: []
 
 ## 事实源边界
 
-- `store` 是会话的数据目录视图，不是 WAL 或会话状态的事实源。
+- `store` 是智能体的数据目录视图，不是 WAL 或智能体状态的事实源。
 - 插件不得从中读取隐藏状态文件，拼接 WAL，调用 `open_readonly` 或直接打开 `EventWalStore`。
-- 会话状态通过公开事实与查询接口读取；数据文件通过对应作用域的 VDFS 操作读取。
-- 工具超限结果写入会话数据根下的 `tool_archives/`。无会话宿主态时降级到工作区视图；两者都没有则不存档，但仍返回受容量约束的结果。
-- 取回只接受会话逻辑地址，不在模型、前端或错误文本中打印物理绝对路径。
+- 智能体状态通过公开事实与查询接口读取；数据文件通过对应作用域的 VDFS 操作读取。
+- 工具超限结果写入智能体数据根下的 `tool_archives/`。无智能体宿主态时降级到工作区视图；两者都没有则不存档，但仍返回受容量约束的结果。
+- 取回只接受智能体逻辑地址，不在模型、前端或错误文本中打印物理绝对路径。
 
 ## 使用边界
 
 - 动态记忆三层物理文件名均为 `MEMORY.md`；挂载名分别为 `MEMORY.md`、`WORKSPACE.md`、
   `AGENT.md`。稳定指令与人格不属于 memory。
 - 写权限不因知道路径而自动成立；仍受调用主体、作用域与实现方的安全检查约束。
-- 存储失败不回退为另一作用域，除非调用协议明确声明了无会话降级。
+- 存储失败不回退为另一作用域，除非调用协议明确声明了无智能体降级。
 - 视图切换不迁移旧数据，也不让旧视图与新视图同时写同一逻辑地址。
 
 ## 实现入口
 
-- 会话键与值：`crates/symbio-platform/src/sdk/agent/mod.rs`（`AGENT_KEY` / `AgentHome` / `AGENT_WORK_SEGMENT`）。
+- 智能体键与值：`crates/symbio-platform/src/sdk/agent/mod.rs`（`AGENT_KEY` / `AgentHome` / `AGENT_WORK_SEGMENT`）。
 - agent 地址词表与上下文键：`crates/symbio-platform/src/sdk/agent/mod.rs`；owner 内部拼装与记录键转换：`crates/symbio-plugin-agent/src/identity.rs`。
 - 入站身份采用与作用域注入：`crates/symbio-providers/src/vdfs_service/scope.rs`（`adopt_inbound_agent` / `attach_agent_identity` / `attach_scope_providers` / `attach_round_providers`）。
 - 磁盘实现：`crates/symbio-providers/src/vdfs_service/scope.rs`（`ScopeDirVdfs` / `AgentHomeVdfs`）。
-- 会话开轮重挂：`crates/symbio-plugin-agent/src/plugin/round.rs`。
+- 智能体开轮重挂：`crates/symbio-plugin-agent/src/plugin/round.rs`。
 - 工具超限存档：`crates/symbio-plugin-tool/src/result_guard.rs`。
 - memory 三层挂载：`crates/symbio-plugin-memory/src/plugin.rs`。

@@ -130,12 +130,12 @@ const emit = defineEmits<{
   edit: [messageId: string]
 }>()
 
-/** 会话恢复入口（由面板提供）：supply / 子智能体路由都走它 */
+/** 智能体恢复入口（由面板提供）：supply / 子智能体路由都走它 */
 const resume = inject(RESUME_KEY)
 
 /**
  * 骨架惰性重取面（由面板提供）：折叠态变化转发给它——释放 / 重取的实现住在
- * `useChatConnection`（它持有会话 id 与转写 store），本组件只当「折叠态变了」
+ * `useChatConnection`（它持有智能体 id 与转写 store），本组件只当「折叠态变了」
  * 的传声筒。缺注入（组件单测直接挂载）时退化为无操作：chip 不显示、折叠
  * 不释放——界面照常可用，只是没有惰性重取。
  */
@@ -219,7 +219,7 @@ function submitSupply() {
     targetId: props.node.id,
     action: RESUME_ACTION_SUPPLY,
     args: parsed,
-    // 子智能体工具调用需路由回子智能体（否则 resume 会打到父会话）
+    // 子智能体工具调用需路由回子智能体（否则 resume 会打到父智能体）
     targetAgentAdr: messageResumeAgentAdr(props.node),
   })
   showSupplyForm.value = false

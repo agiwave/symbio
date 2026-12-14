@@ -40,7 +40,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t37';
 
 /** 两轮的触发串（mock 场景 `match` 与用户正文共用同一个词）。 */
@@ -82,7 +82,7 @@ export default defineCase(
     const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
-      // ── 跑两轮成功对话（同一会话 ⇒ 同一份事实源）────────────────────────────
+      // ── 跑两轮成功对话（同一智能体 ⇒ 同一份事实源）────────────────────────────
       const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q1 });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 400)}）`);
       const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q2 });

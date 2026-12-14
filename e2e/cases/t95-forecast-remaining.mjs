@@ -10,7 +10,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 折叠读的是**任务事实**而不是预测插件自己编的数 | 直读会话 WAL 的 `task.opened` / `task.asserted` 事件 |
+// | 折叠读的是**任务事实**而不是预测插件自己编的数 | 直读智能体 WAL 的 `task.opened` / `task.asserted` 事件 |
 // | `forecast.remaining` 已收回插件私有 | `agent/stats` 的 `capability_views` 里没有这个键 |
 import { join } from 'node:path';
 import {

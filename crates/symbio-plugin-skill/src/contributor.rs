@@ -21,7 +21,7 @@
 //!
 //! 技能事件的归属主体由**事件声明**给定（认知归属人 `person/local`），不是
 //! 跑轮主体：它属于「人的认知」，召回视图按 `actor == viewer` 过滤时应当看见它。
-//! 可见域记为 `shared`——技能是固化的可复用经验，跨会话命中是它的设计意图。
+//! 可见域记为 `shared`——技能是固化的可复用经验，跨智能体命中是它的设计意图。
 //!
 //! 溯源锚是本轮开口格（`user_seq`）：技能**必带溯源**（I2 的「技能溯源 100%」）。
 
@@ -72,7 +72,7 @@ impl Contributor for SkillCompile {
                 "tag": SKILL_TAG,
                 "skill_id": skill_id,
                 "trigger": trigger,
-                // 可见域：缺席 = 缺省 `thread_private`，召回预过滤会把技能挡在跨会话之外。
+                // 可见域：缺席 = 缺省 `thread_private`，召回预过滤会把技能挡在跨智能体之外。
                 // 这里写的是 `VisScope::Shared` 的线格式；本 crate 不依赖 core。
                 "vis_scope": "shared",
             }),

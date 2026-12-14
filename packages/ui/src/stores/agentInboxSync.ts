@@ -15,7 +15,7 @@
  *
  * ## 与另外两个消费端的分工（同一棵树上的三个地址段）
  *
- * 会话是容器，其下是若干并列集合，地址形状统一 `<挂载目录>/<aid>/<集合段>/<项 id>`：
+ * 智能体是容器，其下是若干并列集合，地址形状统一 `<挂载目录>/<aid>/<集合段>/<项 id>`：
  *
  * | 地址 | 归属 |
  * |---|---|
@@ -23,7 +23,7 @@
  * | `<挂载目录>/<aid>/<转写段>/<mid>` | 一条**已落库**消息 → `agentTranscriptSync` |
  * | `<挂载目录>/<aid>/<收件箱段>/<iid>` | 一条**待消费**消息 → **本模块** |
  *
- * 三者互为前提、互不重叠：转写段与收件箱段是同一个会话下的两个并列集合，
+ * 三者互为前提、互不重叠：转写段与收件箱段是同一个智能体下的两个并列集合，
  * 段名都是运行期数据（`ensureAgentScheme` 按 `kind` 认，不写死）。
  *
  * ## 帧语义：载荷给身份与预览，无载荷回读只分辨删除
@@ -41,7 +41,7 @@
  * ## 重同步
  *
  * 总线曾满 / 连接曾断开时本端可能漏帧（漏一条入队 = 少一个气泡；漏一条出队 =
- * 一个永不消失的幽灵气泡）。resync  ⇒ 按**见过收件箱变更的会话**整份重列，
+ * 一个永不消失的幽灵气泡）。resync  ⇒ 按**见过收件箱变更的智能体**整份重列，
  * 权威清单直接替换本地。
  *
  * ## 已知代价（写清楚，别当成免费）
@@ -49,7 +49,7 @@
  * **冷启动不补列**：应用起来之前就排在队里的消息，本端看不到它的气泡（列表里
  * 也没有「待发送」标记）。它不影响任何正确性——出队时照样收到 bare 变更、
  * 照样 `NotFound` 空操作移除；只是那一小段没有可视化。调用方（`ChatMainPanel`
- * 打开会话时）补一次 `refreshInbox` 即闭合，代价是每次打开会话多一次
+ * 打开智能体时）补一次 `refreshInbox` 即闭合，代价是每次打开智能体多一次
  * `vdfs.read`。
  */
 
@@ -74,17 +74,17 @@ export interface InboxEntry {
  * 生产由应用外壳传 `useAgentsStore()`，测试传普通对象即可。
  */
 export interface AgentInboxSink {
-  // 三个入口的 agentAdr 都是**会话完整地址**（store 的唯一键）；VDFS 路径里的
+  // 三个入口的 agentAdr 都是**智能体完整地址**（store 的唯一键）；VDFS 路径里的
   // 裸 id 只用于回读，拿来当落地键会让气泡落进一个没人看的桶。
   /** 入队通知（带节点视图）⇒ 加一条 / 更新一条 */
   applyInboxItem(agentAdr: string, entry: InboxEntry): void
   /** 出队通知（无载荷，回读确认已不在）⇒ 移除一条 */
   removeInboxItem(agentAdr: string, itemId: string): void
-  /** 重同步 / 打开会话时整份重列（权威清单替换本地） */
+  /** 重同步 / 打开智能体时整份重列（权威清单替换本地） */
   reloadInbox(agentAdr: string): void | Promise<void>
   /**
    * 本端已知的全部智能体地址（可选）。resync 时与 `seenAgents` 取并集：断线期间
-   * 从未收到入队帧的会话不在 seenAgents 里，仅按后者重列会永久漏掉它的气泡。
+   * 从未收到入队帧的智能体不在 seenAgents 里，仅按后者重列会永久漏掉它的气泡。
    */
   allAgentAdrs?(): string[]
 }
@@ -96,7 +96,7 @@ interface InboxSyncState {
   generation: number
   /** 已登记的挂载目录 → 收件箱段名（按挂载目录缓存，与另两个消费端同由） */
   mounts: Map<string, string>
-  /** 见过收件箱变更的会话（resync 时按它重列） */
+  /** 见过收件箱变更的智能体（resync 时按它重列） */
   seenAgents: Set<string>
   /** 条目地址 → 本地状态代际（旧删除回读不得删掉重新入队的同 id 条目） */
   itemRevisions: Map<string, number>
@@ -231,9 +231,9 @@ function subscribeMount(mountDir: string, sink: AgentInboxSink): () => void {
     handleAdrChange,
     () => {
       if (generation !== S.generation || sink !== S.sink) return
-      // 重同步：漏帧会让本地多一个幽灵气泡或少一个气泡——与本端已知全部会话
+      // 重同步：漏帧会让本地多一个幽灵气泡或少一个气泡——与本端已知全部智能体
       // 取并集整份重列，权威清单直接替换本地（与转写消费端的 resync 同构）。
-      // 断线期间完全没有帧的会话不在 seenAgents 里，不能漏。
+      // 断线期间完全没有帧的智能体不在 seenAgents 里，不能漏。
       const targets = new Set([...S.seenAgents, ...(sink.allAgentAdrs?.() ?? [])])
       for (const agentAdr of targets) {
         void Promise.resolve(sink.reloadInbox(agentAdr)).catch((err: unknown) =>
@@ -247,14 +247,14 @@ function subscribeMount(mountDir: string, sink: AgentInboxSink): () => void {
 /**
  * 登记一个智能体挂载目录（幂等）。
  *
- * 进入子智能体空间、或选中该空间里的会话时调用——那棵子树的 `agent` 挂载
+ * 进入子智能体空间、或选中该空间里的智能体时调用——那棵子树的 `agent` 挂载
  * 到此才进入视野，其下收件箱的地址前缀与根那份**不同**。
  *
  * 与 `registerTranscriptMount` / `registerAgentMount` 是**三个消费端各自的登记**
  * （同一个目录要被三份订阅各认一次），名字因此分开。
  *
- * 解析失败（该挂载下还没有任何会话 ⇒ 推导不出集合段）返回 `false`，调用方
- * 在新建会话 / 清单刷新后补一次即可。
+ * 解析失败（该挂载下还没有任何智能体 ⇒ 推导不出集合段）返回 `false`，调用方
+ * 在新建智能体 / 清单刷新后补一次即可。
  */
 export async function registerInboxMount(mountDir: string): Promise<boolean> {
   if (!mountDir || S.mounts.has(mountDir)) return false
@@ -265,14 +265,14 @@ export async function registerInboxMount(mountDir: string): Promise<boolean> {
     inboxSeg = (await ensureAgentScheme(mountDir)).inboxSeg
   } catch (err) {
     if (err instanceof NoAgentForSchemeError) return false
-    logger.warn('[inbox-sync]', `会话挂载目录 ${mountDir} 的收件箱段未解析`, err)
+    logger.warn('[inbox-sync]', `智能体挂载目录 ${mountDir} 的收件箱段未解析`, err)
     return false
   }
   // 解析期间可能已被另一次调用登记（同一个目录并发进入）——后到者不重复挂
   if (S.mounts.has(mountDir) || generation !== S.generation || sink !== S.sink) return false
   S.mounts.set(mountDir, inboxSeg)
   if (sink) attachMount(mountDir, sink)
-  logger.info('[inbox-sync]', '登记会话挂载目录', mountDir)
+  logger.info('[inbox-sync]', '登记智能体挂载目录', mountDir)
   return true
 }
 
@@ -295,7 +295,7 @@ export async function startAgentInboxSync(sink: AgentInboxSink): Promise<void> {
     scheme = await ensureAgentScheme()
   } catch (err) {
     if (err instanceof NoAgentForSchemeError) return
-    logger.error('[inbox-sync]', '会话挂载目录解析失败，订阅未启动', err)
+    logger.error('[inbox-sync]', '智能体挂载目录解析失败，订阅未启动', err)
     return
   }
   if (generation !== S.generation || S.sink !== sink) return

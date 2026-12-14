@@ -6,12 +6,12 @@
 //! |---|---|---|---|
 //! | 智能体自身（分形：随实例走） | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes` | `MemoryFile::write` / `MemoryFile::inject` | **拒绝** / **截断** + 告知地址 |
 //! | 工作区（智能体作用域 `ctx[WORKDIR]`） | `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes` | 同上（同一份共享实现） | 同上 |
-//! | 会话（`ctx[AGENT_KEY]`） | `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes` | 同上（同一份共享实现） | 同上 |
+//! | 智能体（`ctx[AGENT_KEY]`） | `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes` | 同上（同一份共享实现） | 同上 |
 //!
 //! 注入为什么比写入小得多：注入的正文**每一轮**都在烧上下文（4 KiB），
 //! 写入是一次性的（16 KiB，超出部分模型按地址 `vdfs_read` 取全文）。
 //!
-//! 为什么写侧是拒绝：记忆是**跨会话生效**的东西，写入被截断意味着模型以为改好了、
+//! 为什么写侧是拒绝：记忆是**跨智能体生效**的东西，写入被截断意味着模型以为改好了、
 //! 实际少了一块——这种失败没有任何报错，只能靠「拒绝」把它变成一次显式的、可重试的失败。
 //!
 //! 三层记忆各有独立的**注入开关**（`agent_enabled` / `workspace_enabled` /

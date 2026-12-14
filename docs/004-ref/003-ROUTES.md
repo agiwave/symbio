@@ -86,11 +86,11 @@ lists: [route-contracts=owner]
 
 ## Agent 插件
 
-**本插件无对外只读静态路由**：`agent/stats` 与 `agent/changes` 已搬成智能体地址上的动作 `action(<agent_adr>, "agent.stats" | "agent.changes")`（契约见 `crates/symbio-plugin-agent/src/plugin/actions.rs`，前端 `services/agentChanges.ts` 经 `callAction` 取用；读数由状态页节点直接读出）——调用方只需持有完整 `agent_adr`，不必知道读数由哪个插件提供。**会话编排同样没有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
+**本插件无对外只读静态路由**：`agent/stats` 与 `agent/changes` 已搬成智能体地址上的动作 `action(<agent_adr>, "agent.stats" | "agent.changes")`（契约见 `crates/symbio-plugin-agent/src/plugin/actions.rs`，前端 `services/agentChanges.ts` 经 `callAction` 取用；读数由状态页节点直接读出）——调用方只需持有完整 `agent_adr`，不必知道读数由哪个插件提供。**智能体编排同样没有私有路由**：发言、恢复、中止全部落在智能体自己的地址上。
 
-> **会话级操作已并入 VDFS（专用路由不再存在）**：列智能体清单 · 读整份转写 · 新建会话（id 由后端生成）· 新建 / 打开**具名**会话（id 由调用方给）· 删除会话 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")。
+> **智能体级操作已并入 VDFS（专用路由不再存在）**：列智能体清单 · 读整份转写 · 新建智能体（id 由后端生成）· 新建 / 打开**具名**智能体（id 由调用方给）· 删除智能体 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")。
 >
-> **一条用户消息只有一个入口**：往收件箱写一条（不再有「发消息」专用路由），因此子智能体空间这类**没有调用方**的会话也能被驱动——写它的收件箱即可。新增消息触发一整轮编排（在空间空闲时由空间自己消费）；而**改写与删除**是普通的 VDFS节点操作——判据是「触发不触发编排」，不是「碰不碰消息」。
+> **一条用户消息只有一个入口**：往收件箱写一条（不再有「发消息」专用路由），因此子智能体空间这类**没有调用方**的智能体也能被驱动——写它的收件箱即可。新增消息触发一整轮编排（在空间空闲时由空间自己消费）；而**改写与删除**是普通的 VDFS节点操作——判据是「触发不触发编排」，不是「碰不碰消息」。
 >
 > **运转选项（provider / mode / risk）不在写入面上**：它们的唯一 owner 是智能体 metadata（对 `<根>/agent/<id>` 发 `vdfs.write` 动作、`create: true` upsert），消费链的回退顺序是「调用级 → 智能体 metadata → 默认值」（[DE-012](../003-design/012-智能体输入与地址.md "DE-012-智能体输入与地址")）。恢复的 `mode` / `risk_level` 是这一格的仅有的两个**调用级**字段——恢复本就是「用当时的选项把当时那一轮做完」，与消息写入不是同一层级。
 >
@@ -162,7 +162,7 @@ lists: [route-contracts=owner]
 
 ## Task 插件
 
-**无对外路由**：本插件贡献一个 LLM 可见工具 `todo_write`（会话级任务清单）与任务族的四条链接期扩展面——行为 `task_table`（工具声明、本插件实现）、就绪集上下文段、收束调度贡献、`task.overview` / `task.readyset` 报表。工具与它落的事实同属一个能力包，停用本插件即两者同时消失。工具清单与语义见 [RE-006 §2.1](006-当前事实表.md "RE-006-当前事实表")。
+**无对外路由**：本插件贡献一个 LLM 可见工具 `todo_write`（智能体级任务清单）与任务族的四条链接期扩展面——行为 `task_table`（工具声明、本插件实现）、就绪集上下文段、收束调度贡献、`task.overview` / `task.readyset` 报表。工具与它落的事实同属一个能力包，停用本插件即两者同时消失。工具清单与语义见 [RE-006 §2.1](006-当前事实表.md "RE-006-当前事实表")。
 
 ---
 
@@ -232,7 +232,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 > 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs.write` 动作 →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。本插件没有宿主进程内的前端消费面。
 >
-> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（空地址 `vdfs.read`、事件订阅、会话域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.read` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
+> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（空地址 `vdfs.read`、事件订阅、智能体域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.read` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
 
 ---
 

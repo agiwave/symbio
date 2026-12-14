@@ -8,8 +8,8 @@
 //! | **产物** | `RoundOutput` / `RoundToolCallInfo` / `ModelFinishReason` / `ModelUsage` / `ModelSpend` | 只有 `model` | `crates/symbio-plugin-model/src/round.rs` |
 //!
 //! 判据是  的**依赖方数量**，不是「够不够底层」。产物那五个类型在
-//! `port.model` 之前确实是两侧共用（会话侧直接持有 `RoundOutput`，甚至以
-//! `impl RoundOutput` 的形式在 loop 里有三个读方法）；端口落地后会话侧改读执行体
+//! `port.model` 之前确实是两侧共用（智能体侧直接持有 `RoundOutput`，甚至以
+//! `impl RoundOutput` 的形式在 loop 里有三个读方法）；端口落地后智能体侧改读执行体
 //! 落下的**事实键**（`usage` / `spend` / `reason` / `truncated`），全仓再没有
 //! `impl RoundOutput`，于是它们退回插件内部—— 把它们放到本层时的那条理由，
 //! 是端口之前的形状。

@@ -13,7 +13,7 @@
 //!
 //! ## 与「对话轮」的区分是判据而非命名偏好
 //!
-//! 对话轮（`Request` / `round_trip` 的 `ChatNode` 历史）参与会话、可带工具、留历史；
+//! 对话轮（`Request` / `round_trip` 的 `ChatNode` 历史）参与智能体、可带工具、留历史；
 //! 一次性问答只发一轮、不带工具、不留历史。
 //!
 //! `SEG_MESSAGES` 同批搬入：它是转写地址的路径段字面量（ASCII，进地址），写面
@@ -39,7 +39,7 @@ pub struct AssistRequest {
     /// 提问方偏好的模型配置地址（model owner 生产的完整 VDFS 地址）。
     ///
     /// 能力方知道该用什么档（分类要便宜快的、措辞要好写的），这个偏好就该随请求
-    /// 带进来，而不是让会话替它猜。缺席 / 空串 / 取不到该条目 ⇒ 回落**会话选定**
+    /// 带进来，而不是让智能体替它猜。缺席 / 空串 / 取不到该条目 ⇒ 回落**智能体选定**
     /// 的那个配置（降级而不失效）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_adr: Option<String>,
@@ -70,7 +70,7 @@ pub struct AssistReply {
 /// **实时面不在这个目录上**：一条消息的流式 = 它**自己那个地址**
 /// （`<id>/message/<mid>`）上的 `delta` 增量，目录只承载列表。把实时面挂在目录上
 /// 会让 `path` 的含义随帧类型漂移，且无法推广到第二类集合——理由见
-/// `009-VDFS规范` 的追记。
+/// `009-资源树规范` 的追记。
 pub const SEG_MESSAGES: &str = "message";
 
 #[cfg(test)]

@@ -42,7 +42,7 @@ symbio/
 ├── crates/ # Rust 全 workspace（根 Cargo.toml 的 members；cargo 命令在仓库根跑）
 │ ├── symbio-platform/ # 平台：kernel 语法 / contract ABI / sdk 机制 / deploy 装配常量
 │ ├── symbio-plugin-api/ # 扩展层门面：插件唯一的宿主依赖
-│ ├── symbio-runtime/ # 运行时：传输与会话执行 + host（port 行 / 每会话驱动）
+│ ├── symbio-runtime/ # 运行时：传输与智能体执行 + host（port 行 / 每智能体驱动）
 │ ├── symbio-plugin-*/ # 业务插件（各含 README.md）
 │ ├── symbio-provider-*/ # 基础设施（嵌入、文件存储）
 │ ├── symbio/ # 装配 crate：根插件装配入口
@@ -229,7 +229,7 @@ CI 侧另有 `commit-msg-check` job，用 `--range` 把本次引入的提交逐�
 落到注释上只有一条边界：**注释写「读这个文件需要知道的不变量 / 陷阱 / 为什么这么写」，
 文档写「机制与取舍」**，两者互不复述。
 
-- 注释**应该写**：为什么是这个常量 / 这个顺序、有什么坑、字段归谁消费（例：会话的工具结果
+- 注释**应该写**：为什么是这个常量 / 这个顺序、有什么坑、字段归谁消费（例：智能体的工具结果
  字段约定）。
 - 注释**不要写**：系统架构综述、文档里已有的机制与表格、变更史（「曾经…已改为…」）。
  这些要么属文档、要么属 `git log`——写进注释只会在下次改动时漏掉一处。

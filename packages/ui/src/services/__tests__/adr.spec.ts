@@ -119,7 +119,7 @@ describe('adrChangeInScope（按展示地址前缀分流）', () => {
     expect(adrChangeInScope({ prefix: AGENTS }, '@vfs/agent-templates/x')).toBe(false)
   })
 
-  it('directChildren 只放行直接子项（会话叶子），挡住更深的区段', () => {
+  it('directChildren 只放行直接子项（智能体叶子），挡住更深的区段', () => {
     const scope = { prefix: AGENTS, directChildren: true }
     expect(adrChangeInScope(scope, `${AGENTS}/abc`)).toBe(true)
     expect(adrChangeInScope(scope, `${AGENTS}/abc/message/m1`)).toBe(false)

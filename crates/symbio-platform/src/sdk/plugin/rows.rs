@@ -102,7 +102,7 @@ pub struct RowRequest<'a> {
     pub anchor: &'a str,
     /// 本次 drive 的 `now`（幕锚那条事实的 `ts`）：按时间判的前件读它。
     pub now_ms: i64,
-    /// 写事件的 `actor`（本会话主体）。
+    /// 写事件的 `actor`（本智能体主体）。
     pub principal: &'a str,
     /// 溯源锚（I2）：本轮开口那条事实的存储 `seq`，由宿主给。
     pub user_seq: u64,

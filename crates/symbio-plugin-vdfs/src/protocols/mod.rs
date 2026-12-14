@@ -131,7 +131,7 @@ pub(crate) fn empty_virtual(action: &str, rel: &str) -> PluginInvokeResponse<Plu
 }
 
 /// 虚拟调用要把父地址重置为方案根：调用 ctx 可能来自 `vap://agent/<id>` 的工具轮次，
-/// 带着它去全局组合根会把绝对资源错接到会话目录下。
+/// 带着它去全局组合根会把绝对资源错接到智能体目录下。
 pub(crate) fn root_ctx(ctx: &Arc<dyn PluginInvokeRequest>) -> Arc<dyn PluginInvokeRequest> {
     let fork = ctx.fork();
     fork.set(VDFS_PARENT_ADDR, VAP_ADDR_ROOT.to_string());

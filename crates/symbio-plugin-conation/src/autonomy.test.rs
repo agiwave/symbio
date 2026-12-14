@@ -125,7 +125,7 @@ fn repeated_held_on_one_task_counts_once() {
     assert_eq!(count(&v, "unattended"), 0);
 }
 
-/// 跨会话合并：分子分母可加，率是同一套算式在汇总值上的再应用。
+/// 跨智能体合并：分子分母可加，率是同一套算式在汇总值上的再应用。
 #[test]
 fn merge_adds_numerator_and_denominator() {
     let s1 = json!({ "closed": 4, "unattended": 3, "unattended_rate": 0.75 });

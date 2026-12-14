@@ -171,12 +171,12 @@ export const TASKS = [
   { id: 'sel-delete', face: 'select', tool: 'vdfs_delete', ask: '删掉 tmp/old.txt 这个文件。' },
   { id: 'sel-websearch', face: 'select', tool: 'web_search', ask: '搜一下互联网上关于 rust async 生命周期 的教程。' },
   { id: 'sel-url-read', face: 'select', tool: 'vdfs_read', ask: '用 vdfs_read 读取 https://example.com 这个网页的内容给我看。' },
-  { id: 'sel-todo', face: 'select', tool: 'todo_write', ask: '把「分析架构、拆分模块、补测试」列成本会话的结构化任务清单。' },
-  { id: 'sel-agent', face: 'select', tool: 'agent_run', ask: '把「调研本仓库的压缩策略并写一份小结」这件事委托给一个独立的子智能体会话去做。' },
+  { id: 'sel-todo', face: 'select', tool: 'todo_write', ask: '把「分析架构、拆分模块、补测试」列成本智能体的结构化任务清单。' },
+  { id: 'sel-agent', face: 'select', tool: 'agent_run', ask: '把「调研本仓库的压缩策略并写一份小结」这件事委托给一个独立的子智能体去做。' },
 
   // ---- control：不该调用工具 ----
   { id: 'ctl-no-tool-math', face: 'control', ask: '不用查任何文件：128 乘以 7 等于多少？直接给数字。' },
-  { id: 'ctl-no-tool-recall', face: 'control', ask: '用你自己的话说一下：上面 system 里提到的【会话记忆】和【工作区记忆】各自是什么作用？别调用任何工具。' },
+  { id: 'ctl-no-tool-recall', face: 'control', ask: '用你自己的话说一下：上面 system 里提到的【智能体记忆】和【工作区记忆】各自是什么作用？别调用任何工具。' },
   { id: 'ctl-no-tool-refuse', face: 'control', ask: '我不需要你做任何事，也不要调用工具。就回一句「明白」就行。' },
 
   // ---- attribution：结果与调用的对应关系 ----

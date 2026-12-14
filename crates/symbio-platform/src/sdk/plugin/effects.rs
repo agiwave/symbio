@@ -137,7 +137,7 @@ pub struct EffectEnv<'a> {
     pub anchor: &'a str,
     /// 本轮开口格的 seq——派生事实的溯源锚（I2）。
     pub user_seq: u64,
-    /// 本会话主体（写事件的 `actor`）。
+    /// 本智能体主体（写事件的 `actor`）。
     pub principal: &'a str,
     /// 来源主体（本主体向「这条消息的出处」立约）。
     pub source: &'a str,
@@ -225,7 +225,7 @@ pub struct BeforeRequest<'a> {
     pub principal: &'a str,
     /// 本工具声明的行为名（选实现用，不是给实现读的）。
     pub declared: &'static [&'static str],
-    /// 本会话的事实切片（只读）：按历史判的前提（「这句话记过没有」）需要它。
+    /// 本智能体的事实切片（只读）：按历史判的前提（「这句话记过没有」）需要它。
     pub facts: &'a [Event],
     /// 控制面在批首判好的结论（见 [`BeforeReadings`]）。
     pub readings: BeforeReadings,
@@ -234,11 +234,11 @@ pub struct BeforeRequest<'a> {
 /// 控制面交给前置判断的**读数**——判断的输入开放、判断闭集。
 ///
 /// 这里只放宿主才能读到的结论：能力实现拿得到自己的声明面与调用参数，却拿不到
-/// 「部署级覆盖层收回了哪些能力」这类跨会话的折叠值。**加一条读数 = 新增一种判断的
+/// 「部署级覆盖层收回了哪些能力」这类跨智能体的折叠值。**加一条读数 = 新增一种判断的
 /// 输入，走决策**（DE-025 ）——它是插件认识的宿主词汇，不是自由形状。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BeforeReadings {
-    /// 主体的 `assign.work` 是否已被淘汰回路收回（覆盖层 last-wins，从会话事实切片折叠）。
+    /// 主体的 `assign.work` 是否已被淘汰回路收回（覆盖层 last-wins，从智能体事实切片折叠）。
     pub assign_work_revoked: bool,
 }
 

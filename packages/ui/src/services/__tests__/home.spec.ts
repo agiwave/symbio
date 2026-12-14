@@ -14,7 +14,7 @@
  * ## 本文件钉什么
  *
  * 断言**地址字面量**而不是「调用了某个函数」（与 `agent.spec.ts` 同一条纪律）：
- * 地址拼错在真实环境里表现为「换了 homedir 却没生效」「工作区切了但下一次新建会话
+ * 地址拼错在真实环境里表现为「换了 homedir 却没生效」「工作区切了但下一次新建智能体
  * 仍落到旧路径」——都是**静默退化**，肉眼很难发现。四条路由各一条 + 三处语义分支：
  *
  * | 分支 | 地址 | 副作用 |
@@ -26,7 +26,7 @@
  *
  * 「读类吞错返兜底 / 写类直抛」的口径由 `services/fallback.ts` 定义，本文件只消费它；
  * 占位值 `~/projects` 与 `/projects` 结尾两条**不记**的分支同样是断言的一部分——
- * 记错了会让新建会话默认落到一个不存在的路径。
+ * 记错了会让新建智能体默认落到一个不存在的路径。
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
@@ -139,7 +139,7 @@ describe('home 服务：workspace 两条路由', () => {
     expect(setLastWorkdirMock).toHaveBeenCalledWith('/repo/app')
   })
 
-  it('getWorkspacePath：占位值不记（否则新建会话默认落到不存在的路径）', async () => {
+  it('getWorkspacePath：占位值不记（否则新建智能体默认落到不存在的路径）', async () => {
     callPluginMock.mockResolvedValueOnce(workspace('~/projects'))
 
     await getWorkspacePath()

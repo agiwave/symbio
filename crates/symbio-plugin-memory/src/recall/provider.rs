@@ -6,7 +6,7 @@
 //! （[`super::section`]）。段的位置与预算优先级是宿主的判断（`RECALL_PRIO`），
 //! 但「这一段长什么样」不归控制面——否则每改一次措辞都要动控制面一次。
 //!
-//! 判定（哪些条目可见、哪些技能被摘掉）在宿主的轮首召回里已经做完：会话插件
+//! 判定（哪些条目可见、哪些技能被摘掉）在宿主的轮首召回里已经做完：智能体插件
 //! 把**收放之后**的切片交给 `retrieve_all`，再把读数落成一格 `agent.recall` 事实。
 //! provider 拿不到智能体存储（纯函数，DE-025 ），所以它从 [`ContextRequest::facts`]
 //! 按名字读那一格——读的是**已判过的值**，无权改判，也不需要看见 `Retrieval` 结构本身。
@@ -61,7 +61,7 @@ impl ContextProvider for RecallProvider {
     }
 }
 
-/// 轮首那一格读数（`agent.recall`）的形状：会话插件落格时的原样。
+/// 轮首那一格读数（`agent.recall`）的形状：智能体插件落格时的原样。
 struct OwnedRecall {
     degraded: bool,
     lines: Vec<OwnedRecallLine>,
@@ -73,7 +73,7 @@ struct OwnedRecallLine {
     tag: String,
 }
 
-/// 从本会话事实里取**最近**一格召回读数（宿主每轮落一条，取最后一条）。
+/// 从本智能体事实里取**最近**一格召回读数（宿主每轮落一条，取最后一条）。
 ///
 /// 空读数 = 本段缺席（不印空标题是既定设计）；`degraded` 由渲染方决定怎么出声。
 fn recall_from_facts(events: &[Event]) -> Option<OwnedRecall> {

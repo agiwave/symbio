@@ -342,7 +342,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
     expect(w!.find('.error-box .modify').exists()).toBe(true)
   })
 
-  it('最新用户轮成功时，保留的旧失败支不再显示会话级错误条', () => {
+  it('最新用户轮成功时，保留的旧失败支不再显示智能体级错误条', () => {
     const store = useAgentsStore()
     store.applyTranscriptMessage(AID, failedRound())
     store.applyTranscriptMessage(AID, { ...userMessage('新问题'), id: 'u2', status: 'completed' })

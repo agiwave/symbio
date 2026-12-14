@@ -26,7 +26,7 @@
  *
  * 它数的是**core 这一侧的投影面**，不是「core 有多少 `.rs`」：`vocab.rs` 是共享参数表，
  * `mod.rs` 是目录入口——它们长宽都不判。任务词汇面已随唯一消费方归 task（）。
- *  后两格已收平为 0 / 0：会话转写、分支、变更、汇报与造树实现归 agent，
+ *  后两格已收平为 0 / 0：智能体转写、分支、变更、汇报与造树实现归 agent，
  * core 不再持有 `Projection::new` 构造器。owner 的折叠仍由 PP-001 / 002 / 003 覆盖。
  * `readyset` 在 `` 随 owner 搬进 `crates/symbio-plugin-task` 后是声明视图的
  * `eval`（`ViewDecl`），不在本脚本的判定面上；其确定性由 owner 包内双跑用例与 e2e 守。
@@ -228,7 +228,7 @@ for (const { rel, raw, name } of ctorRows) {
 
 // ── PP-004：core 投影面只许降（DE-025 ）────────────────────────────
 /**
- * 两格的**现值**（ 会话实现归位后冻结）：
+ * 两格的**现值**（ 智能体实现归位后冻结）：
  * - `files`：`projection/` 下产 `Projection` 的文件数；
  * - `ctors`：其中 `pub fn X(..) -> Projection<` 的构造器条数。
  *

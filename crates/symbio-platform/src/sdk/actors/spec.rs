@@ -19,7 +19,7 @@ use crate::kernel::actors::Scope;
 
 /// 模式判据——`ActorSpec` 生产构造点用的那一支，住在定义域内。
 ///
-/// 与授权表同源，不另立清单：持 `reply.*` ⇒ [`Pattern::Reasoner`]（会话主体按
+/// 与授权表同源，不另立清单：持 `reply.*` ⇒ [`Pattern::Reasoner`]（智能体主体按
 /// 模型驱动跑轮）；无发言权而有 `produce.artifact` ⇒ [`Pattern::Translator`]
 /// （对等主体的权威动作是**产生产物**，复现 §3 的 ActorSpec 对等行）；
 /// 其余 ⇒ [`Pattern::Decider`]。判据问的是矩阵谓词本身（`can_reply` /

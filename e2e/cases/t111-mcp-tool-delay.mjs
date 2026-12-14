@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T111 MCP 工具执行超时：读超时按 server 配置生效，失败回灌 LLM，会话照常收敛（auto 模式）。
+// T111 MCP 工具执行超时：读超时按 server 配置生效，失败回灌 LLM，智能体照常收敛（auto 模式）。
 import { join } from 'node:path';
 import {
   agentAdr, modelAdr, E2E_ROOT,

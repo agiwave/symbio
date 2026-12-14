@@ -439,9 +439,9 @@ export const SCAN_SKIP_DIRS = new Set([
   'dist',
   'build',
   '.venv',
-  // 工作区数据与对外模板：不是本仓的阅读文档（内容由会话 / 模板自己管）
+  // 工作区数据与对外模板：不是本仓的阅读文档（内容由智能体 / 模板自己管）
   TMP_DIR_NAME,
-  // IDE 会话工作区（对话产物 / 规划草稿）：与临时区同性质，不进本仓登记
+  // IDE 智能体工作区（对话产物 / 规划草稿）：与临时区同性质，不进本仓登记
   '.trae',
   // 编辑器扩展的计数报告（VSCode Counter 每次运行新建一个日期目录）：机器产物、
   // 不是阅读文档，`.gitignore` 的 `.VSCode*/` 已盖住，登记机制也不该看见它
@@ -461,7 +461,7 @@ export const SCAN_SKIP_PREFIXES = ['docs/archive/']
 export const SCAN_SKIP_FILES = new Map([
   ['docs/004-ref/GATE_CODES.md', '代码投影（facts/gate-codes 生成）'],
   ['docs/004-ref/PROMPT_SHAPE.md', '真实链路生成（e2e t46 生成）'],
-  ['AGENTS.md', '指令注入面（每会话直接进上下文，不是阅读文档）'],
+  ['AGENTS.md', '指令注入面（每智能体直接进上下文，不是阅读文档）'],
   [
     'docs/003-design/verify/fixtures/README.md',
     '验证程序的夹具说明（数据来历 / 重新生成命令）——owner 是它旁边那份数据与读它的验证程序，' +
@@ -608,7 +608,7 @@ export function firstH1(body) {
  */
 // `.gitignore` 的最小读法（RG-032 的输入面）。
 //
-// 本仓的忽略规则只有两种形状：**目录前缀**（临时目录、模型缓存目录、会话工作区一类）
+// 本仓的忽略规则只有两种形状：**目录前缀**（临时目录、模型缓存目录、智能体工作区一类）
 // 与**文件名模式**（日志后缀、环境文件、OS 元数据），外加「任意深度」前缀。
 // 这里就只实现这两种——**取反（`!`）与更复杂的 glob 报「形状不支持」**，
 // 不静默放行：判据的失效形态正是「看不懂于是当合规」。

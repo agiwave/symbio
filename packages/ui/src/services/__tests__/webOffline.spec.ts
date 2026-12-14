@@ -82,7 +82,7 @@ describe('web 交付物：无后端启动链', () => {
   })
 
   it('写类直抛：restoreHomedirAtStartup 的下发失败不被吞成成功', async () => {
-    // 有上次会话目录时，启动回放会尝试下发；后端不可达必须让调用方看到。
+    // 有上次智能体目录时，启动回放会尝试下发；后端不可达必须让调用方看到。
     S.location = { kind: 'local', localPath: '/last/agent' }
     await expect(restoreHomedirAtStartup()).rejects.toThrow('offline')
     await expect(switchHomedir('/last/agent')).rejects.toThrow('offline')

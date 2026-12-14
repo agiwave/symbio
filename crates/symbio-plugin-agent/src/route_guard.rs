@@ -1,4 +1,4 @@
-//! 只读出口的两道公共守卫：会话 id 校验与读方身份载荷解析。
+//! 只读出口的两道公共守卫：智能体 id 校验与读方身份载荷解析。
 //!
 //! 几条只读路由的入口逐字同一份读法，集中在此避免多份副本各自漂移。
 
@@ -18,7 +18,7 @@ pub(crate) fn require_sid(
     let aid = crate::identity::agent_id_of_ctx(ctx.as_ref());
     if aid.is_empty() {
         return Err(PluginError::ValidationError(format!(
-            "{route} 需要当前会话的完整 agent_adr"
+            "{route} 需要当前智能体的完整 agent_adr"
         )));
     }
     Ok(aid)

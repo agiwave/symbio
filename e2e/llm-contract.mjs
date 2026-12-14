@@ -259,7 +259,7 @@ export function assertLastUserIs(req, expectedText, label) {
  * 拦的失效：长轮失忆（与工具结果累进同族——工具结果不累进下一轮请求）、历史错位
  * （两轮发言合成一条 / 丢一条）、把本轮发言排到历史之前。
  *
- * @param reqs 该会话的请求序列（按时间序）
+ * @param reqs 该智能体的请求序列（按时间序）
  * @param expected 每轮期望的**角色序列**数组（如 `[['user'], ['user','assistant','assistant','tool','user']]`）
  *   —— 期望序列由用例按场景推导（用例知道每轮模型答了什么、调了什么工具），
  *   本函数只做「实际 vs 期望」的机械比对，不内置任何场景知识。
@@ -285,7 +285,7 @@ export function assertHistoryReplay(reqs, expected, label) {
  * 拦的失效：同一句话在一条请求里重复（重放 bug）、某轮原话在后续请求里丢了
  * （历史被截断 / 覆盖）、或原话「提前」出现（未来轮次泄漏——缓存锚点错位）。
  *
- * ⚠️ 请求与轮次**不是**一一对应的：一轮带工具轮的会话会产生多条请求
+ * ⚠️ 请求与轮次**不是**一一对应的：一轮带工具轮的智能体会产生多条请求
  * （工具轮 + 工具结果轮 + 下一轮）。所以调用方必须显式给出每轮原话的
  * **首次进场请求下标**（`introAt`），本函数不猜这个映射。
  *
@@ -372,7 +372,7 @@ export function assertToolFeedback(req, label) {
 /**
  * LC-004b 首轮（工具尚未执行）不得出现 role=tool。
  *
- * 拦的失效：把上一会话/上一进程的工具结果泄漏进首轮请求（跨会话串味）。
+ * 拦的失效：把上一智能体/上一进程的工具结果泄漏进首轮请求（跨智能体串味）。
  */
 export function assertNoToolResultsInFirstTurn(reqs, label) {
   const first = reqs[0];
@@ -454,7 +454,7 @@ export const INTERNAL_NAMES = Object.freeze([
  *
  * 为什么不再是「对偶必须齐」：前缀副本只换名字、执行原样透传
  * （`PrefixedCapability`），对模型而言就是同一个能力出现两次——每多一份都白占
- * schema 字节，还会诱导模型去选一个更长的名字。去重发生在会话装配侧
+ * schema 字节，还会诱导模型去选一个更长的名字。去重发生在智能体装配侧
  * （`symbio-plugin-agent` 的 `dedup_subtree_twins`）；子树独有的工具不在根集里，
  * 不会被去重，仍带前缀留在面上（那部分由 `assertToolSurface` 的 exact 集合兜）。
  *

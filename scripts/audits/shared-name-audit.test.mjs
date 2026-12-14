@@ -445,7 +445,7 @@ test('㉒ tool_calls 补写段读 wire_id ⇒ 绿（不登记、不并账—— 
   }
 })
 
-test('㉓ 会话侧登记读点读账外键 ⇒ 红（ 全表登记后，五个读点都在对账）', () => {
+test('㉓ 智能体侧登记读点读账外键 ⇒ 红（ 全表登记后，五个读点都在对账）', () => {
   const root = fixture({
     'crates/symbio-plugin-agent/src/transcript/live.rs':
       'fn partners() {\n    let _ = e.payload.get("tool_call_id");\n' +

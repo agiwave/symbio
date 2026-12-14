@@ -1,4 +1,4 @@
-//! 上下文贡献：把本会话已定义的术语渲染成一段。
+//! 上下文贡献：把本智能体已定义的术语渲染成一段。
 //!
 //! provider 是**纯函数**：入参是本轮事实切片，出参是一段文本；它不写事实、不改本轮
 //! 状态，也不参与「欠什么 / 何时停」的判断。
@@ -59,7 +59,7 @@ impl ContextProvider for GlossaryProvider {
         if terms.len() > MAX_TERMS {
             terms.drain(..terms.len() - MAX_TERMS);
         }
-        let mut text = String::from("项目术语表（本会话已定义）：");
+        let mut text = String::from("项目术语表（本智能体已定义）：");
         for (term, definition) in &terms {
             text.push_str("\n- ");
             text.push_str(term);

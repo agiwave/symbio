@@ -17,7 +17,7 @@ use symbio_plugin_api::{
 // 线上只有**智能体地址**（`metadata.agent_adr`，来自 `sdk::agent` 的信封词汇）：本
 // crate 不解析地址——域收窄与归属判断是纯地址前缀语义（声明值原样作为域根，域外
 // 地址一律拒绝；声明值不是合法地址时它匹配不到任何真实地址，效果等同全拒）。
-// 「什么算合法会话」由地址的主人（agent 插件）与装配侧定义。
+// 「什么算合法智能体」由地址的主人（agent 插件）与装配侧定义。
 use symbio_platform::sdk::agent::AGENT_ADR_FIELD;
 use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
 
@@ -59,7 +59,7 @@ fn within_root(path: &str) -> &str {
 /// 外部 Model 允许点名执行的 **vdfs 读动作**（读只有一个动作，三面由 `parts` 收窄）。
 const MODEL_VDFS_READS: &[&str] = &[
     vdfs_read::ACTION_KEY,
-    // 会话读数动作（原 `agent/stats` / `agent/changes` path 路由）：纯读，与 vdfs
+    // 智能体读数动作（原 `agent/stats` / `agent/changes` path 路由）：纯读，与 vdfs
     // 读动作同口径；标识与 agent 插件 actions.rs 逐字同构（本 crate 不依赖该插件）。
     "agent.stats",
     "agent.changes",
@@ -73,7 +73,7 @@ const REALTIME_SCOPE_KEY: &str = "scope";
 
 /// 外部 Model 实时通道的投递口径：**订阅地址集合**。
 ///
-/// 没有「会话域」这种中间概念——帧投不投递，只看帧路径落在不在订阅地址之下。
+/// 没有「智能体域」这种中间概念——帧投不投递，只看帧路径落在不在订阅地址之下。
 /// 地址是通用语法（`<根>/agent` 是智能体列表，`<根>/model` 是模型列表），
 /// 服务端不解释段名。
 #[derive(Debug, Clone)]
@@ -260,7 +260,7 @@ fn realtime_scopes(metadata: &Value) -> Vec<String> {
 fn authorize_scoped_addr(addr: &str, domain: &str, payload: &Value) -> Result<String, String> {
     let normalized = vdfs_normalize_path(addr);
     if !valid_scoped_addr(addr, domain) {
-        return Err("外部 Model 只能访问会话地址域".to_string());
+        return Err("外部 Model 只能访问智能体地址域".to_string());
     }
     if let Some(before) = payload.get("before") {
         if !before.is_null() {
@@ -268,11 +268,11 @@ fn authorize_scoped_addr(addr: &str, domain: &str, payload: &Value) -> Result<St
                 return Err("分页游标必须是地址".to_string());
             };
             if !valid_scoped_addr(before, domain) {
-                return Err("分页游标越出会话地址域".to_string());
+                return Err("分页游标越出智能体地址域".to_string());
             }
         }
     }
-    // 域根上的插件清单不许读（可能含凭据）。会话级域下这份文档落在域的父级，已被
+    // 域根上的插件清单不许读（可能含凭据）。智能体级域下这份文档落在域的父级，已被
     // `valid_scoped_addr` 拒掉；这条只在调用方把挂载点本身声明为域时才命中。
     let config = join_addr(domain, PLUGIN_FILE);
     let is_config = {
@@ -286,7 +286,7 @@ fn authorize_scoped_addr(addr: &str, domain: &str, payload: &Value) -> Result<St
         }
     };
     if is_config {
-        return Err("外部 Model 不能读取会话配置正文".to_string());
+        return Err("外部 Model 不能读取智能体配置正文".to_string());
     }
     Ok(normalized)
 }
@@ -298,7 +298,7 @@ fn authorize_scoped_addr(addr: &str, domain: &str, payload: &Value) -> Result<St
 /// 「这个地址在不在你的域里」。两边都判会让同一份规则有两个说法。
 fn authorize_post_addr(addr: &str, domain: &str) -> Result<String, String> {
     if !valid_scoped_addr(addr, domain) {
-        return Err("外部 Model 只能向自己的会话投递".to_string());
+        return Err("外部 Model 只能向自己的智能体投递".to_string());
     }
     Ok(vdfs_normalize_path(addr))
 }
@@ -341,7 +341,7 @@ fn has_windows_path_alias(path: &str) -> bool {
     let mut segments = path.split('/').peekable();
     let mut previous = "";
     while let Some(segment) = segments.next() {
-        // 会话消息是虚拟节点，其 ID 可含冒号（round:/opening:/report:）；
+        // 智能体消息是虚拟节点，其 ID 可含冒号（round:/opening:/report:）；
         // 只有这个末段不是物理文件名，不能按 NTFS 备用数据流拒绝。
         let virtual_message_id = segments.peek().is_none() && previous == "message";
         if segment.contains(':') && !virtual_message_id {

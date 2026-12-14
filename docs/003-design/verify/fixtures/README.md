@@ -38,7 +38,7 @@ I1 / I2 判的是 `seq` / `produced_by`；`turn` / `cost_ms` / `status` 只用�
 
 ### 重新生成
 
-WAL 变了（新会话）就重跑下面这段，**不要手改 tsv**：
+WAL 变了（新智能体）就重跑下面这段，**不要手改 tsv**：
 
 ```bash
 node -e "

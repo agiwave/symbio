@@ -209,7 +209,7 @@ function s010Audit(files) {
 }
 
 const S010_SUSPECT_TS = "const x = '.vdfs/agent/abc'\n"
-const S010_SUSPECT_MD = '# 指南\n\n会话在 `.vdfs/agent` 之下。\n'
+const S010_SUSPECT_MD = '# 指南\n\n智能体在 `.vdfs/agent` 之下。\n'
 
 test('S-010 fires outside the vdfs plugin (ts / md / rust)', () => {
   for (const [rel, content] of [
@@ -268,12 +268,12 @@ test('S-010 is not fooled by lookalike tokens (browser route / import paths)', (
 })
 
 test('S-010 skips runtime data dirs (`.symbio` homedir), not just build output', () => {
-  // 实测事故：一次会话把 `.vdfs` 写进 `.symbio/agent/<id>/MEMORY.md`（模型在
+  // 实测事故：一次智能体把 `.vdfs` 写进 `.symbio/agent/<id>/MEMORY.md`（模型在
   // 正文里引用挂载路径），门禁因**运行期数据**判红——源码一个字节没改。
   // `.symbio/` 是运行期 homedir 且被 `.gitignore` 忽略，不属本规则对象。
   const r = s010Audit({
     'crates/symbio-plugin-vdfs/src/fs.rs': '', // 标记：这是一个仓库树
-    '.symbio/agent/09d74431/MEMORY.md': '会话落在 `.vdfs/agent/<id>` 之下。\n',
+    '.symbio/agent/09d74431/MEMORY.md': '智能体落在 `.vdfs/agent/<id>` 之下。\n',
   })
   assert.equal(r.status, 0, '运行期数据目录不应参与源码审计')
 })
@@ -282,7 +282,7 @@ test('S-010 still fires inside the repo tree when runtime dirs are present', () 
   // 反例守卫：跳过 `.symbio` 不能顺手把整棵树放过去。
   const r = s010Audit({
     'crates/symbio-plugin-vdfs/src/fs.rs': '', // 标记：这是一个仓库树
-    '.symbio/agent/09d74431/MEMORY.md': '会话落在 `.vdfs/agent/<id>` 之下。\n',
+    '.symbio/agent/09d74431/MEMORY.md': '智能体落在 `.vdfs/agent/<id>` 之下。\n',
     'docs/006-guide/x.md': S010_SUSPECT_MD,
   })
   assert.equal(r.status, 1)

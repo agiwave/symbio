@@ -36,7 +36,7 @@
 //! 「收束事实发生在这一刻」是宿主面，能力交不出这两格（[`crate::sdk::plugin::fact_source::draft_into_event`]
 //! 不收轮号）。落格归属（信封 `actor`）由**事件声明**给定（`EventDecl::owner`）：
 //! 需要归到认知归属人的事实，在申报方的声明里写 `person/local`；其余写 `@principal`，
-//! 由会话装配解析成本轮主体。贡献者只交事实，不替宿主决定归属（DE-026 ）。
+//! 由智能体装配解析成本轮主体。贡献者只交事实，不替宿主决定归属（DE-026 ）。
 //!
 //! ## 失败口径
 //!
@@ -72,7 +72,7 @@ pub struct Settling<'a> {
     pub face: SettleFace,
     /// 本次收束的时刻（Unix 毫秒）：草稿的 `ts` 由它盖章。
     pub now_ms: i64,
-    /// 本会话主体（写事件的 `actor` 缺省值）。
+    /// 本智能体主体（写事件的 `actor` 缺省值）。
     pub principal: &'a str,
     /// 本轮开口格的 seq——派生事实的溯源锚（I2）。
     pub user_seq: u64,

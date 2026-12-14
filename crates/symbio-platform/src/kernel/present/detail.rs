@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 // 前端零页面开发。定义能力：预设联动填充 / 动态候选（datalist/select）/
 // 密码显隐 / 数字范围 / 折叠分区 / 条件徽标与动作 / id·name 派生回落链。
 // 只读概览型详情（如 agent 概览）由 `info` 绑定表达；
-// 复杂详情（会话聊天工作区、appearance 即时生效型、about 信息展示型）
+// 复杂详情（智能体聊天工作区、appearance 即时生效型、about 信息展示型）
 // 仍走注册 editor，不适用本定义。
 
 /// 条件谓词（徽标/动作显隐/字段显隐）。`all` 存在时为 AND 组合，其余字段忽略。

@@ -1,6 +1,6 @@
 //! `model.assist` 端口成员：**一次性问答**。
 //!
-//! 与 `model` 端口分开是有判据的：`model` 是对话轮（带工具表、带会话历史、流式帧进
+//! 与 `model` 端口分开是有判据的：`model` 是对话轮（带工具表、带智能体历史、流式帧进
 //! 展示面）；`model.assist` 只把一份问答请求发出去、取回正文——不构对话、不带工具、
 //! 不留历史。执行体归本插件（端口提供方），提问方的指令随行载荷进来，本插件不认识
 //! 「压缩」这类世界语义。
@@ -48,7 +48,7 @@ const ASSIST_PROVIDER: &str = "model-assist";
 pub(crate) struct AssistPort {
     active: Arc<dyn ModelProvider>,
     /// 本轮可用的 provider 全集：请求里的偏好按 `provider_id()` 在这里查；
-    /// 查不到（或没带偏好）就回落 `active`（= 会话选定）。
+    /// 查不到（或没带偏好）就回落 `active`（= 智能体选定）。
     available: Vec<Arc<dyn ModelProvider>>,
 }
 
@@ -86,7 +86,7 @@ struct AssistExecutor {
 impl AssistExecutor {
     /// 偏好模型配置的解析：请求携带完整 `model_adr`，只有 model owner 在此解段。
     ///
-    /// 命中 ⇒ 用那个条目；缺席 / 空串 / 地址非法 / 查不到 ⇒ 回落会话选定的 `active`。
+    /// 命中 ⇒ 用那个条目；缺席 / 空串 / 地址非法 / 查不到 ⇒ 回落智能体选定的 `active`。
     /// 「查不到」也算回落而不是失败：一个失效偏好不该让内部问答整条消失。
     fn provider_for(&self, preferred: Option<&str>) -> Arc<dyn ModelProvider> {
         let adr = preferred.filter(|a| !a.is_empty());
@@ -101,7 +101,7 @@ impl AssistExecutor {
                 // 与主端口同一纪律：显式偏好失效时回落可以，静默不行。
                 symbio_plugin_api::plugin_warn!(
                     "model",
-                    "assist: 模型地址 {adr} 未命中可用 Provider，回落到会话生效者 {}",
+                    "assist: 模型地址 {adr} 未命中可用 Provider，回落到智能体生效者 {}",
                     self.active.provider_id()
                 );
             }
@@ -197,13 +197,13 @@ impl PortExecutor for AssistExecutor {
         }
         let env = ExecEnv::new(ExecEventSink::silent(), exec.abort.clone());
         let started = std::time::Instant::now();
-        // 能力方带进来的偏好优先；没带 / 取不到 ⇒ 会话选定（这一个端口实例的 active）。
+        // 能力方带进来的偏好优先；没带 / 取不到 ⇒ 智能体选定（这一个端口实例的 active）。
         let provider = self.provider_for(request.model_adr.as_deref());
         match provider
             // 一次性问答无工具表、不构对话轮 ⇒ 别名表为空（装配期快照缺席）。
-            // 运行期环境同样取默认：问答不续谈、不落会话事实（DE-066 §3.1 的
+            // 运行期环境同样取默认：问答不续谈、不落智能体事实（DE-066 §3.1 的
             // 读者只有对话轮执行体）。
-            // internal-model-allow IM-001: 问答端口是静默的一次性往返（无工具、无会话历史、不参与档位闸门）；走 `for_turn` 会把问答伪装成对话轮。
+            // internal-model-allow IM-001: 问答端口是静默的一次性往返（无工具、无智能体历史、不参与档位闸门）；走 `for_turn` 会把问答伪装成对话轮。
             .round_trip(
                 &request.system,
                 &wire,
@@ -371,7 +371,7 @@ fn transcript_nodes(
                 fact.payload.get("text"),
             ),
             EVENT_CHAT_ASSISTANT_FINAL => (
-                // plugin-entry-allow E-005: `agent/main` 是会话主体 id（Principal），不是插件路由地址
+                // plugin-entry-allow E-005: `agent/main` 是智能体主体 id（Principal），不是插件路由地址
                 Principal::new(PrincipalKind::Agent, symbio_plugin_api::PRINCIPAL_MAIN),
                 fact.payload
                     .get("text")

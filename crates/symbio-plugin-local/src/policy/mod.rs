@@ -426,7 +426,7 @@ fn split_subcommands(command: &str) -> Result<Vec<String>, String> {
                 }
                 // fd 重定向（`2>&1` / `1>&2`）：`&` 是重定向语法的一部分，不是
                 // 分隔符——当分隔符会把后面的 `1` 切成独立「命令」，整条命令被
-                // 误拒（实测会话 `09d74431` 有 43 次这样的假阳性拒绝）。
+                // 误拒（实测智能体 `09d74431` 有 43 次这样的假阳性拒绝）。
                 '&' if current.ends_with('>') => current.push(c),
                 ';' | '&' | '|' | '\n' | '\r' => {
                     let seg = current.trim();
@@ -825,7 +825,7 @@ impl SecurityPolicy {
     /// 取得一次动作名额：超限**不报错**，等待到窗口释放后继续。
     ///
     /// 与 `is_rate_limited()` 的分工：那个只判定，本方法才是执行入口。等待期间
-    /// `abort` 置位立即返回 `PluginError::Aborted`，因此等待是有界的、不会把会话挂死。
+    /// `abort` 置位立即返回 `PluginError::Aborted`，因此等待是有界的、不会把智能体挂死。
     /// `max_actions_per_hour == 0`（关闭限流）⇒ 立即返回，不等待。
     ///
     /// 循环而非「等一次就记一次」：并发调用同时被唤醒时，只有先抢到锁的那些能记录，

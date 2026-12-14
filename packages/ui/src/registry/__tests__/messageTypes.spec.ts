@@ -411,7 +411,7 @@ describe('facetsOf：props → facets 的唯一实现', () => {
     expect(f.responseText).toBe(false)
   })
 
-  it('子会话过程段 = 工具一族的骨架', () => {
+  it('子智能体过程段 = 工具一族的骨架', () => {
     expect(
       facetsOf({ id: 't', type: NODE_KIND_SKELETON, principal: { kind: 'tool', principal_adr: "@vfs/agent/run" } })
         .subAgent,
@@ -529,7 +529,7 @@ describe('消息级业务规则（纯函数，只读后端下发的 actions）',
 
   it('工具失败能否重试 = 后端是否下发 retry（不再看业务类型 / recoverable）', () => {
     expect(canRetryTool(tool({ actions: ['retry'] as MessageFacets['actions'] }))).toBe(true)
-    // 后端未声明 retry → 不画（会话忙碌 / auto 模式信息性失败都由后端收敛掉）
+    // 后端未声明 retry → 不画（智能体忙碌 / auto 模式信息性失败都由后端收敛掉）
     expect(canRetryTool(tool({ actions: [] as MessageFacets['actions'] }))).toBe(false)
     expect(canRetryTool(tool({}))).toBe(false)
     // 非失败态即便带 retry 也不给入口（后端不会给，但判据本身把住状态）

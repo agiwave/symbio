@@ -2,7 +2,7 @@
  * ADR 服务层 —— 统一资源与数据访问的前端入口
  *
  * 与后端对齐：crates/symbio-plugin-vdfs/src/actions.rs（分发）+ plugins/vdfs（协议入口）
- * 规范：../../../../docs/003-design/009-VDFS规范.md（机制）、../../../../docs/003-design/010-ADR前端页面规范.md（前端页面规范）
+ * 规范：../../../../docs/003-design/009-资源树规范.md（机制）、../../../../docs/003-design/010-ADR前端页面规范.md（前端页面规范）
  *
  * 设计：本层只做「地址 → 请求」的机械翻译，不含任何资源类型知识。
  * 全部资源共用同一组函数；新增一类资源无需改动本文件。
@@ -193,7 +193,7 @@ export async function listAdr(
  * （实测踩过：面板搜索只剩命令、资源一条不中）。
  *
  * 命令面板用它而不是 `vdfs.search`：后者的匹配对象只有**文件**，而资源条目
- * （会话 / 模型 / 智能体……）在这个地址空间里就是目录——用文件搜索去找它们必然
+ * （智能体 / 模型 / 智能体……）在这个地址空间里就是目录——用文件搜索去找它们必然
  * 一无所获。层级由每条的 `path` 表达，前端不需要认识任何拓扑。
  *
  * `depth` / `limit` 在这里收口：走到第 `depth` 层或凑满 `limit` 个节点就停；截断时
@@ -285,9 +285,9 @@ export function readAdr(
  * 调用方据此逐字段提示——这是 provider 自持校验的消费端约定。
  *
  * `opts.ctx` 是**调用上下文**（`workdir` / `agent_adr` 等）。多数写入不需要它
- * （目标地址已经说明了一切），但会话收件箱的写入需要：后端把它作为
+ * （目标地址已经说明了一切），但智能体收件箱的写入需要：后端把它作为
  * `start_turn` 回退链的第一档工作目录（`vdfs_host_ctx(ctx).get(WORKDIR)`），
- * 丢了它就只能靠会话 metadata——而「会话还没绑过 workdir」正是新建会话那一刻。
+ * 丢了它就只能靠智能体 metadata——而「智能体还没绑过 workdir」正是新建智能体那一刻。
  */
 export async function writeAdr(
   path: string,
@@ -362,7 +362,7 @@ export async function deleteAdr(path: string, recursive = false): Promise<void> 
  * 是成功，缺省 `ok` 不能读成失败——空值归一为 `{ ok: true }`，调用方才有统一的
  * `ActionOutcome` 可判。真正的失败仍由传输层 `Error` 帧抛出。
  *
- * `ctx` 是调用上下文，与 [`writeAdr`] 同款（少数动作需要它，如会话恢复需要
+ * `ctx` 是调用上下文，与 [`writeAdr`] 同款（少数动作需要它，如智能体恢复需要
  * 把 `mode` / `risk_level` 之外的运行上下文带给编排）。
  */
 export async function runAction(

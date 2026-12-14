@@ -7,7 +7,7 @@
 //!    （合并后 children 来自不同 provider 的实现，不能指望排序口径一致）。
 //!    此前那一次比较器写反（`tb.cmp(ta)`），线上输出一直是**文件在前**，而注释与
 //!    工具描述都写着目录在前；没有用例锁形状，反向排序发了很久没人发现。
-//! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测会话
+//! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测智能体
 //!    cli1a175d1ea440：输出 28 条、文件排在前的那一段先被读完，模型只复述了它读到的
 //!    前 17 条，然后宣布剩下的「是第二层」。条数写在回执上它就知道自己该说几个。
 //! 3. **只报面名，绝不内联契约**——`children` 是最热路径；契约正文由 `node.contract`
@@ -101,7 +101,7 @@ fn an_empty_directory_says_so_in_the_receipt() {
 #[test]
 fn entries_carry_description_and_contract_faces_without_inlining() {
     let node = VdfsNode::dir("todo", "任务清单", VdfsAccess::LIST)
-        .with_description("本会话的任务清单：一条任务一个文件")
+        .with_description("本智能体的任务清单：一条任务一个文件")
         .with_contract(Some(
             NodeContract::new()
                 .with_own(ContractFace::inline(json!({ "type": "object" })))
@@ -111,7 +111,7 @@ fn entries_carry_description_and_contract_faces_without_inlining() {
     let e = entry_of(&node);
     assert_eq!(
         e["description"],
-        json!("本会话的任务清单：一条任务一个文件")
+        json!("本智能体的任务清单：一条任务一个文件")
     );
     assert_eq!(e["contract"], json!(["own", "body", "children"]));
     let text = e.to_string();

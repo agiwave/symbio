@@ -68,7 +68,7 @@ async fn traverse_contributes_the_option_row() {
 /// **没有第三行**：本插件不挂 VDFS 点、不贡献模型 / 提示词 / 配置文档。
 ///
 /// 判据是「它对世界只说三句话，全走别人的地址面」（模块文档）。这条用例锁的是
-/// 别在 `traverse` 里顺手加一行 `mount` —— 那会让心跳拥有第二份会话视图。
+/// 别在 `traverse` 里顺手加一行 `mount` —— 那会让心跳拥有第二份智能体视图。
 #[tokio::test]
 async fn traverse_contributes_nothing_else() {
     let p = plugin();

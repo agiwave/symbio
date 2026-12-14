@@ -12,12 +12,12 @@ pub const VDFS_STATUS_DISABLED: &str = "disabled";
 /// **以错误结束** —— 节点存在，但上一次运行失败了。
 ///
 /// 与 [`VDFS_STATUS_ACTIVE`]（就绪）并列的一个**真实状态**，不是标志位：
-/// 「会话上次失败了」= `status == failed`，而不是「状态 + `last_failed` 布尔」——
+/// 「智能体上次失败了」= `status == failed`，而不是「状态 + `last_failed` 布尔」——
 /// 后者要求读状态的人同时读两个字段，漏读一处就静默错。
 ///
-/// 承载者不止会话：插件条目用同一个词表达「用户想装它，这一轮装配没装成」
+/// 承载者不止智能体：插件条目用同一个词表达「用户想装它，这一轮装配没装成」
 /// （见 `plugins::plugin_manager` 的 `entry_node`）——「这次没跑起来」是一件事，
-/// 不该因为节点是会话还是插件而换第二个词。
+/// 不该因为节点是智能体还是插件而换第二个词。
 ///
 /// 词面与消息层的 `NodeStatus::Failed` 一致：同一个概念在两类节点上不换词。
 pub const VDFS_STATUS_FAILED: &str = "failed";
@@ -41,7 +41,7 @@ pub const VDFS_KIND_FILE: &str = "file";
 //
 // 节点 `ext` 是宿主选择详情呈现方式的键。VDFS 只透传、不解释；
 // 以下是**约定俗成**的几个取值，宿主可自由增添自己的扩展名。
-// （会话域的两个扩展名 `agent` / `message` 属会话词表，
+// （智能体域的两个扩展名 `agent` / `message` 属智能体词表，
 // 住在 `crates/symbio-plugin-agent/src/plugin/words.rs`，不在此登记。）
 
 /// 定义驱动表单（呈现描述放 `node.schema`）

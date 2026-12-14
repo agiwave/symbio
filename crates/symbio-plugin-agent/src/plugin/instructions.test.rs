@@ -24,7 +24,7 @@ fn ctx_with(
     symbio_providers::attach_scope_providers(
         &*ctx,
         Some(symbio_providers::agent_home_from_addr(
-            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/session"),
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/a1"),
             agent_dir,
             work_dir,
         )),

@@ -1,8 +1,8 @@
 //! 能力收集期错误通道（跨插件共享设施）
 //!
 //! `Composite::traverse` 会吞掉子插件返回的 Err（`let _ = plugin.traverse(...)`），
-//! 单插件因此**无法**靠返回值让整次能力收集失败。但有些失败是致命的、必须让会话
-//! 立刻中止并明确报错——最典型的就是"会话绑定了一个不存在的智能体"。
+//! 单插件因此**无法**靠返回值让整次能力收集失败。但有些失败是致命的、必须让智能体
+//! 立刻中止并明确报错——最典型的就是"智能体绑定了一个不存在的智能体"。
 //!
 //! 解决：收集期错误写入 ctx 上的一个共享桶，由编排方（agent 插件的能力收集管线
 //! `crates/symbio-plugin-agent/src/capabilities.rs`）在收集结束后统一取用判定。
@@ -14,7 +14,7 @@
 //!
 //! 反向规则：只被单一插件消费的设施定义在该插件内部，core 不承载单模块内部定义。
 //! 收集管线本身（`collect_capabilities` / `attach_capabilities`）只有 agent 插件
-//! 调用（子智能体的嵌套会话经收件箱地址写入复用同一管线，
+//! 调用（子智能体的嵌套智能体经收件箱地址写入复用同一管线，
 //! 不由 agent 直接驱动），因此定义在 agent 插件内。
 
 use crate::kernel::keys::SymbioKey;
@@ -71,7 +71,7 @@ pub fn capability_init_error_bucket(ctx: &Arc<dyn PluginInvokeRequest>) {
 
 /// 插件在 `traverse` 中报告一个**致命**收集错误。
 ///
-/// 只用于"会话无法继续"的硬错误（如选定的智能体不存在）。
+/// 只用于"智能体无法继续"的硬错误（如选定的智能体不存在）。
 /// 可降级的软故障（某个 MCP server 连不上）应当只记日志，不调用本函数。
 pub async fn capability_report_error(
     ctx: &Arc<dyn PluginInvokeRequest>,

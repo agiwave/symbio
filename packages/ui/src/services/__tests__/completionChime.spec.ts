@@ -5,7 +5,7 @@
  * 核心验证：
  * 1. 三种结束类型（completed/aborted/failed）音色参数互不相同
  * 2. 总开关 / 分类型开关 / force 的门控逻辑
- * 3. 同会话去重窗口（Error 后紧跟 Abort 只响一次）
+ * 3. 同智能体去重窗口（Error 后紧跟 Abort 只响一次）
  *
  * 音频部分用桩 AudioContext，不真实发声。
  * 发声次数以 oscillator.start() 调用数度量：每种提示音 = 2 个音 = 2 次 start。
@@ -101,13 +101,13 @@ describe('completionChime', () => {
     expect(starts()).toBe(2)
   })
 
-  it('同一会话一轮结束（Error 后紧跟 Abort）只响一次', () => {
+  it('同一智能体一轮结束（Error 后紧跟 Abort）只响一次', () => {
     expect(playCompletionChime('failed', 'sess-dedup')).toBe(true)
     expect(playCompletionChime('aborted', 'sess-dedup')).toBe(false)
     expect(starts()).toBe(2)
   })
 
-  it('不同会话互不影响去重', () => {
+  it('不同智能体互不影响去重', () => {
     expect(playCompletionChime('failed', 'sess-a')).toBe(true)
     expect(playCompletionChime('aborted', 'sess-b')).toBe(true)
     expect(starts()).toBe(4)
@@ -128,7 +128,7 @@ describe('completionChime', () => {
     expect(starts()).toBe(0)
   })
 
-  it('试听（无会话地址）不去重', () => {
+  it('试听（无智能体地址）不去重', () => {
     expect(playCompletionChime('completed')).toBe(true)
     expect(playCompletionChime('completed')).toBe(true)
     expect(starts()).toBe(4)

@@ -203,12 +203,12 @@ impl PortExecutor for PluginRowExecutor {
                 format!("没有 `{row}` 的行实现"),
             );
         };
-        // 行执行体的主体只从会话载体来（`BOUND_AGENT_ID` 由开面时唯一设置）。取不到就
+        // 行执行体的主体只从智能体载体来（`BOUND_AGENT_ID` 由开面时唯一设置）。取不到就
         // 显式失败——不回落 `agent/main`，也不回落 `"user"`。
         let Some(principal) = agent_principal(&exec) else {
             return PortOutcome::failed(
                 PortErrorClass::NonRetryable,
-                "行执行体缺少会话主体（拒绝回落 agent/main）",
+                "行执行体缺少智能体主体（拒绝回落 agent/main）",
             );
         };
         let attempt = exec
@@ -287,7 +287,7 @@ fn paused() -> PortOutcome {
     PortOutcome::failed(PortErrorClass::NeedsHuman, "等待模型回执")
 }
 
-/// 行执行体的会话主体：只读开面时唯一设置的主体地址（`AGENT_PRINCIPAL`）。
+/// 行执行体的智能体主体：只读开面时唯一设置的主体地址（`AGENT_PRINCIPAL`）。
 ///
 /// 载体不在（`ctx` 缺失或两个地址键都未设）就返回 `None`，由调用方显式失败——
 /// 不交给 `PRINCIPAL_MAIN` 去默认派生 `agent/main`。

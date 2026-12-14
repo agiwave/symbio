@@ -81,7 +81,7 @@ const paletteOpen = ref(false)
 const sheetOpen = ref(false)
 
 /**
- * 会话类别目录（**认出来的**，不是写死的 `/agent`）。
+ * 智能体类别目录（**认出来的**，不是写死的 `/agent`）。
  *
  * 段名由后端 provider 决定；`ensureAgentMountDir` 是「某个类别挂在哪」的唯一实现。
  * 冷启动早期留空；Cmd+N 此时在 run 里现解析并吞键，不会把组合键还给浏览器。
@@ -146,7 +146,7 @@ const globalCommands = computed<PaletteEntry[]>(() => [
   {
     key: 'settings:appearance',
     title: '外观与提示音',
-    hint: '主题、字体大小、会话结束提示音',
+    hint: '主题、字体大小、智能体结束提示音',
     keywords: ['外观', '界面', '主题', '深色', '浅色', '字体', '字号', '提示音', '声音', '设置'],
     run: openAppearance,
   },
@@ -187,16 +187,16 @@ useHotkeys('main-layout', [
   },
   {
     id: 'new-agent',
-    // 与命令面板的「新建会话」同一个目的地：会话类别目录。进入带 `new_type` 的
+    // 与命令面板的「新建智能体」同一个目的地：智能体类别目录。进入带 `new_type` 的
     // 目录且未选中任何项时，工作台会自动铺一张草稿（`AdrWorkbench` 的 autoDraft）。
     keys: 'mod+n',
-    group: '会话',
-    label: '新建会话',
+    group: '智能体',
+    label: '新建智能体',
     // 冷启动早期 agentDir 还没解析出来。若此时 `when` 不成立，按键会被还给
-    // 浏览器（Cmd/Ctrl+N 正好是「新建窗口」）——用户明明按了建会话却弹出新窗口。
+    // 浏览器（Cmd/Ctrl+N 正好是「新建窗口」）——用户明明按了建智能体却弹出新窗口。
     // 因此这里恒吞键，目的地未就绪时在 run 里现解析（已缓存，不会重复 IPC）。
     //
-    // 仅 push 到会话目录并不足够：用户正停在某个会话上时路由原地不动、工作台也
+    // 仅 push 到智能体目录并不足够：用户正停在某个智能体上时路由原地不动、工作台也
     // 不会铺草稿，「新建」就像失灵。到站后再发一条新建请求，由工作台按当前目录
     // 执行与「+」按钮同一条路径（见 utils/newResource 与 AdrWorkbench 的消费端）。
     run: () => {
@@ -228,7 +228,7 @@ useHotkeys('main-layout', [
  * **为什么必须在这里**：智能体挂载目录不止一份——子智能体空间
  * （`<根>/agent/<id>/…`）是一棵完整子树，内部有自己的 `agent` 挂载，其下
  * 消息 / 智能体节点 / 收件箱的地址前缀与根那份**不同**。只订根那一份，子空间里
- * 跑起来的会话在界面上永远不动（后端跑得再对也看不见）。
+ * 跑起来的智能体在界面上永远不动（后端跑得再对也看不见）。
  *
  * 登记是**幂等**的，且允许在订阅启动**之前**调用（三个模块都把它记进自己的
  * 登记表，启动时按表逐份订阅），因此这里不必关心与 `onMounted` 的先后。
@@ -239,11 +239,11 @@ watch(
     if (!dir) return
     // 只有**智能体挂载点**才能推导 `<aid>/<集合段>`。智能体内部路径（`<aid>/agent`
     // / `<aid>/workdir` 等）也曾从这里流进来，结果三个消费端各自去 list 它、各自
-    // 报「下没有任何会话可供推导」。登记前按节点自述核一次，错的地址就地挡住。
+    // 报「下没有任何智能体可供推导」。登记前按节点自述核一次，错的地址就地挡住。
     const node = await statAdr(READBACK_REASON.BOOTSTRAP, dir)
     if (disposed) return
     if (!isAgentExt(node?.new_type?.ext)) {
-      logger.warn('MainLayout', `会话空间 ${dir} 不是智能体挂载点，跳过实时订阅登记`)
+      logger.warn('MainLayout', `智能体空间 ${dir} 不是智能体挂载点，跳过实时订阅登记`)
       return
     }
     void registerAgentMount(dir)
@@ -254,10 +254,10 @@ watch(
 )
 
 onMounted(async () => {
-  // 启动**会话转写同步**（VDFS 变更 → 会话 store）
+  // 启动**智能体转写同步**（VDFS 变更 → 智能体 store）
   //
   // 实时面的全部内容只经一条通道（`event_bus` 的 `vdfs` 帧，订阅即投递）。
-  // 会话是容器，其下是若干并列的集合（消息 / 子智能体 / 记忆 / 工作目录，后续还有
+  // 智能体是容器，其下是若干并列的集合（消息 / 子智能体 / 记忆 / 工作目录，后续还有
   // 任务列表、请求队列……），地址形状统一为 `<aid>/<集合段>/<项 id>`，**身份就是
   // 地址末段**。两类地址各有归属：`<aid>` = 智能体节点自身（运行态 / 资源，归
   // `agentNodeSync`）；`<aid>/message/<mid>` = 一条消息（归这里）。
@@ -271,16 +271,16 @@ onMounted(async () => {
   // （决定要不要回读补基线）、应用一批消息帧、整份重读（resync / 回读失败走
   // loadMessages）。
   //
-  // 增量收的是**一批**而不是一条：同步层把 ~48ms 窗口内的增量帧按会话攒批，
+  // 增量收的是**一批**而不是一条：同步层把 ~48ms 窗口内的增量帧按智能体攒批，
   // 一批只做一次 store 提交与一次消息树重建——逐帧提交的代价是 O(历史条数 × 帧数)，
-  // 长会话下那才是端到端的主要热点。回读结果**不等窗口**（身份 / 基线的权威来源）。
+  // 长运行智能体下那才是端到端的主要热点。回读结果**不等窗口**（身份 / 基线的权威来源）。
   void startAgentTranscriptSync({
     hasMessage: (aid, mid) => agents.hasMessage(aid, mid),
     applyTranscriptMessages: (aid, msgs) => agents.applyTranscriptMessages(aid, msgs),
     reload: async (aid) => {
       await agents.loadMessages(aid)
     },
-    // resync 覆盖全部已知会话，而非只覆盖收到过帧的（断线期间静默的会话也要补）
+    // resync 覆盖全部已知智能体，而非只覆盖收到过帧的（断线期间静默的智能体也要补）
     allAgentAdrs: () => agents.list.map((s) => s.agent_adr),
   })
 
@@ -316,7 +316,7 @@ onMounted(async () => {
     return { enabled: (kind) => s.isKindEnabled(kind), volume: s.volume }
   })
 
-  // 恢复全局会话状态：lastWorkdir 供新建会话作默认工作区；
+  // 恢复全局智能体状态：lastWorkdir 供新建智能体作默认工作区；
   // agents store 清单供聊天组件查元数据
   try {
     await getWorkspacePath()
@@ -330,7 +330,7 @@ onMounted(async () => {
   // 不阻塞任何启动流程——它只是浮层，数据侧照旧自己拉。
   void useOnboardingStore().maybeOpen()
 
-  // Cmd+N 的目的地（会话类别在哪）在这里预先解析一次；冷启动早期按键也会在 run 里兜底解析。
+  // Cmd+N 的目的地（智能体类别在哪）在这里预先解析一次；冷启动早期按键也会在 run 里兜底解析。
   ensureAgentMountDir()
     .then((dir) => {
       agentDir.value = dir

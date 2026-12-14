@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // 与 T2/T3 的分工：那两个用例验的是「工具回路怎么走」，本用例验的是**插件从哪来**——
 // 插件目录与 `PLUGIN.yml` 都不是夹具预置的，而是这一次跑起来才由容器装配出来的。
 //
-// 读法（用户如何看到就如何读）：工具回路经**会话实时面**起一轮（`cli.send` +
+// 读法（用户如何看到就如何读）：工具回路经**智能体实时面**起一轮（`cli.send` +
 // `helpers.sendAndSettle`），转写经**生产读出口**（`vdfs.read`，与前端加载历史同一
 // 出口）；插件 manifest / 工作目录文件是用户可见资产，照读。
 import { join } from 'node:path';
@@ -31,7 +31,7 @@ import {
 /** 构造者声明的必需插件（`home::SYSTEM_PLUGINS`）中的一组代表 */
 const REQUIRED_PLUGINS = ['agent', 'local', 'mcp', 'model', 'skill', 'vdfs', 'memory'];
 
-/** 第一轮（装配前）的会话 id；第二轮（停用 local 后）换一个，两轮各自从零开始 */
+/** 第一轮（装配前）的智能体 id；第二轮（停用 local 后）换一个，两轮各自从零开始 */
 const SID_ON = 'e2e-t17';
 const SID_OFF = 'e2e-t17-b';
 
@@ -126,7 +126,7 @@ export default defineCase(
         await llm.reset();
 
         // ⑤ 停用后重启进程（插件树在装配期定型，运行期改配置不生效 ⇒ 与 T20/T21 同一手法），
-        //    换一个会话跑同一句话：工具清单里 local 提供的那些应消失。
+        //    换一个智能体跑同一句话：工具清单里 local 提供的那些应消失。
         //    这一轮只断言 LLM 请求包（工具清单），不需要实时面——用普通长活 CLI 即可。
         sub.close();
         cli.stop();

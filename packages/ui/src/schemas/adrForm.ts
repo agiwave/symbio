@@ -2,7 +2,7 @@
  * VDFS `ext = form` 的**宿主方言**（前端侧类型契约）
  *
  * 与后端对齐：详情定义由 provider 的 `detail_definition` 产出，随 `AdrNode.schema`
- * **原样透传**到前端（VDFS 不解释其内容）。规范：../../../../docs/003-design/009-VDFS规范.md。
+ * **原样透传**到前端（VDFS 不解释其内容）。规范：../../../../docs/003-design/009-资源树规范.md。
  *
  * **本文件是数据契约层：零组件知识**（不得导入任何 Vue 组件）。
  * 渲染它的是 `components/adr/DetailForm.vue`。
@@ -348,9 +348,9 @@ export function evalDetailCondition(
 /**
  * 机制条件作用域：**只有** `is_existing` 一个键。
  *
- * 详情定义的动作可用 `when` 区分「已落盘 / 草稿」（agent 的「导入整包」、会话的
+ * 详情定义的动作可用 `when` 区分「已落盘 / 草稿」（agent 的「导入整包」、智能体的
  * 「进入下一级」用的都是它）。纵向表单（`DetailForm`）的求值作用域是**字段模型**
- * （外加 `is_default` / `cap.*`）；而自定义渲染器（如会话聊天工作区）手上没有字段
+ * （外加 `is_default` / `cap.*`）；而自定义渲染器（如智能体聊天工作区）手上没有字段
  * 模型，只有节点——两者的公共部分就是这一个键，故单独给出，避免各自拼一份。
  */
 export function mechanismDetailValueOf(isExisting: boolean): (key: string) => unknown {
@@ -391,7 +391,7 @@ export function projectDetailActions(
  * 不出现——它们本会被后端拒绝，摆出来只是给用户一个必然失败、又没有说明原因的
  * 按钮。
  *
- * 与 [`projectDetailActions`] 收在同一处的理由也一样：会话与群聊两个工作区渲染器
+ * 与 [`projectDetailActions`] 收在同一处的理由也一样：智能体与群聊两个工作区渲染器
  * 都要这条规则，各写一遍必然漂移，而漂移的表现是**同一个只读节点在两种详情里
  * 给出两种能力**（一处还留着「删除」）——不报错，只不一致。
  */
@@ -465,7 +465,7 @@ export function compactFieldText(f: DetailField, value: unknown): string {
 /**
  * 节点自述里的动作（后端声明：标题 / 图标 / 条件 / 载荷）。
  *
- * 自定义渲染器（文本 / 只读 / 会话）不再从页面接收「机制动作注入」——按钮就在
+ * 自定义渲染器（文本 / 只读 / 智能体）不再从页面接收「机制动作注入」——按钮就在
  * 节点自己的 `schema.actions` 里（可写节点通常由访问层补「删除」；定义被多处
  * 投递的 provider 自行声明，见后端 `actions::inject_actions`）。本函数是读取它的
  * 唯一点，免得各渲染器各写一份形状判断。

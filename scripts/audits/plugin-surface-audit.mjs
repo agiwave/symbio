@@ -167,7 +167,7 @@ export const WHITELIST_BASELINE = 0
 // 126 → 127（）：能力自持配置之后，插件侧需要一条通用的「本轮快照贡献」声明口。
 // 它满足 §5.1 两条准入：不提任何能力名，且每一条带开关的能力都要用（≥2 条）。
 // 宿主侧读口只有控制面 agent 消费，按 HS-003 不上门面（与 `ViewUnavailable` 同例）。
-// 127 → 128（）：子作用域改名工具要向会话装配交出「(前缀名, 本名)」这一对，
+// 127 → 128（）：子作用域改名工具要向智能体装配交出「(前缀名, 本名)」这一对，
 // 声明面沿用能力表的开放族构造口，门面上只多转出族常量 `SCOPE_TWIN` 一个名字；
 // 读口 `capability_scope_twins` 只有控制面用，按 HS-003 不上门面。两条准入同样成立：
 // 常量不含任何能力名，声明方（agent 子作用域）与读方（agent 装配）是两个消费方，
@@ -180,7 +180,7 @@ export const WHITELIST_BASELINE = 0
 // `GRAMMAR_BASELINE` 的注。这是「把读数改成真的」，不是放宽。
 // 143 → 138（``）：一次往返的**产物**五个名字（`RoundOutput` / `RoundToolCallInfo` /
 // `ModelFinishReason` / `ModelUsage` / `ModelSpend`）退回 model 插件——`port.model` 之后
-// 会话侧读的是事实键（`usage` / `spend` / `reason`），全仓没有第二个读者，它们不再是
+// 智能体侧读的是事实键（`usage` / `spend` / `reason`），全仓没有第二个读者，它们不再是
 // 跨插件词汇。留下的请求侧（`PromptMessage` / `PromptToolCall`）与 `dialog` 的三个消费方
 // 没变，所以这是一个**净减**，不是搬分支。
 // 138 → 131（``）：按「谁在用」压缩——`fact_source` 登记面五条的唯一插件消费方
@@ -205,8 +205,8 @@ export const WHITELIST_BASELINE = 0
 // 107 → 108（``）：`TOOL_NODE_ID`（工具卡在转写里的节点地址键）入 SDK 面——
 // §5.1 两条准入逐条过（不提能力名 ∧ tool 写 / agent 读两个插件用），裁决见
 // `003-design/023` 的 。
-// 108 → 109（``）：`AGENT_DIR`（会话级插件数据目录键）入 SDK 面——不提能力名，
-// 会话插件写 / memory 插件读两个消费方，裁决见 `003-design/018` 的 。
+// 108 → 109（``）：`AGENT_DIR`（智能体级插件数据目录键）入 SDK 面——不提能力名，
+// 智能体插件写 / memory 插件读两个消费方，裁决见 `003-design/018` 的 。
 // 109 → 112（``）：三条作用域存储键 `AGENT_VDFS` / `WORKSPACE_VDFS` /
 // `AGENT_VDFS` 入 SDK 面——值是进程内 `DynVdfsProvider`，不提能力名；宿主三处
 // 注入写，memory / tool / local / skill 四个插件读（远超两条准入）。裁决见
@@ -218,11 +218,11 @@ export const WHITELIST_BASELINE = 0
 // 入 SDK 面——§5.1 两条准入逐条过：不提能力名（SandboxFace / SandboxFact / SANDBOX /
 // sandbox_* 全是中性机制词汇），≥2 条能力要用（发布方 sandbox 插件 + 拦截消费方 tool +
 // 查询消费方 shell 工具，远超两条）。裁决见 `003-design/058` 的 。
-// 112 → 113（`` 裁决 B 前端闭环）：`SANDBOX_ID`（会话选中的沙箱档案 id，值类型
+// 112 → 113（`` 裁决 B 前端闭环）：`SANDBOX_ID`（智能体选中的沙箱档案 id，值类型
 // String）入 SDK 面——§5.1 两条准入逐条过：不提能力名（中性机制词汇），消费方跨
 // agent（写入 metadata / DriveTarget）与 sandbox（traverse 里按 id 选档）两个插件。
 // 智能体选项栏由 sandbox 插件贡献字段，前端零业务改动。裁决见 `003-design/058` 。
-// 智能体身份三键（实例 id / 物理目录 / 会话视图）与工作区视图键收敛为一个 `AGENT_KEY`
+// 智能体身份三键（实例 id / 物理目录 / 智能体视图）与工作区视图键收敛为一个 `AGENT_KEY`
 // （值 `AgentHome` = 智能体地址 + 双视图），净 **−3**：新增 `AgentHome` / `AGENT_KEY` /
 // `agent_home_of` / `agent_id_in` 四条，退掉旧的 id / 目录 / 两个视图四条门面转出。
 // 地址即身份——插件不再分别取「id」「目录」「provider」；消费方跨 agent / memory /
@@ -276,7 +276,7 @@ export const WHITELIST_BASELINE = 0
 // 仍用 `TRUSTED_VDFS_WRITE`（agent 内部直连平台键，不经门面）。消费方：vdfs（工具面
 // 设窄凭据）+ agent（属主守卫读凭据）两个插件；E-009 禁扩展层直连平台、HS-001 禁源码
 // `symbio_platform::`，门面是唯一合法通道。键本身不提能力名（中性机制词汇），过 §5.1 两条准入。
-// 清除条件：会话创建守卫改用与凭据无关的判定（如纯 `VdfsCaller` + 请求形状）时，
+// 清除条件：智能体创建守卫改用与凭据无关的判定（如纯 `VdfsCaller` + 请求形状）时，
 // 该键随守卫一起从门面撤掉。
 export const SDK_BASELINE = 111
 
@@ -324,7 +324,7 @@ export const SDK_BASELINE = 111
 // hook_fire / model_project_tools），`chat_room` 与 `model_tools` 退役；
 // 类型集合与消费方未变，只是把已有动作各自归位。
 // 58 → 59（chat.join 跨插件邀请）：agent 的 chat_members 与 chat owner 共用加入动作，
-// 请求只含 principal_adr；按 DE-061 §2 一动作一契约，不把该形状留在调用方私有模块。
+// 请求只含 principal_adr；按 DE-009-资源树规范 §6.2 一动作一契约，不把该形状留在调用方私有模块。
 // 59 → 58（成员关系回归标准动作）：加入 = 向 `<房间>/members` 写主体地址，退出 = 删除
 // 成员地址，`chat_join` 契约模块随专用动作一并退役；调用方改发 `vdfs_write` / `vdfs_delete`。
 // 58 → 56（读游标回归标准资源）：`chat.watermark.read` / `chat.watermark.write` 退役，

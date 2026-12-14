@@ -2,7 +2,7 @@
 //!
 //! ## 为什么它住在这里
 //!
-//! 把它放进内核的理由是「会话引擎与 model 插件之间唯一的模型契约」。那个理由
+//! 把它放进内核的理由是「智能体引擎与 model 插件之间唯一的模型契约」。那个理由
 //! 描述的是一个**不存在的形状**：
 //!
 //! - 环（`symbio-plugin-loop`）从不认这个 trait。它按端口名 `model` 取一行，
@@ -40,14 +40,14 @@ use symbio_plugin_api::{CapabilityMeta, ExecEnv, PluginError};
 
 /// 单次往返的运行期环境（执行体装配，实现体按需消费；DE-066 §3）。
 ///
-/// 两项都来自**会话事实**而不是 provider 配置：CLI 侧会话续谈按智能体会话隔离
-/// （`model.cli_session` 事实），工作目录属于会话（`agent.config` 的 `workdir` 键）。
+/// 两项都来自**智能体事实**而不是 provider 配置：CLI 侧会话续谈按智能体隔离
+/// （`model.cli_session` 事实），工作目录属于智能体（`agent.config` 的 `workdir` 键）。
 /// `http` 型实现体两者都不读。
 #[derive(Debug, Default, Clone)]
 pub struct RoundRuntime {
     /// CLI 侧会话 id（`-r` 续谈）；`None` = 首轮自选新会话。
     pub cli_session: Option<String>,
-    /// 本会话的工作目录；`None` = 不设置（继承宿主 cwd）。
+    /// 本智能体的工作目录；`None` = 不设置（继承宿主 cwd）。
     pub workdir: Option<String>,
 }
 
@@ -92,7 +92,7 @@ pub trait ModelProvider: Send + Sync {
     /// 入方向读中止。模型执行不被路由，因此没有 `ctx` 入参。
     ///
     /// 本实现是否维护 CLI 侧会话（`stdio` 型为 true）：执行体据此决定要不要
-    /// 读回 / 落 `model.cli_session` 事实。默认 false——`http` 型无会话可续。
+    /// 读回 / 落 `model.cli_session` 事实。默认 false——`http` 型无 CLI 会话可续。
     fn cli_session_enabled(&self) -> bool {
         false
     }
@@ -100,7 +100,7 @@ pub trait ModelProvider: Send + Sync {
     /// `aliases` 是装配期算好的「canonical → wire」别名表：下行 tools 清单
     /// 按它取模型侧名字，四个协议只读同一份数据、不再各自做字符集投影。
     ///
-    /// `runtime` 是本次往返的运行期环境（CLI 会话 id 与会话工作目录，见
+    /// `runtime` 是本次往返的运行期环境（CLI 智能体 id 与智能体工作目录，见
     /// [`RoundRuntime`]）；协议无关的字段由实现体自行决定读不读。
     #[allow(clippy::too_many_arguments)] // 参数各属一次往返的构成面（请求内容 / 工具 / 别名 / 根身份 / 运行期 / 执行环境），归结构体只多一层装配
     async fn round_trip(

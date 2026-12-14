@@ -8,7 +8,7 @@
 //! ## 新建类型名为什么由 CLI 自持
 //!
 //! `AGENT_CREATE_EXT` 是 agent owner 在挂载点 `new_type.ext` 上声明的**资源类型词**，
-//! 不是地址段，也不用于拼地址。CLI 用它从虚拟根清单里发现可创建会话的挂载目录；
+//! 不是地址段，也不用于拼地址。CLI 用它从虚拟根清单里发现可创建智能体的挂载目录；
 //! 实际创建地址与新智能体地址都来自服务端回执。
 
 use serde_json::Value;
@@ -17,19 +17,19 @@ use symbio_platform::kernel::chat::chat_node::{ChatNode, MessageContent, NodeSta
 /// 智能体挂载点声明的新建资源类型词（`VdfsNewType.ext`）。
 pub(crate) const AGENT_CREATE_EXT: &str = "agent";
 
-/// 会话投递动作（`message.post`）。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
+/// 智能体投递动作（`message.post`）。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
 ///
 /// **值来自契约层**，CLI 不抄动作名：抄一份就多一个「后端改了名、CLI 静默发旧词」
 /// 的窗口，而那条窗口只在运行期表现为「消息发不进去」。
 pub(crate) use symbio_platform::contract::message_post::ACTION_KEY as MESSAGE_POST;
 
-/// 会话读数动作（原 `agent/stats` 路由）：地址 + 动作，调用方只持有 adr。
+/// 智能体读数动作（原 `agent/stats` 路由）：地址 + 动作，调用方只持有 adr。
 pub(crate) const AGENT_STATS: &str = "agent.stats";
 
 /// 智能体运行态中「本轮被中止」的 `outcome` 取值。
 pub(crate) const OUTCOME_ABORTED: &str = "aborted";
 
-/// 无人值守运行模式（会话 metadata 的 `mode` 取值）。
+/// 无人值守运行模式（智能体 metadata 的 `mode` 取值）。
 ///
 /// 默认值由 `args.rs` 引用本常量，而不是各写一份字面量。
 pub(crate) const MODE_AUTO: &str = "auto";

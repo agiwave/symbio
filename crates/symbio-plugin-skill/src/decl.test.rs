@@ -25,7 +25,7 @@ use symbio_plugin_api::{Entity, Event, EventDecl, FactDecl, PluginDeclarations, 
 /// loop 拥有的事实格（本二进制不链接它 ⇒ 夹具补格位与载荷字段）。
 const HARNESS_EVENTS: &[EventDecl] = &[
     EventDecl::new(EVENT_MEMORY_ENCODED, (Entity::Memory, Verb::Opened)),
-    // `agent.config` 的格位夹具：完整进程由会话插件交（ 移交时格位 /
+    // `agent.config` 的格位夹具：完整进程由智能体插件交（ 移交时格位 /
     // 载荷原样照抄），本二进制不链接它 ⇒ `skill.compile_switch` 读它会报
     // `UnknownFact`。它只有事件格位、没有事实声明 ⇒ 视图 reads 冻结为
     // assertion read，字段形状无从校验也不必校验。
@@ -412,7 +412,7 @@ fn the_ledger_honours_as_of() {
     assert_eq!(calibration_ledger(&events, 5)["sk-1"].fallbacks, 1);
 }
 
-/// 视图交出的形状（会话统计的校准列按它排版）：键字典序、每条带 `skill_id`，
+/// 视图交出的形状（智能体统计的校准列按它排版）：键字典序、每条带 `skill_id`，
 /// 没判过任何技能 ⇒ `{ by_skill: {} }` 而不是缺列。
 #[test]
 fn the_calibration_view_emits_the_ledger_in_key_order() {
@@ -433,7 +433,7 @@ fn the_calibration_view_emits_the_ledger_in_key_order() {
     assert_eq!(
         calibration_ledger_view(&[], i64::MAX),
         serde_json::json!({ "by_skill": {} }),
-        "没编过技能的会话读成有据的空"
+        "没编过技能的智能体读成有据的空"
     );
 }
 

@@ -34,7 +34,7 @@
  * | E-007 | 插件不得按**强引用**持有兄弟插件实例（`Arc<dyn Plugin>` 字段）  | 跨插件调用必须经 `ctx.parent()` 走容器；按值持有会绕过地址分发、并在插件重建后钉住旧实例（`telegram` 的 `llm_plugin` 就是这么烂掉的） |
  * | E-008 | 文档里标了 `<!-- vocab:PREFIX_ -->` 的**词表行**必须与代码常量逐字一致 | 闭集的第二份真相常驻文档：`013-vdfs.md` 的 status 行曾一直写 `error`，而代码早已改名为 `failed`——漂移会从文档**流回**代码 |
  * | E-009 | 插件依赖边闭集：**`[dependencies]` 的 `symbio-*` 按身份分档——扩展层只许 `plugin-api` / `providers` / `http`（+ 第三方），控制面（`loop` / `agent`）另许平台 `symbio-platform`**；兄弟插件、`symbio` 宿主门面（只许 dev）、`include!`/`#[path]` 跨 crate、源码 `symbio_plugin_<兄弟>` 一律禁，**测试代码同样判**；没有例外 | 「插件之间互不可见」是架构公理，但它的**载体换过一次而判据没跟**。拆 crate 前兄弟插件是同 crate 的私有模块，`crate::plugins::web` 编得过；拆 crate（）后能让插件互可见的唯一动作是加一行依赖，而旧实现从不读清单 ⇒ 本条曾**静默空转**。现判六条通路：清单闭集（含 `alias = { package }` 改名与 `.workspace = true` 继承两种绕法；扩展层直连 `symbio-platform` 同样红——共享语法走门面的语法导出，``）· 源码裸 `symbio_plugin_<x>` · 旧路径兜底 · `symbio` 宿主门面（`pub use` 全部插件，只许 dev）· `include!`/`#[path]`（不需要依赖也能搬源码）· `symbio-providers` 的三条准入条件（自身不依赖插件 / 不含端口名 / 不含业务事实名）。控制面直连平台的符号量**不记账**（：原 `plugin-agent-sdk` 冻结账与 `agent-retire-audit` 一并退役，其两条单槽登记绊线改住 `facts-boundary-audit` 的 FB-003 / FB-004） |
- * | E-013 | `crates/symbio-providers/src/orchestrator/**` 的 import 根 ⊆ 闭族（core 端口 / 通用库 / 自身 `super` / owner 声明表 / owner 自己的折叠），**测试同样判** | 驱动器片跨墙只准用 [ §4](../../docs/003-design/001-核心架构.md "DE-001-核心架构") 的闭族通货：宿主机制面 `symbio_platform::sdk::` + 封闭语法 `symbio_platform::kernel::` + 通用库 + crate 根日志/工厂宏 + 本插件自己的模块根。它一旦 import 会话模块（或任何兄弟插件），切片就退回「搬家」：卸载 loop 时编译面仍钉着智能体内部类型。E-009 已拦兄弟插件的全部依赖通路（清单 / 源码 / 宿主门面），但拦不住 `crate::providers` / 第三方 crate 这类**族外根**；本条把闭族写成枚举白名单，族外新增必须先回到  §4 论证「它代表哪条事实，或哪个方向的世界端口」 |
+ * | E-013 | `crates/symbio-providers/src/orchestrator/**` 的 import 根 ⊆ 闭族（core 端口 / 通用库 / 自身 `super` / owner 声明表 / owner 自己的折叠），**测试同样判** | 驱动器片跨墙只准用 [ §4](../../docs/003-design/001-核心架构.md "DE-001-核心架构") 的闭族通货：宿主机制面 `symbio_platform::sdk::` + 封闭语法 `symbio_platform::kernel::` + 通用库 + crate 根日志/工厂宏 + 本插件自己的模块根。它一旦 import 智能体模块（或任何兄弟插件），切片就退回「搬家」：卸载 loop 时编译面仍钉着智能体内部类型。E-009 已拦兄弟插件的全部依赖通路（清单 / 源码 / 宿主门面），但拦不住 `crate::providers` / 第三方 crate 这类**族外根**；本条把闭族写成枚举白名单，族外新增必须先回到  §4 论证「它代表哪条事实，或哪个方向的世界端口」 |
  * | E-011 | 纯配置挂载点插件不得手写 `impl VdfsProvider`                    | 「挂载根 = 一份配置文档」的插件（`CONFIG_MOUNT_PLUGINS`）四动作 dispatch 骨架逐字相同，机制侧已提供唯一实现（`symbio_platform::sdk::PluginConfigMount` 的泛型 blanket impl）。手写一份 = 把同一段语义复制出去：四份副本改一条错误文案要改四处，新增插件「记得抄对每条分支」是纯人肉负担。本条与行数棘轮互补——棘轮在**事后**度量规模，本条在**事前**禁止把已收口的语义再摊开 |
  * | E-012 | `ROUTE_*` 常量：**名**去掉前缀后逐字等于**值**的大写，且**值**必须是真实分发目标 | 名字与值分叉 ⇒ 照名字拼出的地址不存在；值不在 `route()` 的分支也不在 `VDFS_OPS` ⇒ 登记的是一条没人能到达的地址（`AGENT_CHAT` 就是这个形态）。E-005 判「引用」不判「定义」，这两条此前无守卫，而 `route.rs` 的文档还声称有 |
  * | E-015 | 每份插件 crate 必须有 `README.md`（能力包的自述页） | 它不是一个「可有可无的文档」：`docs/004-ref/006-当前事实表.md` 的插件表有一列直接渲染「有 / **缺**」，而那一列长期挂着六个 `缺` 且没有任何判据会红——手册页缺失是**读者**的失败，不是作者的失败，所以它只能靠机制拦。README 还承载 E-006（路由权威清单）与 AO-005（兄弟插件地址）两处判据的输入面 |
@@ -149,7 +149,7 @@ const isCode = (p) => p.endsWith('.rs') || p.endsWith('.ts') || p.endsWith('.vue
  * 测试文件：**生产地址规则不适用于它们**。
  *
  * 测试会**故意**写出不存在的路径来验证 `NotFound`（`work/plugin.test.rs` 的
- * `work/whatever`）、用假会话 id 当路径片段（`agents.spec.ts` 的 `agent/s9`）、
+ * `work/whatever`）、用假智能体 id 当路径片段（`agents.spec.ts` 的 `agent/s9`）、
  * 或给假插件塞路径。把这些当违规会逼出一堆豁免注释——而一个靠豁免活着的守卫
  * 等于没有守卫（`mechanism-audit` 文件头有同一段论证）。
  *
@@ -1216,10 +1216,10 @@ for (const abs of codeFiles) {
 //   ② `use <外部根>::` 只许通用库。清单是**闭集**：新增一个根必须回到  §4
 //      回答「它代表哪条事实，或哪个方向的世界端口」——答不出即族外。
 //
-// 测试同样判（与 E-009 同口径）：测试里为了拿一个会话侧类型而放开 import，正是在
+// 测试同样判（与 E-009 同口径）：测试里为了拿一个智能体侧类型而放开 import，正是在
 // 拆「loop 可独立卸载」这条判据。唯一测试豁免是 `crate::providers::DefaultToolVisitor`
 // （`providers` 是「被多个插件模块公用」的实现层，测试拿它当工具清单的默认收集器，
-// 不携带会话状态）。生产文件用它是违规。
+// 不携带智能体状态）。生产文件用它是违规。
 const LOOP_DIR = 'crates/symbio-providers/src/orchestrator'
 const LOOP_ALLOWED_CRATE_ROOTS = new Set([
   // 旧 core 的 crate 根曾在这里： 把它 crate 化、 直接删掉了 crate，
@@ -1289,7 +1289,7 @@ const LOOP_ALLOWED_EXTERNAL_ROOTS = new Set([
   //    万一」——真回来时旧 crate 名会在 HS-001 / HS-005 上先红。
   'symbio_plugin_api', // 跨插件地址常量与钩子助手（原 `crate::routes` / `crate::hooks`）
   // 仅测试豁免：`symbio_providers` 是「被多个插件模块公用」的实现层，测试拿它当
-  // 工具清单的默认收集器，不携带会话状态（原 `crate::providers` 的同一条豁免）。
+  // 工具清单的默认收集器，不携带智能体状态（原 `crate::providers` 的同一条豁免）。
   'symbio_providers',
   'std',
   'core',
@@ -1489,7 +1489,7 @@ for (const abs of ROUTE_AUTHORITY_FILES) {
 // ── E-008：文档标了 `<!-- vocab:PREFIX_ -->` 的词表行必须与代码常量逐字一致 ──
 //
 // 为什么需要：词表是**闭集**，而闭集的第二份真相最常驻在文档里。真实事故：
-// `docs/003-design/009-VDFS规范.md` §3.2 的 status 行一直写 `error`，而代码早已把该词改名为
+// `docs/003-design/009-资源树规范.md` §3.2 的 status 行一直写 `error`，而代码早已把该词改名为
 // `failed`（理由见 `vdfs/words.rs::VDFS_STATUS_FAILED`）——两边各说各话，没有任何
 // 测试因此变红。而人读文档写的代码会照 `error` 写，于是漂移**从文档流回代码**
 //（`schemas/options.rs` 里那枚 `OPTION_STATUS_ERROR = "error"` 就是这么活下来的；

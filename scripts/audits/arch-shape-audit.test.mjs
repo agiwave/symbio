@@ -524,7 +524,7 @@ test('CS-008：首段不在 `Entity` 闭集里的点分串 ⇒ 不红（闸靠�
 })
 
 test('CS-008：契约模块的 `ACTION_KEY` 常量定义 ⇒ 不红（声明不是折叠点）', () => {
-  // 动作名的 owner 就是契约模块（DE-061）。`message` 恰好是 `Entity` 变体，
+  // 动作名的 owner 就是契约模块（DE-009-资源树规范 §6.2）。`message` 恰好是 `Entity` 变体，
   // 若按字面量一刀切，`message.post` 只能靠改名才能过闸。
   const src = 'pub const ACTION_KEY: &str = "message.post";\n'
   const r = audit(core(ONE, { ...vocabWithEntity(['Turn', 'Message']), [CORE_BETA]: src }), {

@@ -1,13 +1,13 @@
 import './_selfrun.mjs';
 // T32 单写者（[DE-001 §5](../../docs/003-design/001-核心架构.md "DE-001-核心架构") 判据）：
-// **两个进程写同一会话** ⇒ 第二个拿到 `NotTheWriter`（可判别的信号），
+// **两个进程写同一智能体** ⇒ 第二个拿到 `NotTheWriter`（可判别的信号），
 // 历史里只有甲的问答。
 //
 // ## 本用例钉的是什么
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 单写者是**跨进程**的（不是进程内 `RwLock`） | 两个真进程、同一会话 |
+// | 单写者是**跨进程**的（不是进程内 `RwLock`） | 两个真进程、同一智能体 |
 // | 第二个写者拿到的是**信号**而不是静默坏格 | 乙进程的退出码 + 输出里的 `NotTheWriter` |
 // | 甲这一轮完整收束 | 甲的退出码 + stdout 里的答复 |
 // | 被拒的写**没有**进历史 | 两进程退出后起长活 CLI 经读出口读回：只有甲的问答，乙的话不在 |
@@ -21,9 +21,9 @@ import './_selfrun.mjs';
 //
 // 判据要成立，两个写者的写窗口必须真的重叠。若甲在乙启动前就跑完，乙会正常接手
 // （这是合法的顺序轮），用例就变成在断言「不重叠时不会冲突」——什么都没证。
-// 因此甲的场景用 `chunkDelayMs` 把一轮拉长到 ~10 秒：甲开轮时取会话事实源的句柄，
+// 因此甲的场景用 `chunkDelayMs` 把一轮拉长到 ~10 秒：甲开轮时取智能体事实源的句柄，
 // 写者令牌随之持住（[`store/facts.rs`](../../crates/symbio-plugin-agent/src/store/facts.rs)
-// 的句柄按会话缓存），足够乙从冷启动走到自己的 `append`。
+// 的句柄按智能体缓存），足够乙从冷启动走到自己的 `append`。
 //
 // 余量怎么定的：实测乙从 `spawn` 到失败退出约 3 秒（本用例整轮 11 秒、其中甲的
 // 窗口 8 秒），10 秒窗口留了 3 倍余量。**这个余量是本用例唯一的时序假设**——
@@ -56,7 +56,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id（两个进程共用同一个） */
+/** 本用例的智能体 id（两个进程共用同一个） */
 const AID = 'e2e-t32';
 
 const TEXT_A = '甲进程的第一句话';
@@ -94,7 +94,7 @@ function spawnCli({ homedir, workdir, modelAdr, agentAdr, message }) {
 }
 
 export default defineCase(
-  'T32 单写者：两个进程写同一会话 ⇒ 第二个被写者令牌拒写（NotTheWriter），历史里只有甲的问答',
+  'T32 单写者：两个进程写同一智能体 ⇒ 第二个被写者令牌拒写（NotTheWriter），历史里只有甲的问答',
   async () => {
     const llm = await new MockLlm([
       // 甲：慢轮——把写者令牌按住 ~10 秒（2 个 SSE 事件 × 5000ms）。
@@ -132,7 +132,7 @@ export default defineCase(
         timeoutMs: 60_000,
       });
 
-      // ── 乙上：同一会话、另一个进程。此刻令牌在甲手里 ⇒ 乙应被拒 ──
+      // ── 乙上：同一智能体、另一个进程。此刻令牌在甲手里 ⇒ 乙应被拒 ──
       const b = spawnCli({ ...base, agentAdr: agentAdr(AID), message: TEXT_B });
       const bCode = await b.done;
       const aCode = await a.done;
@@ -153,7 +153,7 @@ export default defineCase(
       );
 
       // ── 证据 ③：两进程都退出后，经**生产读出口**读回历史——被拒的写没进去 ──
-      // 起一个长活 CLI（同 homedir 同会话）读智能体叶子（`vdfs.read`，与前端加载
+      // 起一个长活 CLI（同 homedir 同智能体）读智能体叶子（`vdfs.read`，与前端加载
       // 历史同一出口）：只有甲的问答在；乙的那句话一个字都不在。
       // 存储层不变量（seq 连续 / 事件号唯一）由 `wal.test.rs` 的单测系守住。
       const api = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });

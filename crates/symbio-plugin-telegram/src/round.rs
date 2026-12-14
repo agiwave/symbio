@@ -1,4 +1,4 @@
-//! 一次会话轮次：**入队 → 收实时面 → 取最终答复**——telegram 调用会话的唯一路径。
+//! 一次智能体轮次：**入队 → 收实时面 → 取最终答复**——telegram 调用智能体的唯一路径。
 //!
 //! ## 为什么不是 `agent/chat/send`
 //!
@@ -10,29 +10,29 @@
 //! §4.9），后随实时面下沉 VDFS而回归。
 //!
 //! 现在走**地址面**，答复从**实时面**取回——与 `cli` 和 `agent_run` 的转播桥
-//! 同一条通道（「会话实时面只有一条」）：
+//! 同一条通道（「智能体实时面只有一条」）：
 //!
 //! ```text
 //! vdfs.read（空地址）          → 根地址
-//! vdfs.write <会话>            → 建会话 / 落运行选项（一次写就是 upsert）
-//! 订阅总线（作用域 = 会话父目录）  → 开实时面（订阅即投递，且**先于投递**以免丢首帧）
-//! message.post <会话>          → 用户消息入队
+//! vdfs.write <智能体>            → 建智能体 / 落运行选项（一次写就是 upsert）
+//! 订阅总线（作用域 = 智能体父目录）  → 开实时面（订阅即投递，且**先于投递**以免丢首帧）
+//! message.post <智能体>          → 用户消息入队
 //! 收帧 …… 智能体节点离开 working  → 本轮结束的唯一判据
 //! ```
 //!
-//! ## 运行选项为什么写成会话 metadata
+//! ## 运行选项为什么写成智能体 metadata
 //!
 //! 投递走的是 `agent_chat::Request::default()`——**投递不承载运行选项**
-//! 因此「telegram 统一走 auto 模式」这条通道策略只能先落成**会话属性**，
+//! 因此「telegram 统一走 auto 模式」这条通道策略只能先落成**智能体属性**，
 //! 而不是随每条消息携带。落法与 `cli` 的 `ensure_agent` 同款：一次带 `create`
-//! 意图的 `vdfs.write` 同时覆盖「新建会话」与「改元数据」两种情形。
+//! 意图的 `vdfs.write` 同时覆盖「新建智能体」与「改元数据」两种情形。
 //!
 //! ## 为什么没有与另两个消费方共用一份
 //!
 //! | 消费方 | 拿帧做什么 |
 //! |---|---|
 //! | `apps/cli/src/client.rs` | 逐帧**渲染**（增量 / 状态提示 / 重同步） |
-//! | owner 插件的转发位 | **翻译并转发**进父会话视图（锚定 / 改角色） |
+//! | owner 插件的转发位 | **翻译并转发**进父智能体视图（锚定 / 改角色） |
 //! | 本文件 | **只攒最终正文**——不渲染、不翻译、不转发 |
 //!
 //! 三者共有的只是上面那段协议舞步；帧语义各不相同，抽成一份反而要把三种行为
@@ -61,25 +61,25 @@ use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_write;
 
-/// telegram 通道的会话工作目录。接入的是无人值守通道，进程的工作目录就是它的
-/// 会话根——与旧实现 `sub_ctx.set(WORKDIR, ".")` 逐字一致。
+/// telegram 通道的智能体工作目录。接入的是无人值守通道，进程的工作目录就是它的
+/// 智能体根——与旧实现 `sub_ctx.set(WORKDIR, ".")` 逐字一致。
 const CHANNEL_WORKDIR: &str = ".";
 
-/// telegram 通道的会话模式：无人值守，交互式工具应返回友好错误由 LLM 自行决策，
+/// telegram 通道的智能体模式：无人值守，交互式工具应返回友好错误由 LLM 自行决策，
 /// 不产 `user_prompt` 阻塞等用户（与旧实现的 `mode: Some("auto")` 同一意图）。
 const CHANNEL_MODE: &str = "auto";
 
 /// 一轮的结局。
 ///
 /// 三态而不是 `Result`：**「本轮以错误结束」与「实时面没接上」是两件事**——前者是
-/// 会话跑完给出的结论（用户该看到那句话），后者是本插件自己没接上（该留下运维痕迹）。
+/// 智能体跑完给出的结论（用户该看到那句话），后者是本插件自己没接上（该留下运维痕迹）。
 /// 压成 `Err(String)` 之后调用方无从区分，只能二选一地把两类原因讲成一种。
 pub(super) enum RoundOutcome {
     /// 本轮正常收尾。`text` 是最后一条**已完成**的助手正文（可能为空串）。
     Replied(String),
     /// 本轮以错误结束：`error` 取自智能体节点。
     Failed(String),
-    /// 地址面 / 实时面本身出错（会话没跑起来）。
+    /// 地址面 / 实时面本身出错（智能体没跑起来）。
     Broken(String),
 }
 
@@ -105,8 +105,8 @@ pub(super) async fn run_turn(
         symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID_AGENT}/{agent_name}"));
 
     // ── ② 建智能体 / 落运行选项 ──
-    // 这一步**不可省**：收件箱的写入要求会话已存在（provider 的 `agent_of`），
-    // 而新建会话最自然的写法正是「带 create 意图写一次 metadata」。
+    // 这一步**不可省**：收件箱的写入要求智能体已存在（provider 的 `agent_of`），
+    // 而新建智能体最自然的写法正是「带 create 意图写一次 metadata」。
     let meta =
         json!({ "metadata": { "mode": CHANNEL_MODE, "workdir": CHANNEL_WORKDIR } }).to_string();
     if let Err(e) = route_json(
@@ -159,12 +159,12 @@ pub(super) async fn run_turn(
     let outcome = loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            break RoundOutcome::Broken("等待会话响应超时".to_string());
+            break RoundOutcome::Broken("等待智能体响应超时".to_string());
         }
         let frame = match tokio::time::timeout(left, bus_rx.recv()).await {
-            // 超时：会话没在本插件的等待窗口内收尾。可能仍在跑（长工具调用），
+            // 超时：智能体没在本插件的等待窗口内收尾。可能仍在跑（长工具调用），
             // 但调用方需要一个答复，如实报出来比无限等下去好。
-            Err(_) => break RoundOutcome::Broken("等待会话响应超时".to_string()),
+            Err(_) => break RoundOutcome::Broken("等待智能体响应超时".to_string()),
             Ok(None) => break RoundOutcome::Broken("实时面已关闭".to_string()),
             Ok(Some(f)) => f,
         };
@@ -197,7 +197,7 @@ pub(super) async fn run_turn(
             continue;
         }
 
-        // ② 消息节点自身：`<会话>/message/<mid>`——身份在地址末段。
+        // ② 消息节点自身：`<智能体>/message/<mid>`——身份在地址末段。
         if let Some(mut m) = message_at(&agent_addr, &change) {
             // 窄增量撞上未知身份（订阅晚于流开始，或中间漏过帧）⇒ 回读基线，
             // 否则前缀会丢。回读是幂等的当前值，与帧到达顺序无关。
@@ -305,10 +305,10 @@ impl Accumulator {
     }
 }
 
-/// 一条变更是否落在**某条消息节点自身**的地址上（`<会话>/message/<mid>`）。
+/// 一条变更是否落在**某条消息节点自身**的地址上（`<智能体>/message/<mid>`）。
 ///
-/// 判据是**地址形状**，不是「路径等于某个目录」：会话容器的统一形状是
-/// `<会话>/<集合段>/<项 id>`，本函数只认「消息」那一段的**项**——集合目录本身、
+/// 判据是**地址形状**，不是「路径等于某个目录」：智能体容器的统一形状是
+/// `<智能体>/<集合段>/<项 id>`，本函数只认「消息」那一段的**项**——集合目录本身、
 /// 更深的层级、别的集合段（收件箱 / 记忆 / 工作目录）都不认（与 `agent_run` 的
 /// 转播桥同一判据，理由见那里：按地址形状认人才能推广到第二类集合）。
 fn message_at(agent_addr: &str, change: &VdfsChange) -> Option<ChatNode> {
@@ -408,7 +408,7 @@ async fn subscribe_bus_frames(
         .map_err(|e| format!("event_bus/subscribe 调用失败: {e}"))?;
     match resp {
         PluginPayload::Agent(channel) => Ok(channel.rx),
-        other => Err(format!("event_bus/subscribe 返回了非会话载荷: {other:?}")),
+        other => Err(format!("event_bus/subscribe 返回了非智能体载荷: {other:?}")),
     }
 }
 

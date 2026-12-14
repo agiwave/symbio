@@ -92,7 +92,7 @@ impl fmt::Display for WorkerError {
                 interrupted,
             } => write!(
                 f,
-                "会话 {agent_addr} 有 {} 条已认领但未完成的请求，必须先核对",
+                "智能体 {agent_addr} 有 {} 条已认领但未完成的请求，必须先核对",
                 interrupted.len()
             ),
         }

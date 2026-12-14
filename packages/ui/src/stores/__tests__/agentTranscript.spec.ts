@@ -1,5 +1,5 @@
 /**
- * 会话转写规则 —— 纯函数单测（node 环境）
+ * 智能体转写规则 —— 纯函数单测（node 环境）
  *
  * 这几条规则原先只能通过「造一个 Pinia store + 喂一串 patch」间接验证，
  * 而它们恰恰是**出错代价最高**的部分：增量落点判错 → 内容重复拼接或倒退；
@@ -153,7 +153,7 @@ describe('hydrateTranscript：快照即权威，整表装载', () => {
     expect(map.c.seq).toBe(9)
   })
 
-  it('还原「等待审批」角标（缩略卡在重开会话后仍正确）', () => {
+  it('还原「等待审批」角标（缩略卡在重开智能体后仍正确）', () => {
     expect(hydrateTranscript([msg({ id: 'a', status: 'waiting_user_action' })], {}).waitingApproval).toBe(
       true,
     )

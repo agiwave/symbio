@@ -17,11 +17,11 @@
         </span>
       </div>
       <div class="header-right">
-        <!-- 本页动作区 = 「变更」+ 会话自有动作（编辑 / 状态 / 进入下一级）+
+        <!-- 本页动作区 = 「变更」+ 智能体自有动作（编辑 / 状态 / 进入下一级）+
              机制动作（删除）。三者**同排、同尺寸、同间距**——它们都是「作用于
              本页」的图标按钮，不该按数据来源分出两种视觉语言。
 
-             变更抽屉开关：本会话改过哪些文件（只读投影的出口）。点行打开的是
+             变更抽屉开关：本智能体改过哪些文件（只读投影的出口）。点行打开的是
              **当前**文件——经既有 VDFS 树，不新建专属页面、不画 diff。
 
              ⚠️ 动作按钮直接排在 `.header-actions` 里，不能把 class 传给
@@ -57,15 +57,15 @@
     <div class="chat-body">
       <template v-if="!hasActive">
         <div class="no-agent">
-          <p class="no-agent-title">未选择会话</p>
-          <p class="no-agent-desc">从左侧选择或创建一个会话开始</p>
+          <p class="no-agent-title">未选择智能体</p>
+          <p class="no-agent-desc">从左侧选择或创建一个智能体开始</p>
         </div>
       </template>
 
       <template v-else-if="loadError">
         <div class="load-error">
           <p class="load-error-icon">⚠</p>
-          <p class="load-error-title">加载会话历史失败</p>
+          <p class="load-error-title">加载智能体历史失败</p>
           <p class="load-error-desc">{{ loadError }}</p>
           <div class="load-error-actions">
             <button class="load-error-btn primary" @click="reloadCurrent">重试</button>
@@ -76,17 +76,17 @@
 
       <template v-else-if="!messagesReady || currentLoadedId !== store.activeAdr">
         <div class="chat-loading">
-          <p>正在加载会话历史…</p>
+          <p>正在加载智能体历史…</p>
           <!-- 没有进度通道（一次往返就是全部），只如实给「已等待 N 秒」；
                时间在动就说明没死，前 3 秒不报时（见 LoadingElapsed）。 -->
           <LoadingElapsed />
-          <p class="chat-loading-hint">会话较长时可能需要十几秒</p>
+          <p class="chat-loading-hint">智能体较长时可能需要十几秒</p>
         </div>
       </template>
 
-      <!-- 没有工作目录也是一段正常的会话：照常打开转写与输入区。
-           工作目录决定的是**文件工具的作用范围**，不是会话能否存在；把它当打开
-           会话的前置条件，会让没有工具区的智能体点开只有「请选择目录」而看不到
+      <!-- 没有工作目录也是一段正常的智能体：照常打开转写与输入区。
+           工作目录决定的是**文件工具的作用范围**，不是智能体能否存在；把它当打开
+           智能体的前置条件，会让没有工具区的智能体点开只有「请选择目录」而看不到
            对话（用户实测）。目录仍可在下方选项栏里随时指定，只是不再挡路。 -->
       <template v-else>
         <div class="chat-with-banner">
@@ -94,7 +94,7 @@
                降级条，明确告诉用户「仅显示新消息」，并能一键重新加载。 -->
           <div v-if="historyDegraded" class="history-degraded" role="status">
             <span class="history-degraded-icon">⚠</span>
-            <span class="history-degraded-text">会话历史未能加载，当前仅显示新消息</span>
+            <span class="history-degraded-text">智能体历史未能加载，当前仅显示新消息</span>
             <button class="history-degraded-btn" :disabled="historyReloading" @click="reloadCurrent">
               {{ historyReloading ? '重试中…' : '重新加载' }}
             </button>
@@ -110,7 +110,7 @@
     </div>
 
     <!-- 变更 = 与「编辑 / 状态」同一种**弹出页面**：整页盖在当前页之上，底层页面
-         （含选中项与会话现场）保持挂载，返回即原处。行由后端排好（路径 / 动作词 /
+         （含选中项与智能体现场）保持挂载，返回即原处。行由后端排好（路径 / 动作词 /
          轮号 / 次数），本文件只做开关、代次守卫与错误上浮；点行把「智能体地址 +
          后端给的相对地址」拼成目标地址交给页面层（渲染器不导航）。 -->
     <Teleport to="body">
@@ -158,7 +158,7 @@ import {
 } from '@/services/agentChanges'
 
 const props = defineProps<{
-  /** 会话动作（如「进入下一级」「删除」），由 Agent ← AdrAgentDetail 从节点定义投影 */
+  /** 智能体动作（如「进入下一级」「删除」），由 Agent ← AdrAgentDetail 从节点定义投影 */
   actions?: DetailAction[]
   /** 与 `actions` 等长且按索引对齐的禁用标记（定义 `disabled_when` 的投影结果） */
   actionDisabled?: boolean[]
@@ -168,7 +168,7 @@ const props = defineProps<{
    * 只读（节点访问位不含 `w`）：不出现输入面，转写照常可读。
    *
    * 由智能体详情按**节点访问位**传入（见 `Agent.vue`），这里不再自己从 store
-   * 推断——节点是这一页的权威来源，且「只读」是机制语义而非会话业务。
+   * 推断——节点是这一页的权威来源，且「只读」是机制语义而非智能体业务。
    */
   readOnly?: boolean
 }>()
@@ -196,7 +196,7 @@ const connection = connectionStatus()
 
 const hasActive = computed(() => !!store.activeAdr)
 
-// 跟踪当前活跃会话的消息是否已经从后端拉取过。
+// 跟踪当前活跃智能体的消息是否已经从后端拉取过。
 // ModelChatPanel 只会在拿到"权威"历史后才挂载，避免：
 // 1) UI 先用本地缓存的中间态（streaming/waiting）渲染，
 // 2) 紧接着被后端的最终态（completed/failed）覆盖的闪烁。
@@ -208,10 +208,10 @@ const historyDegraded = ref(false)
 const historyReloading = ref(false)
 
 /**
- * 会话切换的**代次守卫**（机制唯一实现，见 `useGenerationGuard`）。
+ * 智能体切换的**代次守卫**（机制唯一实现，见 `useGenerationGuard`）。
  *
- * 快速连切会话时，先发出的 `loadMessages` 可能后回来——它会用旧会话的消息
- * 覆盖新会话的界面。取号 → 响应回来比对 → 过期即丢。
+ * 快速连切智能体时，先发出的 `loadMessages` 可能后回来——它会用旧智能体的消息
+ * 覆盖新智能体的界面。取号 → 响应回来比对 → 过期即丢。
  */
 const loadGuard = useGenerationGuard()
 
@@ -225,7 +225,7 @@ watch(
     historyDegraded.value = false
     historyReloading.value = false
     if (id) {
-      // 打开会话 ⇒ 补列一次收件箱（排队中的消息）。补的是**冷启动窗口**：应用起来
+      // 打开智能体 ⇒ 补列一次收件箱（排队中的消息）。补的是**冷启动窗口**：应用起来
       // 之前就排在队里的消息没有入队帧可收（见 `stores/agentInboxSync` 模块头的
       // 「已知代价」）。不 await、也不过守卫：它是可选的可视化，失败只少几个气泡，
       // 转写照旧加载（store 内部已把失败吞成 warn）。
@@ -257,10 +257,10 @@ watch(
 )
 
 /**
- * 重试当前会话的历史加载。
+ * 重试当前智能体的历史加载。
  *
- * 同样过守卫：重试期间用户切走了会话，这次响应不得落地——原先直接读
- * `store.activeAdr`，会把**新会话**标成已加载，而装的其实是旧会话的消息。
+ * 同样过守卫：重试期间用户切走了智能体，这次响应不得落地——原先直接读
+ * `store.activeAdr`，会把**新智能体**标成已加载，而装的其实是旧智能体的消息。
  */
 async function reloadCurrent() {
   const id = store.activeAdr
@@ -292,19 +292,19 @@ function dismissError() {
 
 // ── 变更抽屉 ────────────────────────────────────────────────────────────
 //
-// 读数（上下文水位 / 用量）已经统一收进会话自己的状态页：那是一种可读资源，
+// 读数（上下文水位 / 用量）已经统一收进智能体自己的状态页：那是一种可读资源，
 // 走 VDFS 地址与通用读数渲染器。工作区这里只剩「改过哪些文件」这一份抽屉，
 // 不再有第二个读数出口。
 
 const changesOpen = ref(false)
 
-// 变更清单的声明放在会话切换 watch 之前：那个 watch 是 `immediate`，setup 期间
+// 变更清单的声明放在智能体切换 watch 之前：那个 watch 是 `immediate`，setup 期间
 // 就会写它们，晚于它声明会落进暂时性死区。
 const changes = ref<AgentChanges | null>(null)
 const changesLoading = ref(false)
 const changesError = ref<string | null>(null)
 
-// 切会话 ⇒ 旧会话的变更行不能留在新会话的抽屉里。关着时不读——没有消费方，
+// 切智能体 ⇒ 旧智能体的变更行不能留在新智能体的抽屉里。关着时不读——没有消费方，
 // 提前读只是白花一次投影。
 watch(
   () => store.activeAdr,
@@ -337,7 +337,7 @@ watch(changesOpen, (open) => {
   if (open && !changes.value) void loadChanges()
 })
 
-/** 读当前会话的变更清单；失败不静默（空表会被读成「没改过」）。 */
+/** 读当前智能体的变更清单；失败不静默（空表会被读成「没改过」）。 */
 async function loadChanges() {
   const id = store.activeAdr
   if (!id) return

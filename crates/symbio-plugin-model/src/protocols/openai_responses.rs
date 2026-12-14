@@ -214,7 +214,7 @@ impl ModelProtocol for OpenaiResponsesProtocol {
 
     /// 连通性验证：Responses API 的最小请求探测。
     ///
-    /// ping 走独立的轻量请求，而非 `handle_chat_stream` 全量会话路径——
+    /// ping 走独立的轻量请求，而非 `handle_chat_stream` 全量智能体路径——
     /// 与其余三协议保持一致。
     async fn ping(&self, cfg: &ModelProviderConfig) -> Result<(), PluginError> {
         let api_key = cfg.api_key.clone().unwrap_or_default();

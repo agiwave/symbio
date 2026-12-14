@@ -15,8 +15,8 @@
       "rules": [
         "CC-001"
       ],
-      "change": "会话侧 run-turn 旧编排退役；删 `symbio-sdk/src/projection/turnstate.rs` 与 `symbio-sdk/src/turn/dispatch.rs`，保留存储 / 转写 / VDFS 能力面",
-      "why": "补记理由：会话侧 run-turn 旧编排退役；删 `symbio-sdk/src/projection/turnstate.rs` 与 `symbio-sdk/src/turn/dispatch.rs`，保留存储 / 转写 / VDFS 能力面（历史提交无法改写，按不追改原则登记）"
+      "change": "智能体侧 run-turn 旧编排退役；删 `symbio-sdk/src/projection/turnstate.rs` 与 `symbio-sdk/src/turn/dispatch.rs`，保留存储 / 转写 / VDFS 能力面",
+      "why": "补记理由：智能体侧 run-turn 旧编排退役；删 `symbio-sdk/src/projection/turnstate.rs` 与 `symbio-sdk/src/turn/dispatch.rs`，保留存储 / 转写 / VDFS 能力面（历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "a85a2358",
@@ -122,8 +122,8 @@
       "rules": [
         "CC-001"
       ],
-      "change": "`EventDecl` 增 owner 字段，`emit` / `emit_attributed` 只按冻结表取归属、查不到显式失败；`@principal` 由会话装配按 `agent_id` 解析，`RowRequest.principal` / `DriveRequest.principal` 来自开面唯一载体",
-      "why": "补记理由：`EventDecl` 增 owner 字段，`emit` / `emit_attributed` 只按冻结表取归属、查不到显式失败；`@principal` 由会话装配按 `agent_id` 解析，`RowRequest.principal` / `DriveRequest.principal` 来自开面唯一载体（历史提交无法改写，按不追改原则登记）"
+      "change": "`EventDecl` 增 owner 字段，`emit` / `emit_attributed` 只按冻结表取归属、查不到显式失败；`@principal` 由智能体装配按 `agent_id` 解析，`RowRequest.principal` / `DriveRequest.principal` 来自开面唯一载体",
+      "why": "补记理由：`EventDecl` 增 owner 字段，`emit` / `emit_attributed` 只按冻结表取归属、查不到显式失败；`@principal` 由智能体装配按 `agent_id` 解析，`RowRequest.principal` / `DriveRequest.principal` 来自开面唯一载体（历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "7e2571eb",
@@ -146,8 +146,8 @@
       "rules": [
         "CC-001"
       ],
-      "change": "`chat_node::AssistRequest` 增可选 `provider`：请求偏好 > 会话选定 > 端口缺省的解析次序（`symbio-sdk/src/chat/chat_node.rs`）",
-      "why": "补记理由：`chat_node::AssistRequest` 增可选 `provider`：请求偏好 > 会话选定 > 端口缺省的解析次序（`symbio-sdk/src/chat/chat_node.rs`）（历史提交无法改写，按不追改原则登记）"
+      "change": "`chat_node::AssistRequest` 增可选 `provider`：请求偏好 > 智能体选定 > 端口缺省的解析次序（`symbio-sdk/src/chat/chat_node.rs`）",
+      "why": "补记理由：`chat_node::AssistRequest` 增可选 `provider`：请求偏好 > 智能体选定 > 端口缺省的解析次序（`symbio-sdk/src/chat/chat_node.rs`）（历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "9a2206fa",
@@ -170,8 +170,8 @@
       "rules": [
         "CC-001"
       ],
-      "change": "`symbio-kernel/src/vdfs/words.rs` 追加 VDFS 动作词（分支切换 / 重试）：该词表由会话铸动作事实、模型读以装配请求、目录校验按它认动作，三方共用又不能拥有，只能住 kernel 的封闭语义词表",
-      "why": "补记理由：`symbio-kernel/src/vdfs/words.rs` 追加 VDFS 动作词（分支切换 / 重试）：该词表由会话铸动作事实、模型读以装配请求、目录校验按它认动作，三方共用又不能拥有，只能住 kernel 的封闭语义词表（历史提交无法改写，按不追改原则登记）"
+      "change": "`symbio-kernel/src/vdfs/words.rs` 追加 VDFS 动作词（分支切换 / 重试）：该词表由智能体铸动作事实、模型读以装配请求、目录校验按它认动作，三方共用又不能拥有，只能住 kernel 的封闭语义词表",
+      "why": "补记理由：`symbio-kernel/src/vdfs/words.rs` 追加 VDFS 动作词（分支切换 / 重试）：该词表由智能体铸动作事实、模型读以装配请求、目录校验按它认动作，三方共用又不能拥有，只能住 kernel 的封闭语义词表（历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "d58478fd",

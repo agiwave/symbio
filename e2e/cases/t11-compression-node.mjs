@@ -102,7 +102,7 @@ export default defineCase('T11 压缩的现行形态：agent.consolidated 落格
     // ① 订阅实时面（发消息之前，不漏首帧）
     rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr('e2e-t11'), gatewayPort: GATEWAY_PORT });
 
-    // 会话先建出来：收件箱是智能体内部的集合，会话不在就没有它可写
+    // 智能体先建出来：收件箱是智能体内部的集合，智能体不在就没有它可写
     await createAgent(cli, 'e2e-t11', { workdir: hd.workdir });
 
     //：一轮的可见终态落在终答节点上（assistant 正文到达终态），不数 Turn 节点。

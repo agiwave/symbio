@@ -22,9 +22,9 @@ fn safe_id_keeps_normal_ids_untouched() {
     assert_eq!(safe_id(""), "_empty_");
 }
 
-/// 会话目录名与 VDFS 资源条目目录名**同一份规则**（本次收敛的不变量）：
+/// 智能体目录名与 VDFS 资源条目目录名**同一份规则**（本次收敛的不变量）：
 /// 过去两处各写一版，`*` `?` `.` `..` 等字符的处置不一致，同一个 id 在
-/// 会话侧与资源侧会落到不同段名下。
+/// 智能体侧与资源侧会落到不同段名下。
 #[test]
 fn safe_id_is_the_same_rule_as_vdfs_entry_segments() {
     for id in [
@@ -40,25 +40,25 @@ fn safe_id_is_the_same_rule_as_vdfs_entry_segments() {
         assert_eq!(
             safe_id(id),
             symbio_providers::vdfs_safe_segment(id),
-            "id `{id}` 的会话段名与资源段名必须同解"
+            "id `{id}` 的智能体段名与资源段名必须同解"
         );
     }
 }
 
-/// 具名新建：**地址末段即会话 id**；无名目标（挂载根 / 空末段）⇒ `None`（provider 生成）
+/// 具名新建：**地址末段即智能体 id**；无名目标（挂载根 / 空末段）⇒ `None`（provider 生成）
 ///
 /// 与 `safe_id` 的方向相反，但同属一套寻址规则（见本模块头）。
 #[test]
 fn agent_id_from_new_path_uses_the_address_as_identity() {
     assert_eq!(
-        agent_id_from_new_path("我的会话").as_deref(),
-        Some("我的会话")
+        agent_id_from_new_path("我的智能体").as_deref(),
+        Some("我的智能体")
     );
     assert_eq!(
-        agent_id_from_new_path("dir/我的会话").as_deref(),
-        Some("我的会话")
+        agent_id_from_new_path("dir/我的智能体").as_deref(),
+        Some("我的智能体")
     );
-    // 不剥扩展名：会话寻址里 `.agent` 不是地址的一部分（见函数文档）
+    // 不剥扩展名：智能体寻址里 `.agent` 不是地址的一部分（见函数文档）
     assert_eq!(
         agent_id_from_new_path("abc.agent").as_deref(),
         Some("abc.agent")
@@ -70,18 +70,18 @@ fn agent_id_from_new_path_uses_the_address_as_identity() {
     assert_eq!(agent_id_from_new_path("   "), None);
 }
 
-/// 全会话事实源枚举（部署级读侧的遍历入口）：顶层 + **嵌套子智能体**（任意深度），
+/// 全智能体事实源枚举（部署级读侧的遍历入口）：顶层 + **嵌套子智能体**（任意深度），
 /// 非事实源子树（`tool_archives` 等）天然被过滤——判据是存在性，不是排除名单。
 ///
 /// 只扫一层的读方会整棵子树都看不见：淘汰闸的覆盖层 ⇒「换个**子智能体**绕开淘汰」、
-/// stats 实例聚合 ⇒ 文档说着「所有会话」而实现少数一层。本测试钉住范围这一半。
+/// stats 实例聚合 ⇒ 文档说着「所有智能体」而实现少数一层。本测试钉住范围这一半。
 #[test]
 fn agent_wals_deep_covers_nested_sub_agents() {
     let root = std::env::temp_dir().join(format!("symbio-paths-deep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("建存储根");
 
-    // 布局：两个顶层会话，其中一个带子智能体，子智能体再带子智能体（分形）；
+    // 布局：两个顶层智能体，其中一个带子智能体，子智能体再带子智能体（分形）；
     // 另加 `tool_archives` 子目录（非事实源）。
     let mk = |rel: &str| {
         let dir = root.join(rel);
@@ -106,10 +106,10 @@ fn agent_wals_deep_covers_nested_sub_agents() {
     expected.sort();
     assert_eq!(
         wals, expected,
-        "全会话事实源 = 顶层 + 嵌套子会话（任意深度）；tool_archives 无 WAL ⇒ 不计"
+        "全智能体事实源 = 顶层 + 嵌套子智能体（任意深度）；tool_archives 无 WAL ⇒ 不计"
     );
 
-    // 不存在的根 ⇒ 空（读方自己决定这是「没有会话」还是「目录错了」）。
+    // 不存在的根 ⇒ 空（读方自己决定这是「没有智能体」还是「目录错了」）。
     assert!(agent_wals_deep(&root.join("nope")).is_empty());
 
     std::fs::remove_dir_all(&root).ok();

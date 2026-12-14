@@ -26,7 +26,7 @@ import {
   waitFor,
 } from '../helpers.mjs';
 
-/** 与形状基线同一个会话 id：它出现在 system 前缀的记忆地址里 */
+/** 与形状基线同一个智能体 id：它出现在 system 前缀的记忆地址里 */
 const AID = 'e2e-t46';
 /** 场景名明写进产物，报告里可核对本语料是否还是那条链路跑出来的 */
 const SCENARIO = 'full-主线装配-工具轮-对话面关闭';

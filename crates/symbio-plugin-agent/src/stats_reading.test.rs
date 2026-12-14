@@ -6,7 +6,7 @@
 //! 2. **缺数字就少一行，绝不补 0**——「水位已降到 0」是最坏的一种谎报；
 //! 3. **呈现只在出口出现**——没有数字的节点不占 `stats` 格（`skip_serializing` 因此有效）。
 //!
-//! 同一族纪律还管着会话级的**上下文水位**（`attributes.context_watermark`）：
+//! 同一族纪律还管着智能体级的**上下文水位**（`attributes.context_watermark`）：
 //! 四个 token 数是事实（住在最近一轮骨架的 `meta.context`），怎么说、比率怎么除
 //! 只在本文件出现一次。
 
@@ -19,7 +19,7 @@ use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::present::{ReadingSection, ReadingTone};
 
 /// 一条压缩节点（形状 = 折叠叶；压缩的数字住在 `meta`，owner 是
-/// `会话侧 `compression_stats``）。
+/// `智能体侧 `compression_stats``）。
 fn compression(meta: serde_json::Value) -> cm::ChatNode {
     cm::ChatNode {
         id: "m1".into(),
@@ -170,7 +170,7 @@ fn an_unknown_trigger_word_shows_itself_rather_than_a_stale_label() {
     assert_eq!(trigger_label("brand_new"), "brand_new");
 }
 
-// ==================== 会话级上下文水位（attributes.context_watermark） ====================
+// ==================== 智能体级上下文水位（attributes.context_watermark） ====================
 
 /// 逐行读回（与 [`labels`] 同族——水位这一格与消息上的 `stats` **是同一个方言**，
 /// 所以连读法都不需要第二个实现）。

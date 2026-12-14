@@ -1,12 +1,12 @@
-//! 会话工作目录的 VDFS 场景实现（`<根>/agent/<id>/workdir/<rel>`）
+//! 智能体工作目录的 VDFS 场景实现（`<根>/agent/<id>/workdir/<rel>`）
 //!
-//! 本模块把**会话工作目录**的文件系统层级表达为 VDFS 节点：目录 → 只读
+//! 本模块把**智能体工作目录**的文件系统层级表达为 VDFS 节点：目录 → 只读
 //! （`l`，可下钻），文件 → 可读写（`rw`）。列 / 读 / 写 / 删四个函数是
 //! `AgentPlugin` 的 VDFS 动作实现在「工作目录」这一段上的落点——
 //! **不存在第二套树协议**。
 //!
-//! 与磁盘上的物理层（`crates/symbio-plugin-vdfs/src/physical.rs`）不同，这里的地址是**会话内**
-//! 的（工作目录由会话元数据决定），因此归 agent 插件，而不是 vdfs 插件。
+//! 与磁盘上的物理层（`crates/symbio-plugin-vdfs/src/physical.rs`）不同，这里的地址是**智能体内**
+//! 的（工作目录由智能体元数据决定），因此归 agent 插件，而不是 vdfs 插件。
 //!
 //! 路径安全：节点地址一律为工作目录内的相对路径（`/` 分隔）；拒绝 `..`
 //! 与绝对路径，并在 join 后做前缀校验（双重闸门，与 agent 目录的
@@ -38,10 +38,10 @@ pub const KIND_SUB_AGENTS: &str = "subagent";
 /// 构造器（`VdfsNode::dir`）给，这里是「这一段是什么」。
 pub const KIND_WORKDIR: &str = "workdir";
 
-/// 子类别的项级分发键（保持兼容；图标已改由节点 `plugin_icon` 自述）。
+/// 子类别的项级分发键（保持兼容；图标已改由节点 `icon` 自述）。
 const ATTR_CONFIG_TYPE: &str = "config_type";
 
-/// 子智能体区段的图标图元（分叉的对话：本会话派出去的分支）。
+/// 子智能体区段的图标图元（分叉的对话：本智能体派出去的分支）。
 const ICON_SUB_AGENTS: &str = r#"<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/><polyline points="15 12 18 15 15 18"/>"#;
 /// 工作目录树根节点 / 目录项的图标图元。
 const ICON_DIRECTORY: &str = r#"<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>"#;
@@ -69,13 +69,13 @@ pub fn sub_agents_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
         symbio_platform::kernel::vdfs::VdfsAccess::LIST,
     )
     .with_icon(ICON_SUB_AGENTS)
-    .with_description("子智能体清单：本会话派出的下代会话")
+    .with_description("子智能体清单：本智能体派出的下代智能体")
     .with_seg(KIND_SUB_AGENTS)
 }
 
 /// 工作目录树根节点（`list` 与 `stat` 共用同一份形状）。理由同上。
 ///
-/// 访问位用 `lwt`（list + write + traverse）里的 **`lt`**：工作目录是会话的工作区，
+/// 访问位用 `lwt`（list + write + traverse）里的 **`lt`**：工作目录是智能体的工作区，
 /// 中栏以**目录树**呈现（而非扁平列表）。前端进入时只列当前层，目录首次展开时再按
 /// 该目录地址调用 `vdfs.read`；`t` 声明这棵目录值得按树浏览，不触发整棵子树预取。
 /// `w` 不给：目录的写由具体文件节点承载。
@@ -86,11 +86,11 @@ pub fn workdir_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
         symbio_platform::kernel::vdfs::VdfsAccess::LIST_TRAVERSE,
     )
     .with_icon(ICON_DIRECTORY)
-    .with_description("工作目录：本会话可读写的磁盘目录树（相对路径从这里起算）")
+    .with_description("工作目录：本智能体可读写的磁盘目录树（相对路径从这里起算）")
     .with_seg(KIND_WORKDIR)
 }
 
-/// 从会话元数据取工作目录（缺失/为空 = 该会话无 tree 数据）
+/// 从智能体元数据取工作目录（缺失/为空 = 该智能体无 tree 数据）
 pub fn workdir_of(agent: &Agent) -> Option<String> {
     workdir_of_metadata(&agent.metadata)
 }
@@ -298,8 +298,8 @@ pub async fn delete_node(workdir: &str, rel: &str) -> Result<(), PluginError> {
 /// 工作目录监听管理器（场景级基础设施）。
 ///
 /// 监听生命周期与**前端树视图的挂载期**绑定：每个 workdir 至多一个
-/// [`FsWatcher`]，以关注它的容器（会话）引用计数维持——不同会话的工作目录各自
-/// 监听，共享工作目录的多个会话共享同一监听，最后一个订阅方释放后监听停止。
+/// [`FsWatcher`]，以关注它的容器（智能体）引用计数维持——不同智能体的工作目录各自
+/// 监听，共享工作目录的多个智能体共享同一监听，最后一个订阅方释放后监听停止。
 /// 文件变化时把容器 id 翻译成 VDFS 路径，直投事件总线
 /// （`EventBus::try_publish`），驱动前端树视图与详情编辑器按 §3.3
 /// 防抖重载。机制层只约定「这个地址变了」语义，不感知文件细节。
@@ -518,8 +518,8 @@ const VOLATILE_DIRS: &[&str] = &[
 /// 路径是 VDFS 口径：`<容器 id>/workdir[/<相对路径>]`——与 VDFS provider
 /// 的路径解析严格同一套（见 `AgentPlugin` 的 `parse_agent_path`）。
 ///
-/// 为什么要按容器逐条枚举：多个会话可以共享同一个工作目录，订阅方按路径前缀
-/// 匹配，只有把每条路径带上各自的容器 id，对应会话的那条订阅才会命中。
+/// 为什么要按容器逐条枚举：多个智能体可以共享同一个工作目录，订阅方按路径前缀
+/// 匹配，只有把每条路径带上各自的容器 id，对应智能体的那条订阅才会命中。
 fn publish_vdfs_change(containers: &DashMap<String, Vec<(String, u64)>>, workdir: &str, rel: &str) {
     if let Some(list) = containers.get(workdir) {
         let root = symbio_plugin_api::declared_addr_root()

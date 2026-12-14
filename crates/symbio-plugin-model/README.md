@@ -12,7 +12,7 @@ impl: done
 ## 职责
 
 Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明、流式返回结果。
-它不执行工具、不维护会话历史，也不驱动义务环。
+它不执行工具、不维护智能体历史，也不驱动义务环。
 
 它同时是所有可用模型的唯一登记处。模型服务有三种类型（命名对齐 MCP 传输层惯例，
 裁决见 DE-066）：
@@ -22,8 +22,8 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
   stdout 流即应答增量；CLI 专属字段为 `cli_family` / `executable` / `extra_args` /
   `permission_mode`。`executable` 可留空——探针按家族默认候选在 PATH 自动探测
   （generic 家族必须显式填写）；模型名与采样 / 协议 / 计价等远程参数对 CLI 无意义，
-  表单按形态隐藏且不提交。工作目录取自会话事实（`agent.config` 的 `workdir`），不在
-  provider 配置里；CLI 侧会话续谈按智能体会话隔离，落在会话事实流的
+  表单按形态隐藏且不提交。工作目录取自智能体事实（`agent.config` 的 `workdir`），不在
+  provider 配置里；CLI 侧会话续谈按智能体隔离，落在智能体事实流的
   `model.cli_session` 私有事实里。
 - **本地模型**：`kind = local`（宽读兼容旧值 `local_model`），**预留**——引擎托管
   未实现（原 `engine` 插件与 `engine_control` 契约已退役），只保留模型文件字段与
@@ -32,7 +32,7 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
 插件提供两个端口：
 
 - `model`：带工具声明与流式事件的主模型调用。
-- `model.assist`：一次性辅助问答，不带工具、不写会话历史、不写展示流。
+- `model.assist`：一次性辅助问答，不带工具、不写智能体历史、不写展示流。
 
 `project_tools` 路由负责当前轮 wire 别名投影与碰撞拒绝。
 
@@ -44,10 +44,10 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
 - provider 配置与 CRUD 位于 `<根>/model`；provider 明细是资源，默认 provider 在 `PLUGIN.yml`。
 - `ModelProvider` 是插件私有执行契约，实现体两个：`BoundProvider`（http 型，HTTP + SSE）与
   `StdioProvider`（stdio 型，CLI 进程）；不向其它插件公开为第二套模型协议。
-- 会话生效配置按“`model_adr` 选择 > 默认配置 > 首个启用配置”解析；公共请求、会话 metadata 和选项值只传完整 `model_adr`，解析只发生在 model owner 内。
+- 智能体生效配置按“`model_adr` 选择 > 默认配置 > 首个启用配置”解析；公共请求、智能体 metadata 和选项值只传完整 `model_adr`，解析只发生在 model owner 内。
 - `PLUGIN.yml/default_provider_id` 是 owner 内部的显式默认条目键，不跨插件；失效时不停改磁盘指针，而是由启用项
   按 id 排序计算有效默认。因此停用、删除或重建同一 id 后，运行期与重启后的有效默认一致。
-- 单次请求偏好按“有效 `model_adr` > 本次会话生效者”解析；空值、未知地址或停用配置回落到会话生效者。
+- 单次请求偏好按“有效 `model_adr` > 本次智能体生效者”解析；空值、未知地址或停用配置回落到智能体生效者。
 - 没有有效 provider 时不登记模型端口或能力，调用点响亮失败，不猜测替代模型。
 
 ## Provider 配置写入
@@ -83,13 +83,13 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
 
 - 内部工具身份与模型侧 wire name 分离。字符集规则只在 `src/tool_projection.rs` 中实现。
 - 非 wire 字符替换为 `__`；映射不保证单射。同一 wire name 的多个内部身份在请求成形前整组拒绝。
-- 会话只转交候选身份和投影结果，不在 agent 中复制协议字符集规则。
+- 智能体只转交候选身份和投影结果，不在 agent 中复制协议字符集规则。
 - 插件不保存跨轮工具别名；别名只属于当前轮快照。
 - 审批与工具执行归 tool 端口；模型输出的 `approved` 等参数不构成授权。
 
 ## CLI 服务（stdio）
 
-- 进程内直调：`round_trip` 把会话消息拍平成 prompt（工具表不透传），按家族旗标拉起
+- 进程内直调：`round_trip` 把智能体消息拍平成 prompt（工具表不透传），按家族旗标拉起
   CLI，stdout 逐行灌进与 http 型**同一条** SSE 解析管道（`parse_sse_stream` +
   `openai_chat` 解析器），终答事实、流式帧、中止语义同源。
 - prompt 走位置参数，超过 8000 字符或落在 `.cmd` / `.bat` 垫片上时改走 stdin。

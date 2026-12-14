@@ -54,7 +54,7 @@ work:
 
 ### Worker 落点与容器资源
 
-以下变量只由启动 worker 的宿主进程读取；会话 metadata 与模型可控字段不能选择落点。
+以下变量只由启动 worker 的宿主进程读取；智能体 metadata 与模型可控字段不能选择落点。
 默认 `SYMBIO_WORKER_MODE=host`。容器模式缺少 Docker、摘要镜像、构建标签、挂载或安全参数时
 直接失败，不回退 host。
 
@@ -71,8 +71,8 @@ work:
 
 容器使用 `network none`、只读根文件系统、非 root 用户、全 capability 丢弃、
 `no-new-privileges`、Docker 默认 seccomp 与上述资源上限。 homedir 只挂载脱敏运行时投影；
-实际会话目录和会话明确选择的 workdir 分别按原绝对路径挂载。workdir 不得覆盖 homedir、
-智能体树、模型/MCP 目录，且其目录树内不得出现凭证文件或目录（如 `.env`、私钥与证书）。容器 UID/GID 取会话所有者，会话与
+实际智能体目录和智能体明确选择的 workdir 分别按原绝对路径挂载。workdir 不得覆盖 homedir、
+智能体树、模型/MCP 目录，且其目录树内不得出现凭证文件或目录（如 `.env`、私钥与证书）。容器 UID/GID 取智能体所有者，智能体与
 workdir 必须由当前非 root 用户所有并可写；rootless Docker 的 UID 映射与该契约不同，直接失败。
 Docker 检查和容器清理均有 15 秒上限，清理失败会留下明确告警，不假装容器已删除。模型与
 HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没有受控出口的
@@ -89,7 +89,7 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 |------|------|----------|
 | **插件配置** | `<homedir>/<插件>/PLUGIN.yml`（系统级插件在 `<homedir>/PLUGIN.yml`） | 配置的**拥有者**自己读写（`PluginConfigFile`）；地址 `<根>/<插件>/PLUGIN.yml`，**没有第二条配置协议** |
 | 插件资源（model / mcp / skill 等） | `<homedir>/<类别>/<id>/<主文件>` | 类别段名 = 插件名（如 `model/<id>/provider.json`、`mcp/<id>/server.json`、`skill/<id>/SKILL.md`）；由 `crates/symbio-providers/src/vdfs_service/` 的集中实现读写，**不可配置、无第二种后端** |
-| 智能体与其消息 | 智能体自己的 store（`AgentStore`），不走插件资源的 `<类别>/<id>/<主文件>` 布局 | 是**单一具体类型**：智能体恒为磁盘 `<根>/<id>/{agent.json, messages.json}`；临时会话（无事实源的进程内驻留）已退场，不得以构造器回来。`store_kind` / sqlite / memory 后端选型**已删除**，边界说明见 `agent/store/mod.rs` 顶部「它不是什么」|
+| 智能体与其消息 | 智能体自己的 store（`AgentStore`），不走插件资源的 `<类别>/<id>/<主文件>` 布局 | 是**单一具体类型**：智能体恒为磁盘 `<根>/<id>/{agent.json, messages.json}`；临时智能体（无事实源的进程内驻留）已退场，不得以构造器回来。`store_kind` / sqlite / memory 后端选型**已删除**，边界说明见 `agent/store/mod.rs` 顶部「它不是什么」|
 | Agent 目录 | agent 目录（工作区级 + 全局级双层，`AgentDirStore` 自管） | 工作区切换，不经 `vdfs_service` |
 | 应用级状态 | `<homedir>/PLUGIN.yml` | homedir 由前端「系统目录」切换（`home/reload`） |
 
@@ -112,13 +112,13 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | 插件 | 配置地址 | 主要键 |
 |---|---|---|
 | `home` | `<根>/PLUGIN.yml` | `work.workdir` / `work.recent_workspaces` |
-| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `resource_tree_enabled`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。**系统提示词不在这里**——它是智能体目录的 `AGENTS.md`（见下）。智能体存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
+| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `resource_tree_enabled`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。**系统提示词不在这里**——它是智能体目录的 `AGENTS.md`（见下）。智能体存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在智能体侧（`symbio-plugin-compact` 两行债） |
 | `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes`（智能体作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
 | `web` | `<根>/web/PLUGIN.yml` | `web_timeout` / `tavily_api_key` / `serper_api_key` / `search_api_base`（**空 = 各供应商官方端点**）/ `http_allowed_domains`（**空列表按缺省 `*` 处理**；字段全表见 `web/web_config.rs::WebConfig`）。曾登记的 `web_enabled` 是**无读者的死键**（③改判不做：开关语义由 `plugin_enabled` 承担），已从注册面移除 |
 | `local` | `<根>/local/PLUGIN.yml` | `shell_timeout`（默认 60 秒）/ `autonomy`（readonly\|supervised\|full，默认 supervised）/ `workspace_only`（默认 true）/ `allowed_commands`（**空 = 不限制命令种类，但审批仍生效**）/ `forbidden_paths` / `allowed_roots` / `max_actions_per_hour`（**0 = 不限流**）/ `require_approval_for_medium_risk`（默认 true）/ `block_high_risk_commands`（默认 false）（字段全表见 `local/local_config.rs::LocalConfig`） |
 | `gateway` | `<根>/gateway/PLUGIN.yml` | 见下 |
 | `telegram` | `<根>/telegram/PLUGIN.yml` | 见下 |
-| `model` | `<根>/model/PLUGIN.yml` | `default_provider_id`（仅 model owner 内部使用的默认条目键，不出插件；公共选择与会话字段为 `model_adr`。每个 Provider 的明细是资源，见下） |
+| `model` | `<根>/model/PLUGIN.yml` | `default_provider_id`（仅 model owner 内部使用的默认条目键，不出插件；公共选择与智能体字段为 `model_adr`。每个 Provider 的明细是资源，见下） |
 | `mcp` | 无配置文档 | 配置就是它的资源树（`<根>/mcp/<id>`） |
 | `skill` | `<根>/skill/PLUGIN.yml` | `skill_compile_enabled`（字段全表见 `skill/types.rs::SkillConfig`） |
 | `conation` | `<根>/conation/PLUGIN.yml` | `conation_enabled`（字段全表见 `conation/config.rs::ConationConfig`） |
@@ -127,11 +127,11 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 `local` 缺省采用监督姿态：中风险命令需要批准，高风险命令默认仍提供一次性审批机会，
 `workspace_only=true` 同时约束文件操作与 shell 命令中的工作区外路径。`autonomy=full`
 是显式开发者选择，只关闭本地监督审批，不关闭平台审批、路径守卫或 VDFS 访问控制。
-普通插件配置正文仅可信 Manager 可读写；Model 可查看不含正文的节点元数据。HTTP 外部 Model 还受独立的公开聊天白名单约束：只允许会话域 VDFS 读/监听动作、收件箱文本写入、空地址 `vdfs.read` 与 `event_bus/subscribe`；其余管理、内部、命令和资源写路由在 Gateway 入口拒绝。
+普通插件配置正文仅可信 Manager 可读写；Model 可查看不含正文的节点元数据。HTTP 外部 Model 还受独立的公开聊天白名单约束：只允许智能体域 VDFS 读/监听动作、收件箱文本写入、空地址 `vdfs.read` 与 `event_bus/subscribe`；其余管理、内部、命令和资源写路由在 Gateway 入口拒绝。
 
 > **对话面两个插件的 `model_adr` 填的是模型配置条目的完整地址**（`vap://model/<名>`），不是模型名或裸 id——
 > **温度是条目的参数**（`provider.json`），因此它们各自不需要 `temperature` 键：换条目就是换温度。
-> 键缺席（或为空串）⇒ 落回**会话选定的**模型；填了一个取不到的地址同样落回会话选定值
+> 键缺席（或为空串）⇒ 落回**智能体选定的**模型；填了一个取不到的地址同样落回智能体选定值
 > （**降级而不失效**，但 typo 无错误信号，只有 `plugin_debug!` 留痕）。
 
 ### Model 插件
@@ -186,7 +186,7 @@ default_provider_id: openai_main
 
 | 位置 | 装什么 | 谁改 |
 |------|--------|------|
-| `<根>/agent/PLUGIN.yml` | 会话基底的旋钮（消息数 / 上下文 / 汇报 / 建树 / 资源树可见） | 前端设置页 |
+| `<根>/agent/PLUGIN.yml` | 智能体基底的旋钮（消息数 / 上下文 / 汇报 / 建树 / 资源树可见） | 前端设置页 |
 | `<根>/agent/<id>/agent.json` 的 `metadata` | **每个智能体自己**的 `title` | 定义页 `<根>/agent/<id>/definition` |
 
 **系统提示词是一个文件、三级回落**，不再有「插件级配置字段 + 智能体 metadata 字段 +
@@ -251,7 +251,7 @@ update_offset: 0
 | 键 | 类型 | 默认值 | 说明 |
 |----|------|--------|------|
 | `bot_token` | String | 空 | BotFather 下发的令牌 |
-| `chat_id` | String | 空 | 默认会话（留空 = 由用户消息决定） |
+| `chat_id` | String | 空 | 默认智能体（留空 = 由用户消息决定） |
 | `api_base` | String | `https://api.telegram.org` | Bot API 上游基址（自建 / 代理端点填这里；尾随 `/` 会被剥掉） |
 | `poll_enabled` | Bool | `true` | 是否轮询接收更新 |
 | `allowed_users` | List[Int] | `[]` | 允许使用的 Telegram 用户 ID（空 = 不限制） |

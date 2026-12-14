@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T100 会话投影归位：两支持久化、切支、冷重启后，转写与选中态逐形重建。
+// T100 智能体投影归位：两支持久化、切支、冷重启后，转写与选中态逐形重建。
 import {
   modelAdr, agentAdr,
   MockLlm,
@@ -51,7 +51,7 @@ function shapeOf(messages) {
 }
 
 export default defineCase(
-  'T100 会话投影归位：切支后冷重启，两支持久化且转写与选中态逐形重建',
+  'T100 智能体投影归位：切支后冷重启，两支持久化且转写与选中态逐形重建',
   async () => {
     const llm = await new MockLlm([
       { id: 'first', match: QUESTION, once: true, content: ANSWER_A },

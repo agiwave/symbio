@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）。
 //!
 //! 这里锁的是智能体选项栏**本插件那一格**的声明。前三条随调度从
-//! `crates/symbio-plugin-agent/src/options/tests.rs` 一起搬来（那条字段不再由会话声明，
+//! `crates/symbio-plugin-agent/src/options/tests.rs` 一起搬来（那条字段不再由智能体声明，
 //! 判据却一条没少——搬文件不等于搬掉回归）。
 
 use super::*;
@@ -74,7 +74,7 @@ fn heartbeat_interval_defaults_agree() {
 /// 子对象缺省值与**数据的 owner**（[`HeartbeatConfig::default`]）同源。
 ///
 /// 这一条是切片之后新增的账：缺省值现在有两处定义（表单预填与结构体默认），
-/// 两处不一致的表现是「会话从没配过心跳，选项栏却显示成一个不存在的间隔」。
+/// 两处不一致的表现是「智能体从没配过心跳，选项栏却显示成一个不存在的间隔」。
 #[test]
 fn heartbeat_defaults_match_the_config_default() {
     let d: Value = heartbeat_defaults();
@@ -85,7 +85,7 @@ fn heartbeat_defaults_match_the_config_default() {
 ///
 /// 它原是一个独立命令选项（图标 `play`，点了直接调 `agent/heartbeat/trigger`）。
 /// 取消的理由是**它的作用与「在输入框里直接发一条消息」完全重复**——心跳的实质
-/// 就是往会话发一轮提示词，想立刻做一次直接在输入框发即可。若哪天有人把它加回来，
+/// 就是往智能体发一轮提示词，想立刻做一次直接在输入框发即可。若哪天有人把它加回来，
 /// 同一件事就又有了两个入口，且按钮那个绕开了对话本身。
 ///
 /// 注意这里锁的是**两件事**：触发按钮没了、**心跳配置仍在**（取消的只是那个

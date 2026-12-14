@@ -150,7 +150,7 @@ describe('useChatScroll — 离底距离（记忆与还原）', () => {
   })
 
   it('记下的位置比现有内容还靠上 ⇒ 落到能到的最上处，不抛也不越界', () => {
-    // 会话被截断 / 消息被删之后再切回来：内容比离开时短是常态
+    // 智能体被截断 / 消息被删之后再切回来：内容比离开时短是常态
     const el = container(600, 400, 0)
     const { scrollToGap } = useChatScroll(ref(el))
     scrollToGap(5000)

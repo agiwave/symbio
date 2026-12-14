@@ -5,11 +5,11 @@
  *  - PTC-001：三个通用端口契约文件不得出现 `PromptMessage`（含 `Vec<PromptMessage>`）；
  *  - PTC-002：四个通用端口契约文件不得出现 `needs_wording_generation`；
  *    **不扫整个 `crates/symbio-platform/src/sdk/`**——`sdk/dialog` 的 `Verdict::needs_wording_generation`
- *    是会话域判定（消费方 compose / agent），本轮不迁出（行为闭包迁移，报告标未闭合），
+ *    是智能体域判定（消费方 compose / agent），本轮不迁出（行为闭包迁移，报告标未闭合），
  *    故在扫描面外。收窄的是判据边界，不是放宽形状判据。
  *
  * 这一族守卫最危险的失效是**假绿**：关键词被写进注释就当它不存在、扫不到输入就当
- * 通过、或把不在扫描面内的会话域判定误判成红。夹具钉：
+ * 通过、或把不在扫描面内的智能体域判定误判成红。夹具钉：
  *
  *   ① 干净树 ⇒ 绿；② `PortReply { messages: Vec<PromptMessage> }` ⇒ 红并点名 `文件:行号`；
  *   ③ PTC-001 三个面各注入都红；④ 通用端口契约里出现 `needs_wording_generation` ⇒ 红并点名；
@@ -44,7 +44,7 @@ const PTC001_FILES = [PORT_RS, DRIVE_RS, FACTS_RS]
 /** PTC-002 扫描面：同一份表 + plugin-api 的 port.rs（共四个）。 */
 const PTC002_FILES = [...PTC001_FILES, API_PORT_RS]
 
-/** 干净夹具：四个契约文件都干净；sdk/dialog 是会话域代码，不在扫描面内。 */
+/** 干净夹具：四个契约文件都干净；sdk/dialog 是智能体域代码，不在扫描面内。 */
 function cleanFiles() {
   return {
     [PORT_RS]: [
@@ -175,7 +175,7 @@ test('PTC-002 判定面：四个通用端口契约文件任一出现该符号都
 
 test('PTC-002 边界：sdk/dialog 里出现 needs_wording_generation 不算违规（扫描面外、未闭合项）⇒ 通过', () => {
   const files = cleanFiles()
-  // `Verdict::needs_wording_generation` 是会话域判定，消费方 compose / agent，本轮不迁出。
+  // `Verdict::needs_wording_generation` 是智能体域判定，消费方 compose / agent，本轮不迁出。
   files[SDK_DIALOG] = [
     'pub enum Verdict { Report, Answer }',
     'impl Verdict {',

@@ -5,13 +5,13 @@
 //! 2. 按当前部署根解析出那一份实例（`HostDriveBinding` 按根缓存，见宿主）。
 //!
 //! 其余是对外再导出（`FactWorld` / `drive_on_new_fact` / `open_fact_source` /
-//! `settled`）——**本 crate 不持有任何会话级状态**，也不实现等待体。
+//! `settled`）——**本 crate 不持有任何智能体级状态**，也不实现等待体。
 //!
 //! ## 为什么登记留在这里
 //!
 //! 「主部署用哪个入口」是**装配选择**：`symbio` 是唯一知道根是怎么发布的地方，
 //! 换一个入口（比如测试装配）就是换一行登记。而 `HostDrive` / `KickState` /
-//! `BOUND` / `IN_DRIVE` 是**运行时状态**（按会话累积、跨轮存活），归 `symbio_runtime::host`
+//! `BOUND` / `IN_DRIVE` 是**运行时状态**（按智能体累积、跨轮存活），归 `symbio_runtime::host`
 //! ——宿主不再被拆成「状态在装配 crate、对象在宿主 crate」两半（P1 批一）。
 //!
 //! ## 为什么按根构造，不按入口构造

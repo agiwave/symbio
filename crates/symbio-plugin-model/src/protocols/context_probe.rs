@@ -10,7 +10,7 @@
 //! - **vLLM 等**：`GET {api_base}/models` → `data[].max_model_len`
 //!
 //! 多个探测并发执行、取成功值的最小者；结果带 TTL 缓存（上下文窗口不常变，
-//! 避免每次会话发起都付出探测往返）。全部失败返回 `None`，调用方仅用用户设置。
+//! 避免每次智能体发起都付出探测往返）。全部失败返回 `None`，调用方仅用用户设置。
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -26,7 +26,7 @@ use super::super::model_providers::ModelProviderConfig;
 type ProbeEntry = (Instant, Option<u32>);
 
 /// 探测结果缓存：`(api_base|model)` → ProbeEntry。
-/// `None` 也会缓存——避免对不支持探测的云端网关每次会话都白打请求。
+/// `None` 也会缓存——避免对不支持探测的云端网关每次智能体都白打请求。
 static PROBE_CACHE: LazyLock<RwLock<HashMap<String, ProbeEntry>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
@@ -34,7 +34,7 @@ static PROBE_CACHE: LazyLock<RwLock<HashMap<String, ProbeEntry>>> =
 const CACHE_TTL: Duration = Duration::from_secs(600);
 
 /// 单次探测请求超时：本地服务毫秒级响应，云端网关快速 404；
-/// 各探测并发执行，不致阻塞会话启动太久
+/// 各探测并发执行，不致阻塞智能体启动太久
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// 带缓存的探测执行器：命中未过期缓存直接返回，否则执行 `probe` 并写入缓存

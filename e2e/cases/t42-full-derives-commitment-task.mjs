@@ -52,7 +52,7 @@ import {
   textOf,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t42';
 
 /** 第 1 轮触发串：声明任务图（`todo_write`）。 */
@@ -179,7 +179,7 @@ export default defineCase(
 
         // ── ④ 承诺：委托成功 ⇒ 立约一次、了结一次（声誉列）──────────────────
         const own = stats.reputation.own;
-        assertEq(own.principal, 'vap://agent/main', '声誉列 own 的主体 = 本会话主体');
+        assertEq(own.principal, 'vap://agent/main', '声誉列 own 的主体 = 本智能体主体');
         assertEq(own.offered, 1, '真实委托算出的立约 1 次（不是常数）');
         assertEq(own.kept, 1, '委托成功 ⇒ 了结为守约 kept 1');
         assertEq(own.broken, 0, '没有违约 ⇒ broken 0');
@@ -187,10 +187,10 @@ export default defineCase(
 
         // ── ⑤ 委托落卡：结果节点锚到 agent_run 工具卡的**节点 id** ────────────
         //
-        // 工具卡在转写里的地址 = 流式累积器分配的节点 id（会话内唯一）；provider
+        // 工具卡在转写里的地址 = 流式累积器分配的节点 id（智能体内唯一）；provider
         // 的 wire id（`call_2`）只存在结果节点的 id 后缀与卡的过程记录里，**不是**
         // 节点的地址。锚错一格的表现：前端按 `parent_id` 建树找不到父节点 ⇒ 孤儿
-        // 升根，子智能体内容全体跑到会话根上（用户看到的就是「不在工具卡下面」）。
+        // 升根，子智能体内容全体跑到智能体根上（用户看到的就是「不在工具卡下面」）。
         // 转播桥的**实时帧**锚同源（`relay_anchor_of`，Rust 单测钉住选值优先级）。
         const card = msgs.find(
           (m) =>
@@ -198,7 +198,7 @@ export default defineCase(
             m.meta?.style_tag === 'tool' &&
             m.meta?.tool_name === 'agent_run',
         );
-        assert(card, 'agent_run 工具卡应出现在父会话转写里');
+        assert(card, 'agent_run 工具卡应出现在父智能体转写里');
         const result = msgs.find((m) => m.id === 'call_2-result');
         assert(result, 'agent_run 结果节点应存在（id = wire id 后缀 -result）');
         assertEq(
@@ -208,7 +208,7 @@ export default defineCase(
         );
         assert(
           textOf(result).includes('评审：通过'),
-          '子会话产出应折进结果内容（读侧投影）',
+          '子智能体产出应折进结果内容（读侧投影）',
         );
         assert(
           !msgs.some((m) => m.parent_id === 'call_2'),

@@ -24,18 +24,18 @@ use super::working::{WorkingState, WorkingTransition};
 /// 请求级参数（`mode` / `risk_level` / `agent_id` / `model_adr` / `sandbox_adr` / `include_history`）
 /// ——这种丢失是静默的，只在行为上表现为"选项不生效"。
 ///
-/// 于是 `params` 就是请求里**与"哪条消息发给哪个会话"无关**的那一半：
+/// 于是 `params` 就是请求里**与"哪条消息发给哪个智能体"无关**的那一半：
 /// `agent_id` 由地址给出（`<aid>/inbox`），`message` 就是 [`Self::message`]，
 /// `resume` 恒为 `None`（恢复不是"一条用户消息"，它不走收件箱）。三者都不在
 /// `params` 里——同一件事只有一个位置，避免两处各存一份而要互相校验。
 ///
 /// ## 为什么**不存**发起者的请求上下文
 ///
-/// 消费者自己造一个干净上下文（只带目标会话 id 与工作目录），不复用发起者的
+/// 消费者自己造一个干净上下文（只带目标智能体 id 与工作目录），不复用发起者的
 /// `Arc<dyn PluginInvokeRequest>`：发起者的头里带着**它自己**的 `AGENT_KEY`，而跨空间
-/// 写入（父会话 → 子智能体空间）时那个 id 与目标会话**不是同一个**——沿用它会
-/// 让消费者把消息投到发起者的会话上。工作目录因此单独存一份（它确实是本次请求的
-/// 信息，且不能从目标会话的 metadata 必然推出）。
+/// 写入（父智能体 → 子智能体空间）时那个 id 与目标智能体**不是同一个**——沿用它会
+/// 让消费者把消息投到发起者的智能体上。工作目录因此单独存一份（它确实是本次请求的
+/// 信息，且不能从目标智能体的 metadata 必然推出）。
 #[derive(Clone)]
 pub struct InboxItem {
     /// 条目 id = VDFS 地址末段 = 这条用户消息的 `ChatNode.id`
@@ -44,7 +44,7 @@ pub struct InboxItem {
     pub message: cm::ChatNode,
     /// 请求级参数（见上：不含 `agent_id` / `message` / `resume`）
     pub params: agent_chat::Request,
-    /// 发起者给出的工作目录（请求级，优先于会话 metadata 的回退值）
+    /// 发起者给出的工作目录（请求级，优先于智能体 metadata 的回退值）
     pub workdir: Option<String>,
 }
 
@@ -124,9 +124,9 @@ impl ActiveAgentStateInner {
     }
 }
 
-/// 会话状态锚点
+/// 智能体状态锚点
 pub struct ActiveAgentState {
-    /// 会话 ID 字符串（用于 EventBus 标签）
+    /// 智能体 ID 字符串（用于 EventBus 标签）
     pub agent_id: String,
     /// 在途 Turn 的中止信号格：**唯一所有者**。
     ///
@@ -138,7 +138,7 @@ pub struct ActiveAgentState {
     /// 用同步锁：事实源的 `append` 是同步函数，不能 await。
     pub(crate) abort_signal: Arc<std::sync::RwLock<Option<ExecAbortSignal>>>,
     pub inner: RwLock<ActiveAgentStateInner>,
-    /// 会话**转写**（在途图 + 单调 seq + 实时发布）。
+    /// 智能体**转写**（在途图 + 单调 seq + 实时发布）。
     ///
     /// ## 一份数据，两个视图
     ///
@@ -159,7 +159,7 @@ pub struct ActiveAgentState {
     /// 「本轮收尾」唤醒：
     /// 工作态**由忙变闲**时通知一次。
     ///
-    /// 收件箱消费者挂在它上面等「某个排队会话让出」，取代此前的 50ms 轮询。
+    /// 收件箱消费者挂在它上面等「某个排队智能体让出」，取代此前的 50ms 轮询。
     /// 用 `notify_one` 而不是 `notify_waiters`：前者会给**尚未挂起**的等待者留一个
     /// 许可，而「收轮恰好发生在消费者重新挂起之前」正是轮询当初要兜的那个窗口。
     pub(crate) round_done: Arc<Notify>,
@@ -284,7 +284,7 @@ impl ActiveAgentState {
         self.wake_if_idle(became_idle);
     }
 
-    /// 中止在途一轮：**只置位、不取走**。返回是否确有在途信号（没有 ⇒ 会话没在跑）。
+    /// 中止在途一轮：**只置位、不取走**。返回是否确有在途信号（没有 ⇒ 智能体没在跑）。
     ///
     /// 取走会让本轮后续派发（如工具行）读到空槽、由环现造一个死信号——那正是
     /// 「用户按下中止、工具照常跑」。注销由 [`Self::finish_turn`] 在同一临界区做。
@@ -335,11 +335,11 @@ fn runtime_of_state(inner: &ActiveAgentStateInner, facts: Option<&RuntimeFacts>)
 /// Server 模式下每条 `invoke` 都可能装配一棵新的插件树：开轮写在 A 实例、读侧
 /// `stat` / `list` 落在 B 实例，B 的活跃名册是空的。只把「这一刻在跑」这一条
 /// 事实提升到进程级（与事件总线同一条边界），收件箱 / 转写 / 结局仍归各自实例——
-/// 不把整张名册共享出去，免得跨会话串状态。
+/// 不把整张名册共享出去，免得跨智能体串状态。
 static LIVE_WORKING: LazyLock<StdRwLock<HashSet<String>>> =
     LazyLock::new(|| StdRwLock::new(HashSet::new()));
 
-/// 活跃会话管理器
+/// 活跃智能体管理器
 pub struct ActiveAgentManager {
     pub agents: Arc<RwLock<HashMap<String, Arc<ActiveAgentState>>>>,
     /// Server 装配才开：跨插件实例共享「在跑」标记。测试默认关，避免用例串状态。
@@ -375,20 +375,20 @@ impl ActiveAgentManager {
         state
     }
 
-    /// 单个会话的**运行态**（节点状态的唯一来源，见 [`AgentRuntime`]）。
+    /// 单个智能体的**运行态**（节点状态的唯一来源，见 [`AgentRuntime`]）。
     ///
     /// 住在名册上是因为它读的就是这张 `agents` 表。读法分两层：
     /// - **有活跃状态**：读进程内缓存（`working` 压过一切；结局以缓存为准——
     ///   它可能早于收束格落盘，见 `begin_turn` / `finish_turn`）；
-    /// - **无活跃状态**（重启 / 本进程从未跑过该会话）：由 `facts` 投影作答，
+    /// - **无活跃状态**（重启 / 本进程从未跑过该智能体）：由 `facts` 投影作答，
     ///   于是上次终态在重建面仍可见（SC-005）。
     ///
     /// 三处读路径（`list` / `stat` / 变更发射）都经这里，口径因此只有一份。
     pub(crate) async fn runtime_of(&self, id: &str, facts: Option<&RuntimeFacts>) -> AgentRuntime {
         let active = self.agents.read().await;
         let Some(st) = active.get(id) else {
-            // 本实例没见过这个会话：它可能正在另一棵插件树里跑。进程级在跑标记
-            // 是唯一的跨实例事实——没有它，读侧会把在跑的会话报成空闲。
+            // 本实例没见过这个智能体：它可能正在另一棵插件树里跑。进程级在跑标记
+            // 是唯一的跨实例事实——没有它，读侧会把在跑的智能体报成空闲。
             if self.share_live_working
                 && LIVE_WORKING
                     .read()
@@ -401,7 +401,7 @@ impl ActiveAgentManager {
         };
         // `try_read` 失败（正被写者持有）时按"运行中"回答：运行态的写入都是
         // 瞬时操作，读不到就说明此刻正在变更——宁可多报一次运行中（前端会
-        // 在下一次变更收敛），也不要凭空把正在跑的会话报成空闲（那会让停止
+        // 在下一次变更收敛），也不要凭空把正在跑的智能体报成空闲（那会让停止
         // 按钮消失、用户无法中止）。
         let Ok(inner) = st.inner.try_read() else {
             return AgentRuntime::working();
@@ -409,27 +409,27 @@ impl ActiveAgentManager {
         runtime_of_state(&inner, facts)
     }
 
-    /// **同步**只读地取单个会话的运行态（无 `facts` 投影）。
+    /// **同步**只读地取单个智能体的运行态（无 `facts` 投影）。
     ///
     /// 与 [`Self::runtime_of`] 同一判据，但**不 await**——供流式进度帧的视图
     /// 工厂（`Convergence::progress_view_factory`）在持着转写 `Mutex` 的同步
     /// 上下文里调用。两处保守口径与 `runtime_of` 一致：
     /// - 名册里没有 / 锁被写者持有 ⇒ 按**忙**回答（宁可多报运行中，不可把
-    ///   在跑的会话报成空闲）；
+    ///   在跑的智能体报成空闲）；
     /// - 有活跃状态 ⇒ 工作态压过一切，结局以缓存为准。
     ///
     /// 唯一差别是**不带事实投影**：进度帧只关心「此刻在不在动」，不需要重启
     /// 后由事实补上的上次终态；真要用那份终态的是 `list` / `stat`（走异步的
     /// `runtime_of`）。
     pub(crate) fn runtime_snapshot(&self, id: &str) -> AgentRuntime {
-        // 名册锁被占（写者持有）⇒ `Err`，与「本实例没见过这个会话」同一处置：
+        // 名册锁被占（写者持有）⇒ `Err`，与「本实例没见过这个智能体」同一处置：
         // 保守按忙。运行态写入都是瞬时操作，读不到就说明此刻正在变更。
         let Ok(active) = self.agents.try_read() else {
             return AgentRuntime::working();
         };
         let Some(st) = active.get(id) else {
-            // 本实例没见过这个会话：它可能正在另一棵插件树里跑。进程级在跑标记
-            // 是唯一的跨实例事实——没有它，读侧会把在跑的会话报成空闲。
+            // 本实例没见过这个智能体：它可能正在另一棵插件树里跑。进程级在跑标记
+            // 是唯一的跨实例事实——没有它，读侧会把在跑的智能体报成空闲。
             if self.share_live_working
                 && LIVE_WORKING
                     .read()
@@ -454,16 +454,16 @@ impl ActiveAgentManager {
     // 完成。VDFS 转写列表的在途叠加读的是同一份内存图，「存储一份 + 在途一份」
     // 两种表示从此同源。
     //
-    // 这两个函数住在**名册**上而不是插件上，是因为「按会话 id 解析到它的那份转写」
+    // 这两个函数住在**名册**上而不是插件上，是因为「按智能体 id 解析到它的那份转写」
     // 只需要这张 `agents` 表——插件在这里没有别的贡献。
 
-    /// 向会话转写发布一条消息帧（唯一出口）。
+    /// 向智能体转写发布一条消息帧（唯一出口）。
     pub(crate) async fn transcript_apply(&self, agent_id: &str, message: cm::ChatNode) {
         let state = self.get_or_create(agent_id).await;
         state.transcript.lock().await.apply(message);
     }
 
-    /// 向会话转写发布一批消息帧（同一把锁内顺序应用，保持发布顺序）。
+    /// 向智能体转写发布一批消息帧（同一把锁内顺序应用，保持发布顺序）。
     pub(crate) async fn transcript_apply_all(&self, agent_id: &str, messages: Vec<cm::ChatNode>) {
         let state = self.get_or_create(agent_id).await;
         let mut tr = state.transcript.lock().await;

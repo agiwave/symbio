@@ -14,7 +14,7 @@ impl: done
 **它不是路由层**：地址就是路由，容器按地址首段把动作交给属主；调用方不需要额外
 入口段。它不持有拓扑、不认识任何资源与挂载点。
 
-机制规范（权威、跨模块）在 [`docs/003-design/009-VDFS规范.md`](../../docs/003-design/009-VDFS规范.md "DE-009-VDFS规范")；
+机制规范（权威、跨模块）在 [`docs/003-design/009-资源树规范.md`](../../docs/003-design/009-资源树规范.md "DE-009-资源树规范")；
 本文件只写插件自身的落位。
 
 ## 按协议分派，各自归谁
@@ -127,7 +127,7 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 
 ## 关联
 
-- 机制规范：[VDFS 规范](../../docs/003-design/009-VDFS规范.md "DE-009")
+- 机制规范：[VDFS 规范](../../docs/003-design/009-资源树规范.md "DE-009")
 - 前端页面规范：[ADR 前端页面规范](../../docs/003-design/010-ADR前端页面规范.md "DE-010")
 - 纯接口（域类型 + 路径词法 + 错误）：`symbio_platform::kernel::vdfs`
 - 动作调用与错误转换：`symbio_platform::sdk::vdfs::action`

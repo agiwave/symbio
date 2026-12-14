@@ -1,9 +1,9 @@
 # 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
 # 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: model
-plugin_comment: 模型服务（子智能体自己的模型；子树会话自行解析）
+plugin_comment: 模型服务（子智能体自己的模型；子树智能体自行解析）
 # 跨插件消费的事实名：`tool.requested` 由本执行体写、`plugin-tool` 的债表按名字问；
 # `tool.call.requested` 是逐笔债的标记（同一出口按 `calls[]` 落 N 条）。
 shared_events: tool.requested, tool.call.requested
-# 跨插件地址（相对地址）：会话装配把候选工具集交来投影。
+# 跨插件地址（相对地址）：智能体装配把候选工具集交来投影。
 plugin_routes: project_tools

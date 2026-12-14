@@ -36,14 +36,14 @@ impl: done
 
 | 工具 | 说明 |
 |------|------|
-| `task/todo_write` | 会话级任务清单（id/content/status/priority/depends_on），支持 merge；返回紧凑确认（count+message），**不回显全量清单**——最新一次调用经 `LastOnly` 保留策略始终完整，避免每轮全量回显的 token 冗余 |
+| `task/todo_write` | 智能体级任务清单（id/content/status/priority/depends_on），支持 merge；返回紧凑确认（count+message），**不回显全量清单**——最新一次调用经 `LastOnly` 保留策略始终完整，避免每轮全量回显的 token 冗余 |
 
 ## 域内分工
 
 | 文件 | 职责 |
 |---|---|
 | `decl` | 事件声明、角色（`CountsRework`）、词汇表与 `task.readyset` / `task.overview` 的报表登记 |
-| `todo_write` | 唯一的 LLM 可见工具：清单的合并语义、作用域（会话 = 智能体地址）与参数校验 |
+| `todo_write` | 唯一的 LLM 可见工具：清单的合并语义、作用域（智能体 = 智能体地址）与参数校验 |
 | `readyset` | 就绪集折叠：谁就绪、什么序；容量是**读者**套上的预算 |
 | `task` | 声明 → 事实的折叠（开 / 推进 / 终态 / 返工）、任务概览、调度判据、调度段排版、收束贡献 |
 | `context` | 把调度段交给请求视图 |

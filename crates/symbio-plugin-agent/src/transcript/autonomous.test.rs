@@ -39,7 +39,8 @@ fn wal(p: &AgentPlugin, aid: &str) -> std::path::PathBuf {
 /// 事实源里先放一格：溯源锚指"上一格"，一格都没有就没有可触发的东西。
 fn seed_one_fact(p: &AgentPlugin, aid: &str) {
     let path = wal(p, aid);
-    std::fs::create_dir_all(path.parent().expect("WAL 路径必有父目录")).expect("会话目录创建失败");
+    std::fs::create_dir_all(path.parent().expect("WAL 路径必有父目录"))
+        .expect("智能体目录创建失败");
     EventWalStore::open(&path)
         .expect("打开 WAL")
         .append(Event::pending(
@@ -220,7 +221,7 @@ async fn without_the_capability_pack_nothing_promotes() {
 
 /// 两种不触发各有各的理由，而且**都不动文件**：
 /// 1. 事实源不存在 ⇒ 没有可指的溯源锚（I2：宁可不触发，也不写一条来路不明的触发）；
-/// 2. 有写方在写 ⇒ 事实源是同一会话的唯一写入口，两个写方并存会重复 `head`。
+/// 2. 有写方在写 ⇒ 事实源是同一智能体的唯一写入口，两个写方并存会重复 `head`。
 #[tokio::test]
 async fn no_fact_source_or_a_live_writer_both_block_the_trigger() {
     let (_dir, p) = autonomy_plugin();

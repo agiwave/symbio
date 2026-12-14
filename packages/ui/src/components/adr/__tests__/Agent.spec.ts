@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * Agent —— 选中会话时把**完整地址**原样交给 store
+ * Agent —— 选中智能体时把**完整地址**原样交给 store
  *
- * 会话在前端的身份就是完整地址。子智能体
- * （`<挂载目录>/<父会话>/subagent/<子>`）的 `ext` 也是 `agent`，地址比普通
- * 会话多嵌两段——它仍然是后端的一个独立会话，地址原样使用即可。前端不截取
+ * 智能体在前端的身份就是完整地址。子智能体
+ * （`<挂载目录>/<父智能体>/subagent/<子>`）的 `ext` 也是 `agent`，地址比普通
+ * 智能体多嵌两段——它仍然是后端的一个独立智能体，地址原样使用即可。前端不截取
  * 末段、不重新拼「空间 + id」，也不解析地址内部结构。
  *
  * 节点自述一并交给 store：面板要的 workdir / 标题 / 运行态都在清单项上，而
@@ -30,7 +30,7 @@ function agentItem(path: string, over: Partial<AdrItem> = {}): AdrItem {
   return {
     path,
     name: path.split('/').pop() ?? path,
-    title: '一段会话',
+    title: '一段智能体',
     kind: 'agent',
     status: 'active',
     access: 'rw',
@@ -43,12 +43,12 @@ function mountWith(node: AdrItem) {
   return shallowMount(Agent, { props: { node } })
 }
 
-describe('Agent：选中会话时原样传递完整地址', () => {
+describe('Agent：选中智能体时原样传递完整地址', () => {
   beforeEach(() => {
     mocks.selectAgent.mockClear()
   })
 
-  it('普通会话：完整地址原样交给 store', async () => {
+  it('普通智能体：完整地址原样交给 store', async () => {
     const node = agentItem(`${MOUNT}/s1`)
     mountWith(node)
     await flushPromises()
@@ -56,7 +56,7 @@ describe('Agent：选中会话时原样传递完整地址', () => {
     expect(mocks.selectAgent).toHaveBeenCalledWith(`${MOUNT}/s1`, node)
   })
 
-  it('子会话：多嵌两段的完整地址也原样交给 store（不截段重拼）', async () => {
+  it('子智能体：多嵌两段的完整地址也原样交给 store（不截段重拼）', async () => {
     const node = agentItem(`${MOUNT}/p1/subagent/s2`)
     mountWith(node)
     await flushPromises()
@@ -64,7 +64,7 @@ describe('Agent：选中会话时原样传递完整地址', () => {
     expect(mocks.selectAgent).toHaveBeenCalledWith(`${MOUNT}/p1/subagent/s2`, node)
   })
 
-  it('子智能体空间里的子会话：完整地址原样交给 store', async () => {
+  it('子智能体空间里的子智能体：完整地址原样交给 store', async () => {
     const agentMount = '@vfs/subagent/a1/agent'
     const node = agentItem(`${agentMount}/p1/subagent/s2`)
     mountWith(node)

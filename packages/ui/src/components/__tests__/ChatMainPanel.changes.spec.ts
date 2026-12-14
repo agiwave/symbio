@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 /**
- * 会话头的「变更」抽屉（`agent/changes` → `AgentChangesList`）。
+ * 智能体头的「变更」抽屉（`agent/changes` → `AgentChangesList`）。
  *
  * 钉的是**装配**，不是排版（排版由 `AgentChangesList.spec.ts` 单独钉）：
  *
- * 1. **读的时刻**：面板关着不读；打开读一次；切会话作废重读；一轮跑完重读。
+ * 1. **读的时刻**：面板关着不读；打开读一次；切智能体作废重读；一轮跑完重读。
  *    变更清单是一次投影（要扫 `artifact.added`），按时间轮询等于把成本乘上秒数。
  * 2. **点行不导航**：渲染器把「相对地址」拼成完整地址后上抛 `open-node`，怎么打开
  *    由页面层决定（三栏父目录 + 选中项）。渲染器里出现 router 就是把导航权搬进了
  *    详情层，正是本判据要防的事。
- * 3. **工作区只留一个抽屉**：读数已移到会话状态页，聊天工作区只有变更抽屉。
+ * 3. **工作区只留一个抽屉**：读数已移到智能体状态页，聊天工作区只有变更抽屉。
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -33,7 +33,7 @@ vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
   const store = reactive({
     activeAdr: '@vfs/agent/s1',
-    activeTitle: '一个会话',
+    activeTitle: '一个智能体',
     activeWorkdir: 'D:/work',
     isActiveWorking: false,
     loadMessages: vi.fn(async () => {}),
@@ -115,7 +115,7 @@ describe('ChatMainPanel：变更抽屉', () => {
     expect(w.find('.change-row').text()).toContain('写入')
   })
 
-  it('★ 点行只上抛后续动作 `reveal`：会话地址 + 后端给的相对地址，渲染器不导航', async () => {
+  it('★ 点行只上抛后续动作 `reveal`：智能体地址 + 后端给的相对地址，渲染器不导航', async () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)
@@ -127,7 +127,7 @@ describe('ChatMainPanel：变更抽屉', () => {
     ])
   })
 
-  it('切会话且弹层开着 ⇒ 旧行作废，为新会话重读', async () => {
+  it('切智能体且弹层开着 ⇒ 旧行作废，为新智能体重读', async () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)
@@ -140,10 +140,10 @@ describe('ChatMainPanel：变更抽屉', () => {
     expect(hoisted.readAgentChanges).toHaveBeenLastCalledWith('@vfs/agent/s2')
     const text = w.find('.changes-list').text()
     expect(text).toContain('src/b.rs')
-    expect(text, '旧会话的行不能留在新会话的弹层里').not.toContain('docs/a.md')
+    expect(text, '旧智能体的行不能留在新智能体的弹层里').not.toContain('docs/a.md')
   })
 
-  it('变更是一种弹出页；读数已移到会话状态页，不再叠第二层', async () => {
+  it('变更是一种弹出页；读数已移到智能体状态页，不再叠第二层', async () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)

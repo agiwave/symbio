@@ -872,7 +872,7 @@ fn role_holders_may_write_the_task_table() {
     }
 }
 
-/// 平凡值（无 `BOUND_AGENT_ID` ⇒ `agent/main`）照常放行——生产里的绝对多数会话是这一形态。
+/// 平凡值（无 `BOUND_AGENT_ID` ⇒ `agent/main`）照常放行——生产里的绝对多数智能体是这一形态。
 #[test]
 fn the_trivial_agent_may_write_the_task_table() {
     let args = serde_json::json!({});

@@ -48,7 +48,7 @@ pub const ROUTE_AGENT_WORKER_READY: &str = "agent/worker_ready";
 
 // ============ event_bus ============
 
-/// event_bus/subscribe — 建立进程内帧订阅连接（前端实时面与 CLI 都走它收会话帧）。
+/// event_bus/subscribe — 建立进程内帧订阅连接（前端实时面与 CLI 都走它收智能体帧）。
 pub const ROUTE_EVENT_BUS_SUBSCRIBE: &str = "event_bus/subscribe";
 
 // ============ home ============

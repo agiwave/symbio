@@ -66,8 +66,8 @@ export default defineCase(
       assertEq(upperRoot.body?.data?.path, root, '大写方案根回包应使用归一化根名');
 
       const upperAgent = await cli.actionInvoke(`VAP:///agent/${AID}`, 'vdfs.read', { parts: ['node'] });
-      assertEq(upperAgent.status, 200, `大写方案地址应命中同一会话（${JSON.stringify(upperAgent.body)}）`);
-      assertEq(upperAgent.body?.data?.node?.name, AID, '虚拟地址归一化后应命中正确会话');
+      assertEq(upperAgent.status, 200, `大写方案地址应命中同一智能体（${JSON.stringify(upperAgent.body)}）`);
+      assertEq(upperAgent.body?.data?.node?.name, AID, '虚拟地址归一化后应命中正确智能体');
 
 
       // 反斜杠是路径分隔符；物理文件仍落工作目录，不被方案根截获。

@@ -2,18 +2,18 @@
 //!
 //! 分在这里的判据是「这一段错了谁会红」：本文件出错，红的是**读到的事实**——
 //! 句柄拿不到（写点当场报真失败）、运行态投影读到旧值（上一轮结局说错话）、
-//! 召回漏掉会话（记忆视图少一块）。这与「目录长什么样」（`layout`：错了红的是
-//! 会话读不出来 / 整份写坏 / 清单少项）和「条目怎么读写删」（`super`）是三批
+//! 召回漏掉智能体（记忆视图少一块）。这与「目录长什么样」（`layout`：错了红的是
+//! 智能体读不出来 / 整份写坏 / 清单少项）和「条目怎么读写删」（`super`）是三批
 //! 不同的观众；混在一处时，一次布局改动会顺手碰坏投影，反之亦然。
 //!
 //! 三件事的形状（
 //! ）：
 //!
-//! - **句柄只发给引擎写点**，且进程内按会话构造一次（「一写者」，见
+//! - **句柄只发给引擎写点**，且进程内按智能体构造一次（「一写者」，见
 //!   `AgentStore::facts` 的文档）；
-//! - **读方拿值面**：`fact_source` 交的是契约事实源；跨会话的读经
+//! - **读方拿值面**：`fact_source` 交的是契约事实源；跨智能体的读经
 //!   `recall_snapshots` / `deep_snapshots` 交 `Vec<Event>`，不交路径、不交句柄；
-//! - **跨会话的读要预算**：`recall_snapshots` 的名额与字节上限是本文件末尾那几个常量。
+//! - **跨智能体的读要预算**：`recall_snapshots` 的名额与字节上限是本文件末尾那几个常量。
 
 use std::collections::BTreeMap;
 
@@ -29,7 +29,7 @@ use symbio_platform::kernel::decl::Frozen;
 ///
 /// **装载期缺口是硬错**：不许降级成「没有冻结表也照开」——那样写闸会退到
 /// 共享词汇面，环的协议事实被 `OffGrid` 静默拒收，工具会重复派发、债务永不收束
-/// （t46 的停摆链）。缺口在打开之前换成 `Err`，调用方按会话打不开处理。
+/// （t46 的停摆链）。缺口在打开之前换成 `Err`，调用方按智能体打不开处理。
 pub(super) fn open_fact_store(
     wal: &std::path::Path,
     sealed: Result<Arc<Frozen>, Vec<Gap>>,
@@ -50,16 +50,16 @@ pub(super) fn open_fact_store(
 }
 
 impl AgentStore {
-    /// 开面播种：把部署级**已裁决**的 `verdict.asserted` 复制进本会话事实流。
+    /// 开面播种：把部署级**已裁决**的 `verdict.asserted` 复制进本智能体事实流。
     ///
-    /// 只在会话尚无事实（`head() == 0`）时执行一次——这是「开面时一致」的全部含义；
-    /// 开面之后才被撤销的主体在本会话内仍能动，运行期**不追发**（已知缺口）。
+    /// 只在智能体尚无事实（`head() == 0`）时执行一次——这是「开面时一致」的全部含义；
+    /// 开面之后才被撤销的主体在本智能体内仍能动，运行期**不追发**（已知缺口）。
     ///
-    /// 跨会话索引只出现在这里（裁决四）：`deep_snapshots` 是既有的部署级读，交的
+    /// 跨智能体索引只出现在这里（裁决四）：`deep_snapshots` 是既有的部署级读，交的
     /// 是值不交路径；`DriveTarget` / `PortExecContext` / 执行体一概看不到它。
     ///
     /// 复制走 `Store::append` 直落 WAL，不经 `FactSource::append`：播种**不踢驱动**，
-    /// 也不参与义务环的 owes / settled（本会话的第一条业务事实落地时才开轮）。
+    /// 也不参与义务环的 owes / settled（本智能体的第一条业务事实落地时才开轮）。
     pub(crate) fn seed_open_verdicts(&self, agent_id: &str) -> Result<(), String> {
         let Some(wal) = self.facts(agent_id)? else {
             return Ok(());
@@ -95,9 +95,9 @@ impl AgentStore {
         Ok(())
     }
 
-    /// 该会话的**唯一事实源句柄**；会话目录不存在 ⇒ `None`。
+    /// 该智能体的**唯一事实源句柄**；智能体目录不存在 ⇒ `None`。
     ///
-    /// 进程内按会话构造一次并缓存：所有引擎写方共享同一实例，`head` 只有一份、
+    /// 进程内按智能体构造一次并缓存：所有引擎写方共享同一实例，`head` 只有一份、
     /// 内部写锁也只有一把。第二个 `WalStore::open` 不存在——这正是
     /// [DE-001 §5](../../../../docs/003-design/001-核心架构.md "DE-001-核心架构")
     /// 的「单写者」。跨进程写者令牌仍由 `WalStore` 自己守（旁挂锁文件）。
@@ -105,10 +105,10 @@ impl AgentStore {
     /// **只发给引擎写点**：能力面拿到的是事实的值（读）或待落的值（写），
     /// 不是这个句柄（ §1）。
     ///
-    /// `Ok(None)` = 没有事实源（会话目录不存在）；`Err` = 目录在、事实源
+    /// `Ok(None)` = 没有事实源（智能体目录不存在）；`Err` = 目录在、事实源
     /// **打不开**——后者是真正的失败，调用方不得当成「没有事实源」静默跳过。
     pub(crate) fn facts(&self, agent_id: &str) -> Result<Option<Arc<EventWalStore>>, String> {
-        let mut cache = self.facts.lock().expect("会话事实源表锁中毒");
+        let mut cache = self.facts.lock().expect("智能体事实源表锁中毒");
         if let Some(store) = cache.get(agent_id) {
             return Ok(Some(store.clone()));
         }
@@ -121,7 +121,7 @@ impl AgentStore {
         //
         // 装载期缺口是**硬错**：不许降级成「没有冻结表也照开」——那样写闸
         // 会退到共享词汇面，环的协议事实被 `OffGrid` 静默拒收，工具重复派发、债务
-        // 永不收束（t46 的停摆链）。缺口在这里换成会话打不开。
+        // 永不收束（t46 的停摆链）。缺口在这里换成智能体打不开。
         let store = open_fact_store(&wal, symbio_plugin_api::sealed_declarations())?;
         let store = Arc::new(store);
         cache.insert(agent_id.to_string(), store.clone());
@@ -130,7 +130,7 @@ impl AgentStore {
 
     /// **开轮写口的补落一步**：把另一个进程寄存的消息变更落进事实源。
     ///
-    /// 生产调用点只有一处——`plugin.rs::fact_source`（会话开面 / 开轮写口），在
+    /// 生产调用点只有一处——`plugin.rs::fact_source`（智能体开面 / 开轮写口），在
     /// `seed_open_verdicts` 之后、本轮事实源构造之前。那正是
     /// [`drain_parked`](crate::message_events::drain_parked) 要求的窗口：令牌句柄建立后、
     /// 本轮其它落格之前、读切片之前（turn 号 / 续写锚 / 幂等键都从那份切片折）。
@@ -158,7 +158,7 @@ impl AgentStore {
     /// 不另开句柄，也不改变「一写者」的进程内约定。
     pub(crate) fn read_events(&self, agent_id: &str) -> Result<Vec<Event>, String> {
         let cached = {
-            let cache = self.facts.lock().expect("会话事实源表锁中毒");
+            let cache = self.facts.lock().expect("智能体事实源表锁中毒");
             cache.get(agent_id).cloned()
         };
         if let Some(store) = cached {
@@ -173,11 +173,11 @@ impl AgentStore {
             .map_err(|e| format!("事实源打不开（{}）：{e}", wal.display()))
     }
 
-    /// 控制面读口的事件快照：保留「会话不存在 ⇒ `None`」与「存在但无 WAL ⇒ `Some([])`」的区别。
+    /// 控制面读口的事件快照：保留「智能体不存在 ⇒ `None`」与「存在但无 WAL ⇒ `Some([])`」的区别。
     ///
     /// `agent/stats` / `agent/changes` / 智能体清单运行态都只需要 `range(0)`，不需要
     /// `FactSource` 上的写口。经 `fact_source_bound` 读会 `open` 写句柄并永久缓存，
-    /// 抢在会话 worker 前面持有写者令牌 ⇒ worker 落 `user.message` 收到 `NotTheWriter`。
+    /// 抢在智能体 worker 前面持有写者令牌 ⇒ worker 落 `user.message` 收到 `NotTheWriter`。
     pub(crate) fn read_events_opt(&self, agent_id: &str) -> Result<Option<Vec<Event>>, String> {
         if self.agent_dir(agent_id).is_none() {
             return Ok(None);
@@ -185,9 +185,9 @@ impl AgentStore {
         self.read_events(agent_id).map(Some)
     }
 
-    /// 本会话的**读方主体**：与开轮写事件的 `actor` 同一取值点（`principal_of`）。
+    /// 本智能体的**读方主体**：与开轮写事件的 `actor` 同一取值点（`principal_of`）。
     ///
-    /// 召回读侧的可见域收放按它收放——判的是读方、不是写方。会话目录/元数据
+    /// 召回读侧的可见域收放按它收放——判的是读方、不是写方。智能体目录/元数据
     /// 缺失时落 `agent/main`（缺省态）：那与写事件的缺省主体一致，不是第二套口径。
     pub(crate) fn agent_principal(&self, agent_id: &str) -> String {
         let principal_adr = self
@@ -219,8 +219,8 @@ impl AgentStore {
         port_bindings: Option<Arc<symbio_plugin_api::port::PortBindings>>,
     ) -> Result<Option<Arc<dyn symbio_platform::sdk::plugin::fact_source::FactSource>>, String>
     {
-        // 会话目录不存在 = 没跑过 = **没有事实源**（缺省态，不是失败）。
-        // 只读面（`agent/changes` 等）必须能回答「这个会话还没有 WAL」，
+        // 智能体目录不存在 = 没跑过 = **没有事实源**（缺省态，不是失败）。
+        // 只读面（`agent/changes` 等）必须能回答「这个智能体还没有 WAL」，
         // 不能把「还没开幕」报成取不到主体。
         let Some(dir) = self.agent_dir(agent_key) else {
             return Ok(None);
@@ -228,7 +228,7 @@ impl AgentStore {
         let workdir = super::layout::read_workdir(&dir);
         // 运行参数与 workdir 同一读法：地址写入面不承载运行选项，metadata 是来源。
         let params = super::layout::read_agent_params(&dir);
-        // 主体地址的唯一来源是会话 metadata 的 principal_adr；这里原样交给事实源，
+        // 主体地址的唯一来源是智能体 metadata 的 principal_adr；这里原样交给事实源，
         // 不再从档案名派生。空串表示未选择独立主体，落账时按主智能体处理。
         let agent_principal = super::layout::read_principal_adr(&dir);
         Ok(self.facts(agent_key)?.map(|wal| {
@@ -249,13 +249,13 @@ impl AgentStore {
         }))
     }
 
-    /// 顶级会话事实源的召回视图（**新近优先**、名额与字节双预算）。
+    /// 顶级智能体事实源的召回视图（**新近优先**、名额与字节双预算）。
     ///
-    /// 召回只扫平级会话（不含嵌套子智能体）——范围裁决在
+    /// 召回只扫平级智能体（不含嵌套子智能体）——范围裁决在
     /// `memory_events::recall_view` 的文档里；
     /// 本函数只负责「枚举 + 按预算开档 + 交值」，可见域过滤仍在读方。
     ///
-    /// `own` = 这份事实源是否调用方自己的会话（按目录名比，同一个根下的两层
+    /// `own` = 这份事实源是否调用方自己的智能体（按目录名比，同一个根下的两层
     /// 派生可能不同形）——`thread_private` 的收放靠它。
     pub(crate) fn recall_snapshots(&self, self_id: &str) -> Vec<FleetSnapshot> {
         let base = &self.base_dir;
@@ -318,8 +318,8 @@ impl AgentStore {
 
     /// 部署级全量快照（含嵌套子智能体，任意深度）。
     ///
-    /// 统计聚合与淘汰覆盖层共用：两者都要求「所有会话」完整，单个事实源打不开
-    /// ⇒ 跳过并出声，不因一个坏会话让整列消失。
+    /// 统计聚合与淘汰覆盖层共用：两者都要求「所有智能体」完整，单个事实源打不开
+    /// ⇒ 跳过并出声，不因一个坏智能体让整列消失。
     pub(crate) fn deep_snapshots(&self) -> Vec<Vec<Event>> {
         let base = &self.base_dir;
         paths::agent_wals_deep(base)
@@ -377,7 +377,7 @@ fn deployment_verdicts(snapshots: &[Vec<Event>]) -> Vec<Event> {
     last.into_values().collect()
 }
 
-/// 跨会话的「最后」只能按时钟比：各会话 `seq` 是各自的号空间，不可互比。
+/// 跨智能体的「最后」只能按时钟比：各智能体 `seq` 是各自的号空间，不可互比。
 fn verdict_order(event: &Event) -> (i64, u64, &str) {
     (
         event.ts,
@@ -386,7 +386,7 @@ fn verdict_order(event: &Event) -> (i64, u64, &str) {
     )
 }
 
-/// 召回扫描预算：最多看几个会话的事实源 / 单文件字节上限 / 总字节上限。
+/// 召回扫描预算：最多看几个智能体的事实源 / 单文件字节上限 / 总字节上限。
 ///
 /// 超限 ⇒ 不扫并 `plugin_warn` 记一笔——看不见的文件不假装看得见。
 /// 预算属于**读成本策略**，枚举属于存储布局，故两者都住在存储层。
@@ -396,4 +396,4 @@ pub(crate) const RECALL_MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 // ── panic 面登记（PN-001…003）─────────────────────────────────────────
 // 判据与「登记写在代码旁边」的理由见 `store/mod.rs` 末尾同名区块。
 // panic-allow crates/symbio-plugin-agent/src/store/facts.rs::facts: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-plugin-agent/src/store/facts.rs::read_events: 同上——同一张会话事实源表锁，读侧只是取缓存句柄；毒后恢复需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/store/facts.rs::read_events: 同上——同一张智能体事实源表锁，读侧只是取缓存句柄；毒后恢复需单独 ADR。

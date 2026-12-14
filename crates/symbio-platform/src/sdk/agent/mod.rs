@@ -1,7 +1,7 @@
 //! 智能体作用域：**地址即身份**（`AGENT_KEY`）。
 //!
 //! 这里只回答一件事——「这一轮跑在哪个智能体地址上，那个地址下有哪些可寻址面」。
-//! 值类型 [`AgentHome`] 收三格：地址 + 会话数据视图 + 工作区视图。地址是跨插件
+//! 值类型 [`AgentHome`] 收三格：地址 + 智能体数据视图 + 工作区视图。地址是跨插件
 //! 唯一的身份表达，视图是该地址上的相对根；插件因此不必取「id」「目录」
 //! 「provider」，也不会各自拼物理路径。
 //!
@@ -27,13 +27,13 @@ use std::sync::Arc;
 
 /// 智能体作用域的上下文值：**VAP 地址** + 该地址下的两个存储视图。
 ///
-/// 「哪个会话」「它的数据在哪」「工作区在哪」描述的是同一件事：这个会话在地址
+/// 「哪个智能体」「它的数据在哪」「工作区在哪」描述的是同一件事：这个智能体在地址
 /// 空间里的位置。本类型把它们收成一份——地址是身份，视图是它在该地址上的可寻址
 /// 面，于是插件不必再分别取「id」「目录」「provider」，也不会各自拼物理路径。
 ///
-/// - [`Self::addr`] 是**对外身份**，形如 `<scheme>://<会话插件段>/<名>`；别的插件
+/// - [`Self::addr`] 是**对外身份**，形如 `<scheme>://<智能体插件段>/<名>`；别的插件
 ///   拿它寻址，不需要一个单独的「目录」或「provider」键，也不需要解析它里面的段。
-/// - [`Self::store`] 是该地址树的根视图（实现 `Plugin`，答 vdfs 动作）；没有会话
+/// - [`Self::store`] 是该地址树的根视图（实现 `Plugin`，答 vdfs 动作）；没有智能体
 ///   目录时为空：作用域不存在是正常降级，不是故障。
 /// - [`Self::work_store`] 是 `work/` 段的工作区视图，相对根是 workdir 本身——读方
 ///   因此不必知道段名。
@@ -59,12 +59,12 @@ impl AgentHome {
         }
     }
 
-    /// 会话的 VAP 地址（`<scheme>://agent/<id>`）——跨插件可见的唯一身份。
+    /// 智能体的 VAP 地址（`<scheme>://agent/<id>`）——跨插件可见的唯一身份。
     pub fn addr(&self) -> &str {
         &self.addr
     }
 
-    /// 该地址下的存储视图（会话数据根）；无会话目录时为 `None`（作用域不存在）。
+    /// 该地址下的存储视图（智能体数据根）；无智能体目录时为 `None`（作用域不存在）。
     pub fn store(&self) -> Option<Arc<dyn crate::kernel::plugin::Plugin>> {
         self.store.clone()
     }
@@ -104,7 +104,7 @@ impl SymbioKey for AgentKeyKey {
 }
 pub const AGENT_KEY: AgentKeyKey = AgentKeyKey;
 
-/// 线上字段名：客户端在请求 `metadata` 里用它声明「这次请求属于哪个会话」——
+/// 线上字段名：客户端在请求 `metadata` 里用它声明「这次请求属于哪个智能体」——
 /// 值是**完整地址**（`<方案>://agent/<名>`）。
 ///
 /// 这是**信封字段**，不是插件的智能体身份——插件一律读 [`AGENT_KEY`]。外部协议保留
@@ -113,7 +113,7 @@ pub const AGENT_ADR_FIELD: &str = "agent_adr";
 
 /// 智能体**地址**的上下文键：值与线上字段同名同形（`<方案>://agent/<名>`）。
 ///
-/// 存在理由是入站展开这一段（宿主把 `metadata.agent_adr` 装进 ctx 再展开成会话
+/// 存在理由是入站展开这一段（宿主把 `metadata.agent_adr` 装进 ctx 再展开成智能体
 /// 作用域）。**插件不读它**：门面不转出类型，插件只认 [`AGENT_KEY`] /
 /// `AGENT_PRINCIPAL` 里的地址。
 pub struct AgentAdrKey;
@@ -135,7 +135,7 @@ impl SymbioKey for AgentAdrKey {
 /// 智能体地址键的唯一实例。
 pub const AGENT_ADR: AgentAdrKey = AgentAdrKey;
 
-/// 读智能体作用域（无会话 ⇒ `None`）。
+/// 读智能体作用域（无智能体 ⇒ `None`）。
 pub fn agent_home_of(ctx: &dyn crate::kernel::plugin::PluginInvokeRequest) -> Option<AgentHome> {
     use crate::kernel::plugin::PluginInvokeRequestExt;
     ctx.get(AGENT_KEY)

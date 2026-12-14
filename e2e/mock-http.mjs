@@ -132,7 +132,7 @@ const server = http.createServer(async (req, res) => {
   // token ⇒ 不能按字面量匹配，按前缀模式认。回包形状对齐 Bot API：
   // `sendMessage` → `{ok:true,result:{message_id:…}}`；`getUpdates` →
   // `{ok:true,result:[{update_id:…}]}`（update_id 固定，好让 offset 推进可断言；
-  // 不带 message ⇒ 监听器侧「无消息」即忽略，不会触发任何会话轮）。
+  // 不带 message ⇒ 监听器侧「无消息」即忽略，不会触发任何智能体轮）。
   const tg = url.pathname.match(/^\/bot([^/]+)\/(sendMessage|getUpdates)$/);
   if (tg) {
     res.writeHead(200, { 'content-type': 'application/json', ...noKeepAlive });

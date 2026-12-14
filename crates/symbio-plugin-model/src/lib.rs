@@ -23,7 +23,7 @@
 //! - `tool_projection`端口身份 → wire 别名的唯一实现与本轮暴露投影
 //! - `plugin`:          Core ModelPlugin entry point + factory registration + provider 注册表
 //!
-//! 边界：会话循环（chat_loop / turn_processor / tool_executor / resume /
+//! 边界：智能体循环（chat_loop / turn_processor / tool_executor / resume /
 //! compression 等）属于 agent 插件，model 对 agent 零依赖；
 //! 协议抽象 `ModelProtocol`、事件方言 `ModelProtocolEvent`、行解析契约
 //! `SseLineParser`、执行契约 `ModelProvider` 与一次往返的产物形状

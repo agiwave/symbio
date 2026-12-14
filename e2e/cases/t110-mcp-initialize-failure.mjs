@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T110 MCP 握手失败：单个 server 装配失败只跳过它，会话照常收敛（auto 模式）。
+// T110 MCP 握手失败：单个 server 装配失败只跳过它，智能体照常收敛（auto 模式）。
 import { join } from 'node:path';
 import {
   agentAdr, modelAdr, E2E_ROOT,
@@ -21,9 +21,9 @@ import {
   msgTypeOf,
 } from '../helpers.mjs';
 
-export default defineCase('T110 MCP 握手失败：坏 server 被跳过，会话照常收敛（auto 模式）', async () => {
+export default defineCase('T110 MCP 握手失败：坏 server 被跳过，智能体照常收敛（auto 模式）', async () => {
   const llm = await new MockLlm([
-    { id: 'no-mcp', match: '握手', content: 'MCP 服务没起来，但会话还在。' },
+    { id: 'no-mcp', match: '握手', content: 'MCP 服务没起来，但智能体还在。' },
   ]).start();
   const GATEWAY_PORT = nextPort();
   const hd = makeHomedir({
@@ -53,7 +53,7 @@ export default defineCase('T110 MCP 握手失败：坏 server 被跳过，会话
   try {
     const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '握手失败也不影响我', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t110') });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
-    assert(r.stdout.includes('会话还在'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
+    assert(r.stdout.includes('智能体还在'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,

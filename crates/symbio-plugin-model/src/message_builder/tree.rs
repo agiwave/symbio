@@ -46,7 +46,7 @@ impl<'a> RequestTree<'a> {
 
         // 节点 id → wire id（provider 原始 tool_call_id）映射。
         //
-        // ToolCall 节点 id 与 wire id 分离后（节点 id 会话内唯一，wire id 可能被
+        // ToolCall 节点 id 与 wire id 分离后（节点 id 智能体内唯一，wire id 可能被
         // 网关跨轮复用），请求包必须回传 provider 认识的 wire id——部分协议要求
         // `tool_call_id` 与其签发值逐字一致（如 OpenAI Responses 的 call_id 链）。
         // 历史数据无 `tool_call_id` 字段 → 回退节点 id（旧数据里两者本就是同一个值）。
@@ -138,7 +138,7 @@ impl<'a> RequestTree<'a> {
     /// 在 ToolCall 下查找响应结果节点：
     /// 1. 直接的 `Text`(role=Tool) 子节点（非空内容优先）
     /// 2. 或被 `Turn`(role=Tool) 包装的 `Text` 子节点（组合节点可选时的兼容形式，
-    ///    子 agent 会话即以此种方式返回完整会话）
+    ///    子 agent 智能体即以此种方式返回完整智能体）
     /// 3. 兜底：任意直接的 `Text`(role=Tool) 子节点
     pub(super) fn find_tool_result(&self, tool_call_id: &str) -> Option<&'a ChatNode> {
         let kids = self.children.get(tool_call_id)?;
@@ -150,7 +150,7 @@ impl<'a> RequestTree<'a> {
         }) {
             return Some(direct);
         }
-        // 2. 被 Turn(Tool) 包装（子 agent 会话）
+        // 2. 被 Turn(Tool) 包装（子 agent 智能体）
         if let Some(round) = kids
             .iter()
             .find(|c| c.is_run() && c.node_role() == Some(NodeRole::Tool))

@@ -63,12 +63,12 @@ deps: [DE-016-工程落地与验证]
 2. 单进程 localhost，无 TLS/代理/跨机网络——生产网络开销另计；
 3. **P99 出自跑量后的扫描**（[DE-016 §8.2](../003-design/016-工程落地与验证.md "DE-016-工程落地与验证") 的承诺）：跑量后从事件日志
  扫描（final 事件自带 `cost_ms`，扫描器无需埋点设施——数据已经在事实源里）。
- **扫描口就是生产读数口**，职责分两处——跨会话**聚合口径**
+ **扫描口就是生产读数口**，职责分两处——跨智能体**聚合口径**
  归能力包 `slo` 的 `ViewDecl::agg`（`crates/symbio-plugin-slo/src/decl.rs::latency_merged`），**扫描 + 落成读数**落在 `agent/stats` 的实例级聚合列 `fleet`
  （`crates/symbio-plugin-agent/src/stats_reading.rs::fleet_reading`，落点由 `ReportDecl::fleet` 登记），
  出口行排版在 `crates/symbio-plugin-slo/src/decl.rs::tiers_fleet`。
  e2e `t28-agent-stats` 实跑该列，`stats.test.rs` 的 fleet 判据守住扫描边界 ⇒ **CI 出真数**；
-4. 兜底率（DE-016 §8.2 第三列）需要真实流量的 fallback 事件计数，读数口同上：`slo.fallback` 视图（`crates/symbio-plugin-slo/src/decl.rs::SLO_FALLBACK`）+ 聚合列 `fleet.by_tier.fallback`（跨会话合并后的
+4. 兜底率（DE-016 §8.2 第三列）需要真实流量的 fallback 事件计数，读数口同上：`slo.fallback` 视图（`crates/symbio-plugin-slo/src/decl.rs::SLO_FALLBACK`）+ 聚合列 `fleet.by_tier.fallback`（跨智能体合并后的
  分子 / 分母 / 率）。
 
 ## 5.5 完整校准 · 真实端点
@@ -105,14 +105,14 @@ DE-016 §8.2 第三列（兜底率上限 <1%/3%/5%/5%）的**测量口径**落�
 ## 5.7 真实模型 CLI 校准
 
 用 `target/release/symbio-cli.exe` 对**本机 LMStudio 端点**
-（`lfm2.5-24b-a2b-apex`，`127.0.0.1:1234`，`openai_chat`）跑真实会话，
+（`lfm2.5-24b-a2b-apex`，`127.0.0.1:1234`，`openai_chat`）跑真实智能体，
 样本取每轮 `chat.assistant.final` 的顶层 `cost_ms`（adapter 边界实测，是成本台账的唯一输入）。
 
-| 会话 | 路径 | `cost_ms` |
+| 智能体 | 路径 | `cost_ms` |
 |---|---|---:|
 | `cli-a01` | 单句直答 | 2129 |
 | `cli-t82-cost2` | `Answered{from_context}` 快路 | 5867 |
-| `cli-t82-e` | 跨会话召回（`work`，带工具） | 7513 |
+| `cli-t82-e` | 跨智能体召回（`work`，带工具） | 7513 |
 | `cli-a02` | 文件读写的工具轮 | 13693 |
 | `cli-a06` | 记忆文件读写 | 18726 |
 | `cli-t82-a` | 完整轮（召回 + 判断） | 21626 |

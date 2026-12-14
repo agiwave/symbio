@@ -37,7 +37,7 @@ web 走 browser HTTP / 离线兜底。CLI 的 REPL 形态不走 Vue，直接进�
  变更 `path` + 一条带流内单调 `seq` 的 `ChatNode`，按 `content` / `delta` / `status`
  直接落地到终端视图）；智能体运行态
  订阅 **event_bus**（`kind = "vdfs"` 的变更帧，承载智能体节点的 `status` / `outcome`）。
- 两条都与「当前打开哪个会话」解耦 —— 订阅一次，之后切会话不必重建连接。
+ 两条都与「当前打开哪个智能体」解耦 —— 订阅一次，之后切智能体不必重建连接。
 
 ## 📚 文档
 
@@ -63,10 +63,10 @@ echo "你好" | ../../target/debug/symbio-cli.exe --homedir ~/.symbio
 # 交互：多轮 REPL
 ../../target/debug/symbio-cli.exe --homedir ~/.symbio
 
-# 交互：stdin 不是终端时用 --repl 强制进入 REPL（也便于脚本化验证会话）
+# 交互：stdin 不是终端时用 --repl 强制进入 REPL（也便于脚本化验证智能体）
 printf '第一轮\n/model-adr\n/exit\n' | ../../target/debug/symbio-cli.exe --repl
 
-# 心跳守护：驻留并为本目录所有启用心跳的会话触发空闲心跳
+# 心跳守护：驻留并为本目录所有启用心跳的智能体触发空闲心跳
 ../../target/debug/symbio-cli.exe --homedir ~/.symbio --heartbeat
 
 # Server：同一个二进制通过 HTTP/WS 提供 Vue 前端（UI 已编译期内嵌，无需外部 dist）
@@ -134,8 +134,8 @@ subscriber（默认过滤级别 `info,symbio=debug`），把插件日志混进�
 
 - **不做工具审批交互**。默认 `--mode auto`：遇到需要审批的工具，后端返回友好错误后
  继续，不会挂起等待。人在环的审批卡片属于浏览器前端的职责。
-- **不做消息树持久渲染**。终端只做流式增量输出；历史回看用 `--agent-adr <完整 agent_adr>` 续接会话
+- **不做消息树持久渲染**。终端只做流式增量输出；历史回看用 `--agent-adr <完整 agent_adr>` 续接智能体
  （上下文由后端从存储加载），而不是在本进程重放整棵树。
 - 插件树是**全量**启动的，因此 `gateway` 插件会尝试监听 `127.0.0.1:9231`、
  `telegram` 插件会读它自己的配置。与正在运行的 CLI serve 实例并存时，gateway 端口
- 冲突只会在 stderr 记一条错误，不影响会话。
+ 冲突只会在 stderr 记一条错误，不影响智能体。

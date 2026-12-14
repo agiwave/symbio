@@ -87,7 +87,7 @@ impl ChatVocab {
     /// 这一条事实是不是「本轮发言被写侧闸拒」的停格。
     ///
     /// 判据是**格位 + 载荷键**，不是事件名：拒因事实的名字已按写方私有化，
-    /// 会话仍要认出「本轮那句答复被拒了」。`key` 取本表自己的定稿格名
+    /// 智能体仍要认出「本轮那句答复被拒了」。`key` 取本表自己的定稿格名
     /// `chat.assistant.final`，格位取 `(Scope, Asserted)`——写侧闸的否定事实只有这一格，
     /// 而 `chat.assistant.final` 本身落在 `Scope × Closed`，不会误伤定稿。
     ///
@@ -119,7 +119,7 @@ pub struct MessageVocab {
     pub message_edited: &'static str,
     /// 消息被删（投影层，Log 永不删）：`message × closed`。
     pub message_removed: &'static str,
-    /// 会话巩固：`message × progressed`。载荷带整份快照与 `turns` 水位。
+    /// 智能体巩固：`message × progressed`。载荷带整份快照与 `turns` 水位。
     pub consolidated: &'static str,
 }
 
@@ -168,7 +168,7 @@ pub enum ChatSlot {
     MessageEdited,
     /// 消息被删（`message × closed`）。
     MessageRemoved,
-    /// 会话巩固快照（`message × progressed`）。
+    /// 智能体巩固快照（`message × progressed`）。
     Consolidated,
 }
 

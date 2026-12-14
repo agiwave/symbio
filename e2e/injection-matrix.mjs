@@ -15,7 +15,7 @@
 //   正常内容形状（`chunks` / `toolCalls`）与固定端点（`mock-http` 的 `/slow` / `/missing`）
 //   不是注入：前者是正常输入，后者是靶子内容，都不能「按字段分级」。
 // - **能力面** = 用户能看见注入后果的那一层，不是代码目录：对话主径 / 工具回路 / 压缩归档 /
-//   会话生命周期。
+//   智能体生命周期。
 // - 一格 = 一个 `(kind, face)` 对，必须属于以下三类之一：
 //   - `cases`：至少一个 `e2e/cases/tNN-*.mjs`，且该用例真的用了这个字段；
 //   - `na`：这个字段在这条面上没有独立观测点，理由必须写清「为什么不需要重复测」；
@@ -27,8 +27,8 @@
 export const FACES = [
   { id: 'dialog', label: '对话主径（流式呈现 · 失败收敛 · 恢复轮）' },
   { id: 'tools', label: '工具调用与反馈回路' },
-  { id: 'compression', label: '压缩与长会话归档' },
-  { id: 'agent', label: '会话生命周期（多轮 / 长驻 / 统计）' },
+  { id: 'compression', label: '压缩与长运行智能体归档' },
+  { id: 'agent', label: '智能体生命周期（多轮 / 长驻 / 统计）' },
 ]
 
 /** `inMock` 证明该字段真的住在对应夹具里；`usage` 用来反向扫用例。 */
@@ -138,7 +138,7 @@ export const KINDS = [
 export const CELLS = [
   // ── dialog ──────────────────────────────────────────────────────────
   { kind: 'llm.status', face: 'dialog', cases: ['t5', 't53', 't101'] },
-  { kind: 'llm.failTimes', face: 'dialog', na: '瞬时失败的重试语义由 `llm.status` 的多轮失败用例覆盖；`failTimes` 的独有形态是「同一会话第 N 轮坏」，落在 agent 面（t47）' },
+  { kind: 'llm.failTimes', face: 'dialog', na: '瞬时失败的重试语义由 `llm.status` 的多轮失败用例覆盖；`failTimes` 的独有形态是「同一智能体第 N 轮坏」，落在 agent 面（t47）' },
   { kind: 'llm.rateLimit', face: 'dialog', cases: ['t50'] },
   { kind: 'llm.latencyMs', face: 'dialog', cases: ['t52'] },
   { kind: 'llm.chunkJitterMs', face: 'dialog', cases: ['t52'] },
@@ -193,14 +193,14 @@ export const CELLS = [
   // ── agent ─────────────────────────────────────────────────────────
   { kind: 'llm.status', face: 'agent', cases: ['t28'] },
   { kind: 'llm.failTimes', face: 'agent', cases: ['t47'] },
-  { kind: 'llm.rateLimit', face: 'agent', na: '限流状态不进入会话账本；t50 已从用户可见面钉「被限又自己缓过来」' },
-  { kind: 'llm.latencyMs', face: 'agent', na: '延迟不改变会话账本；长驻稳定性由 t47 覆盖' },
-  { kind: 'llm.chunkJitterMs', face: 'agent', na: '抖动不改变会话账本；长驻稳定性由 t47 覆盖' },
-  { kind: 'llm.stallAfter', face: 'agent', na: '停顿不改变会话账本；超时收敛由 t52 覆盖' },
-  { kind: 'llm.dropAfter', face: 'agent', na: '断流后的续轮由 t49 ④（恢复轮）覆盖；会话生命周期面没有独有的断流形态' },
-  { kind: 'llm.malformed', face: 'agent', na: '脏帧在解析层统一处理；t51 已覆盖，会话面无独立形态' },
-  { kind: 'mcp.tool_error', face: 'agent', na: 'MCP 错误经工具反馈投影进转写；t6 的断言已从生产读出口取会话终态' },
-  { kind: 'mcp.disconnect', face: 'agent', na: 'MCP 客户端只在工具面；会话账本只记录结果，不持有连接' },
-  { kind: 'mcp.initialize_failure', face: 'agent', na: '握手失败发生在插件装配期，不进入会话账本' },
-  { kind: 'mcp.tool_delay', face: 'agent', na: '工具延迟不改变会话账本' },
+  { kind: 'llm.rateLimit', face: 'agent', na: '限流状态不进入智能体账本；t50 已从用户可见面钉「被限又自己缓过来」' },
+  { kind: 'llm.latencyMs', face: 'agent', na: '延迟不改变智能体账本；长驻稳定性由 t47 覆盖' },
+  { kind: 'llm.chunkJitterMs', face: 'agent', na: '抖动不改变智能体账本；长驻稳定性由 t47 覆盖' },
+  { kind: 'llm.stallAfter', face: 'agent', na: '停顿不改变智能体账本；超时收敛由 t52 覆盖' },
+  { kind: 'llm.dropAfter', face: 'agent', na: '断流后的续轮由 t49 ④（恢复轮）覆盖；智能体生命周期面没有独有的断流形态' },
+  { kind: 'llm.malformed', face: 'agent', na: '脏帧在解析层统一处理；t51 已覆盖，智能体面无独立形态' },
+  { kind: 'mcp.tool_error', face: 'agent', na: 'MCP 错误经工具反馈投影进转写；t6 的断言已从生产读出口取智能体终态' },
+  { kind: 'mcp.disconnect', face: 'agent', na: 'MCP 客户端只在工具面；智能体账本只记录结果，不持有连接' },
+  { kind: 'mcp.initialize_failure', face: 'agent', na: '握手失败发生在插件装配期，不进入智能体账本' },
+  { kind: 'mcp.tool_delay', face: 'agent', na: '工具延迟不改变智能体账本' },
 ]

@@ -13,7 +13,7 @@
  *
  * 读 `<homedir>/agent/<aid>/v2-events.wal`（事实层唯一真相）**及其归档段**
  * （`transcripts/wal-archive/`，`archive_before` 搬走的前缀；见 `readAgentEvents`）。
- * 只读 live 会把每一段被归档的历史判成悬空引用——会话一长就满屏假红。`--cli-log` 可选：
+ * 只读 live 会把每一段被归档的历史判成悬空引用——智能体一长就满屏假红。`--cli-log` 可选：
  * 给了它才能判 J8（账实相符），因为它要数**真实发生的模型 HTTP 调用**——这件事
  * 在 WAL 里原理上不可见（一次没入账的调用恰好不会留下任何格）。
  *
@@ -131,10 +131,10 @@
  * 用法：
  *   node scripts/obligation-ring-accept.mjs --homedir=.symbio --agent-adr=vap://agent/verify-ring-3 \
  *        [--agent-adr=vap://agent/verify-ring-2] [--cli-log=<file>] [--strict]
- * 退出码：0 = 全项通过；1 = 有失效；2 = 输入读不出（会话目录 / WAL 缺失 / JSON 不可解析）。
+ * 退出码：0 = 全项通过；1 = 有失效；2 = 输入读不出（智能体目录 / WAL 缺失 / JSON 不可解析）。
  *
- * ⚠️ `--cli-log` 那份日志必须是**一次 CLI 实测的产物**，且它的跨度 = 所列会话的跨度
- * （多会话时 J8 只能整轮判）。`[LLM] 请求发起` 是 **INFO** 级 ⇒ 不带 `-v` 也有；
+ * ⚠️ `--cli-log` 那份日志必须是**一次 CLI 实测的产物**，且它的跨度 = 所列智能体的跨度
+ * （多智能体时 J8 只能整轮判）。`[LLM] 请求发起` 是 **INFO** 级 ⇒ 不带 `-v` 也有；
  * 少了它 J8 数不出真实 HTTP 调用数，只能报「未判」——`--strict` 下那判红。
  */
 
@@ -265,12 +265,12 @@ function replayFile(file) {
 }
 
 /**
- * 读一次会话的**全部事实**：归档段（按段名首号升序）+ live 段。
+ * 读一次智能体的**全部事实**：归档段（按段名首号升序）+ live 段。
  *
  * 为什么不能只读 live：`consolidate` 落格成功后调 `WalStore::archive_before`，把
- * `seq < 快照号` 的前缀整段搬进 `<会话目录>/transcripts/wal-archive/v2-events.wal.<first>-<last>`
+ * `seq < 快照号` 的前缀整段搬进 `<智能体目录>/transcripts/wal-archive/v2-events.wal.<first>-<last>`
  * （`store/wal.rs::archive_events`）。只读 live 的读者会把每一段被归档的历史判成
- * 「produced_by 悬空」「本轮没有输入格」——长会话实测里 20 轮之后 live 只剩 12 格，
+ * 「produced_by 悬空」「本轮没有输入格」——长运行智能体实测里 20 轮之后 live 只剩 12 格，
  * 连报 16 项假红，而真正的结论（压缩真发生、摘要往返入了账）全在归档段里。
  *
  * 读法与写侧逐字对齐：段名 `<wal 文件名>.<first>-<last>`，`first` 既是段内首号也是
@@ -554,8 +554,8 @@ for (const aid of args.agents) {
 }
 for (const s of summary) console.log(dim(`    ${s}`))
 
-// J8 只能**整轮**判：一次 `--cli-log` 覆盖所列全部会话，而日志行内没有会话号——
-// 把计数按会话摊开就是编数。文件头的输入约定（日志跨度 = 所列会话的跨度）在这里兑现。
+// J8 只能**整轮**判：一次 `--cli-log` 覆盖所列全部智能体，而日志行内没有智能体号——
+// 把计数按智能体摊开就是编数。文件头的输入约定（日志跨度 = 所列智能体的跨度）在这里兑现。
 if (logLines) {
   const http = countHttp(logLines)
   const sentModel = judged.reduce((n, r) => n + r.sentModel, 0)
@@ -588,9 +588,9 @@ if (logLines) {
 // 与 `port.rs:113`）。
 //
 // 只看一个方向：**产物必须指名到一笔已收束的往返**。反方向（有往返没产物）不判：
-// 写压缩产物的那一行可能在会话结束时还没跑完（摘要成功、落格未到），那不是静默
+// 写压缩产物的那一行可能在智能体结束时还没跑完（摘要成功、落格未到），那不是静默
 // 路径。真正的「有往返没账」由 J8 兜住。
-// 配对在**会话内**做：两个会话各自压各自的段，指纹跨会话撞车不该被当成同一笔。
+// 配对在**智能体内**做：两个智能体各自压各自的段，指纹跨智能体撞车不该被当成同一笔。
 let j9Consolidated = 0
 let j9Summaries = 0
 let j9Closed = 0

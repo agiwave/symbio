@@ -2,7 +2,7 @@
 /**
  * 工作区不再承载读数与内联重命名。
  *
- * 这两件事都迁到了会话自己的 VDFS 详情页：
+ * 这两件事都迁到了智能体自己的 VDFS 详情页：
  * - 名称 → `<aid>/definition`（通用表单，`ext = form`）；
  * - 上下文水位 / 用量 → `<aid>/status`（通用读数面板，`ext = reading`）。
  *
@@ -17,7 +17,7 @@ vi.mock('@/stores/agents', async () => {
     useAgentsStore: () =>
       reactive({
         activeAdr: '@vfs/agent/s1',
-        activeTitle: '一个会话',
+        activeTitle: '一个智能体',
         activeWorkdir: 'D:/work',
         isActiveWorking: false,
         loadMessages: vi.fn(async () => {}),

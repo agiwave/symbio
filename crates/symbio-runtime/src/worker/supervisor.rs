@@ -42,7 +42,7 @@ use symbio_plugin_api::vdfs_write;
 const WORKER_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 const WORKER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// 会话读数动作只读事实源，不碰 worker 的 WAL 写令牌；即使会话存在也留控制面。
+/// 智能体读数动作只读事实源，不碰 worker 的 WAL 写令牌；即使智能体存在也留控制面。
 ///
 /// 它们已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的动作
 /// （`action(<agent_adr>, "agent.stats"|"agent.changes")`）——调用方只需持有 adr，
@@ -155,7 +155,7 @@ impl WorkerState {
 /// 拿到它、把请求写进 `pending`；快照随后把这些**正在正常投递**的请求也收进去，
 /// 于是同一条请求被重放和投递各执行一次——先认领的那次赢，输的那次以
 /// `worker 读取 失败（…pending…）: 系统找不到指定的文件` 结束，而这正是用户那次
-/// 发送的响应（新建会话的第一条消息就被判成失败）。
+/// 发送的响应（新建智能体的第一条消息就被判成失败）。
 /// 返回 `false` ⇒ worker 在就绪前已停止。
 async fn wait_ready(worker: &WorkerState) -> bool {
     let mut ready = worker.ready.subscribe();
@@ -308,7 +308,7 @@ impl WorkerSupervisor {
             return Ok(None);
         };
         let agent_dir = find_agent_dir_by_addr(&self.agent_root(), &agent_addr)
-            .ok_or_else(|| format!("会话 {agent_addr} 目录不存在"))?
+            .ok_or_else(|| format!("智能体 {agent_addr} 目录不存在"))?
             .0;
         let worker = get_or_spawn_at(&self.inner, &agent_addr, agent_dir.clone()).await?;
         let id = self.next_request_id();
@@ -332,9 +332,9 @@ impl WorkerSupervisor {
             .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
-        // 「删除会话」的唯一入口是 `vdfs.delete` 动作。必须先拆掉该会话的 worker 树、
+        // 「删除智能体」的唯一入口是 `vdfs.delete` 动作。必须先拆掉该智能体的 worker 树、
         // 再走控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
-        // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
+        // 回执会变成「智能体尚未分配 worker epoch」（此时库里其实已经删掉了）。
         let targeted_addr = message_target_addr(route);
         // 删除目标必须是**智能体节点地址本身**（某目录的 agent_adr 精确命中）。
         if !is_agent_delete(&message.metadata)
@@ -348,7 +348,7 @@ impl WorkerSupervisor {
         ensure_running(&self.inner)?;
         let agent_addr = agent_for_message(&self.inner, &message)
             .map_err(|error| error.to_string())?
-            .ok_or_else(|| "删除请求缺少会话归属".to_string())?;
+            .ok_or_else(|| "删除请求缺少智能体归属".to_string())?;
         self.stop_agent_tree(&agent_addr).await;
         let homedir = self
             .inner
@@ -403,7 +403,7 @@ impl WorkerSupervisor {
         for (_, start) in starts {
             start.cancel.cancel();
             if let Err(error) = start.done.await {
-                warn!(%error, "子会话启动任务异常退出");
+                warn!(%error, "子智能体启动任务异常退出");
             }
         }
     }
@@ -412,7 +412,7 @@ impl WorkerSupervisor {
         if find_agent_dir_by_addr(&self.agent_root(), agent_addr).is_none() {
             return;
         }
-        // 树内关系只认各会话声明的 parent_agent_adr；目录遍历仅用于读取元数据，
+        // 树内关系只认各智能体声明的 parent_agent_adr；目录遍历仅用于读取元数据，
         // 不再把物理嵌套当作父子归属。
         let records: Vec<_> = agent_dirs(&self.agent_root())
             .into_iter()
@@ -440,7 +440,7 @@ impl WorkerSupervisor {
         for (_, start) in cancelled {
             start.cancel.cancel();
             if let Err(error) = start.done.await {
-                warn!(%error, "子会话启动任务异常退出");
+                warn!(%error, "子智能体启动任务异常退出");
             }
         }
         let mut workers = self.inner.workers.lock().await;
@@ -521,16 +521,16 @@ async fn cancel_subagent(
             start.cancel.cancel();
             Ok(())
         }
-        Some(_) => Err(WorkerError::Invalid("子会话取消发送者不匹配".to_string())),
+        Some(_) => Err(WorkerError::Invalid("子智能体取消发送者不匹配".to_string())),
         None => Ok(()),
     }
 }
 
-/// 消息的会话归属：返回**归一化智能体地址**（最深命中的目录地址）。
+/// 消息的智能体归属：返回**归一化智能体地址**（最深命中的目录地址）。
 ///
-/// 定位是纯地址前缀语义：会话目录的身份是 agent 插件写进 agent.json 的
+/// 定位是纯地址前缀语义：智能体目录的身份是 agent 插件写进 agent.json 的
 /// `agent_adr` 格，目标地址（route 资源地址 / 声明地址）落在哪个目录的地址域内、
-/// 取最深一层（子树下钻同语义）。架构层不解析地址、不取段——「目录 ↔ 会话」
+/// 取最深一层（子树下钻同语义）。架构层不解析地址、不取段——「目录 ↔ 智能体」
 /// 的绑定只存在于元数据里，worker / supervisor 全程以地址为键。
 fn agent_for_message(
     inner: &SupervisorInner,
@@ -554,17 +554,17 @@ fn agent_for_message(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| WorkerError::Invalid("请求缺少会话归属".to_string()))?;
+            .ok_or_else(|| WorkerError::Invalid("请求缺少智能体归属".to_string()))?;
         return find_agent_dir_by_addr(&agent_root, &canonical_target(declared))
             .map(|(_, addr)| Some(addr))
-            .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {declared}")));
+            .ok_or_else(|| WorkerError::Invalid(format!("请求智能体不存在: {declared}")));
     }
     // 其余**带地址段**的调用是资源寻址：地址在 route 上。判据是「有没有地址段」，
     // 不是「首段叫什么」——控制面路由在 `agent_for` 已按前缀与只读动作滤掉。
     if resource_route_addr(route).is_empty() {
         return Ok(None);
     }
-    // 只有 agent 挂载子树内的地址才可能是会话归属；其它挂载（model /
+    // 只有 agent 挂载子树内的地址才可能是智能体归属；其它挂载（model /
     // plugin_manager / ...）是各自的资源子树，一律控制面（worker 没有角色）。
     let target = canonical_target(resource_route_addr(route));
     let root =
@@ -574,7 +574,7 @@ fn agent_for_message(
     if !addr_within(&target, &agent_mount) {
         return Ok(None);
     }
-    // 建会话写（create 且目录未定位到）放行。
+    // 建智能体写（create 且目录未定位到）放行。
     let creating = action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
         && message
             .payload
@@ -585,7 +585,7 @@ fn agent_for_message(
     match find_agent_dir_by_addr(&agent_root, &target) {
         Some((_, addr)) => Ok(Some(addr)),
         None if creating => Ok(None),
-        None => Err(WorkerError::Invalid(format!("请求会话不存在: {target}"))),
+        None => Err(WorkerError::Invalid(format!("请求智能体不存在: {target}"))),
     }
 }
 
@@ -667,7 +667,7 @@ fn find_agent_dir_by_addr(agent_root: &Path, target: &str) -> Option<(PathBuf, S
     best
 }
 
-/// 删除请求的守门：目标地址必须是**某会话目录的地址本身**（精确命中）。
+/// 删除请求的守门：目标地址必须是**某智能体目录的地址本身**（精确命中）。
 fn agent_addr_in_root(agent_root: &Path, target: &str) -> bool {
     // 目标先归一到地址空间（相对路径接上声明根），再与目录地址逐字比较。
     let target = canonical_target(target);
@@ -676,7 +676,7 @@ fn agent_addr_in_root(agent_root: &Path, target: &str) -> bool {
     })
 }
 
-/// 是否「删除会话」请求：`vdfs.delete` 是唯一入口。
+/// 是否「删除智能体」请求：`vdfs.delete` 是唯一入口。
 ///
 /// 生命周期处理必须先拆 worker 树，再走控制面删除；动作标识直接是删除本身，
 /// 不再从通用信封的载荷里猜。
@@ -803,7 +803,7 @@ async fn get_or_spawn_at(
     if let Some(worker) = inner.workers.lock().await.get(agent_addr) {
         return Ok(Arc::clone(worker));
     }
-    // 会话键就是地址：epoch 注册、worker 索引、收件箱全按 agent_adr 原样索引。
+    // 智能体键就是地址：epoch 注册、worker 索引、收件箱全按 agent_adr 原样索引。
     let registry = EpochRegistry::new(agent_addr, &agent_dir).map_err(|e| e.to_string())?;
     let worker_id = registry
         .allocate(inner.build_id.clone())
@@ -831,8 +831,8 @@ async fn start_subagent(
 ) -> Result<(), String> {
     let lifecycle = inner.subagent_lifecycle.lock().await.clone();
     let routing = tokio::select! {
-        _ = lifecycle.cancelled() => return Err("子会话启动已取消".to_string()),
-        _ = cancel.cancelled() => return Err("子会话启动已取消".to_string()),
+        _ = lifecycle.cancelled() => return Err("子智能体启动已取消".to_string()),
+        _ = cancel.cancelled() => return Err("子智能体启动已取消".to_string()),
         routing = async { inner.routing.read().await } => routing,
     };
     ensure_running(inner)?;
@@ -842,7 +842,7 @@ async fn start_subagent(
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .join("agent");
     let (parent_dir, _) = find_agent_dir_by_addr(&agent_root, parent.agent_addr())
-        .ok_or_else(|| format!("父会话 {} 目录不存在", parent.agent_addr()))?;
+        .ok_or_else(|| format!("父智能体 {} 目录不存在", parent.agent_addr()))?;
     let registry =
         EpochRegistry::new(parent.agent_addr(), &parent_dir).map_err(|e| e.to_string())?;
     let current = registry
@@ -854,19 +854,19 @@ async fn start_subagent(
         .map_err(|error| error.to_string())?;
 
     let (child_dir, _) = find_agent_dir_by_addr(&agent_root, child_agent_addr)
-        .ok_or_else(|| format!("子会话 {child_agent_addr} 目录不存在"))?;
+        .ok_or_else(|| format!("子智能体 {child_agent_addr} 目录不存在"))?;
     // 归属只认目标自己声明的 parent_agent_adr；物理目录布局是 agent 插件的
     // 存储实现，runtime 不据此推断家庭关系。
     //
     // **两种合法目标**（协作模型见 DE-062）：
-    // - 声明了父会话 ⇒ 必须是本 worker 的子智能体（子只归父）；
+    // - 声明了父智能体 ⇒ 必须是本 worker 的子智能体（子只归父）；
     // - 没有父声明 ⇒ 平级智能体，谁都可以向它投递（地址即身份，知道地址就是被授权）。
     // 本端口保证的是「目标有 worker 并收到这条消息」，不是「目标归我」——
     // 归属判据在调用侧（`agent_run` 按 metadata 判），这里只挡住跨父注入。
     if let Some(declared_parent) = agent_parent_adr_in_file(&child_dir) {
         if declared_parent != parent.agent_addr() {
             return Err(format!(
-                "子会话 {child_agent_addr} 不属于父会话 {}",
+                "子智能体 {child_agent_addr} 不属于父智能体 {}",
                 parent.agent_addr()
             ));
         }
@@ -885,7 +885,7 @@ async fn start_subagent(
             || action == symbio_plugin_api::message_post::Request::ACTION_KEY
             || action.starts_with("agent."))
     {
-        return Err("子会话启动只允许 vdfs.write / message.post 或 agent.* 动作".to_string());
+        return Err("子智能体启动只允许 vdfs.write / message.post 或 agent.* 动作".to_string());
     }
     // 启动地址与消息声明都必须落在子智能体地址域内——纯地址前缀比对。
     //
@@ -894,7 +894,7 @@ async fn start_subagent(
     let canonical = |addr: &str| canonical_target(addr);
     let child_scope = canonical(child_agent_addr);
     if !addr_within(&canonical(route), &child_scope) {
-        return Err("子会话启动地址的会话归属不一致".to_string());
+        return Err("子智能体启动地址的智能体归属不一致".to_string());
     }
     let declared = message
         .metadata
@@ -902,15 +902,15 @@ async fn start_subagent(
         .and_then(Value::as_str)
         .unwrap_or_default();
     if declared.trim().is_empty() || canonical(declared) != child_scope {
-        return Err("子会话启动消息的会话归属不一致".to_string());
+        return Err("子智能体启动消息的智能体归属不一致".to_string());
     }
 
     if cancel.is_cancelled() {
-        return Err("子会话启动已取消".to_string());
+        return Err("子智能体启动已取消".to_string());
     }
     let handle = get_or_spawn_at(inner, child_agent_addr, child_dir.clone()).await?;
     if cancel.is_cancelled() {
-        return Err("子会话启动已取消".to_string());
+        return Err("子智能体启动已取消".to_string());
     }
     let id = RequestId::generated(
         's',
@@ -927,7 +927,7 @@ async fn start_subagent(
     dispatched.store(true, Ordering::SeqCst);
     drop(routing);
     let _ = tokio::select! {
-        _ = cancel.cancelled() => return Err("子会话启动已取消".to_string()),
+        _ = cancel.cancelled() => return Err("子智能体启动已取消".to_string()),
         result = reply_rx => result.map_err(|_| "子 worker 已退出".to_string())?,
     };
     Ok(())
@@ -978,9 +978,9 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_addr: &str)
     };
     match tokio::time::timeout(WORKER_SHUTDOWN_TIMEOUT, reply_rx).await {
         Ok(Ok(Ok(_))) => {}
-        Ok(Ok(Err(error))) => warn!(%error, agent = %child_agent_addr, "子会话中止动作失败"),
-        Ok(Err(_)) => warn!(agent = %child_agent_addr, "子会话中止回复通道已关闭"),
-        Err(_) => warn!(agent = %child_agent_addr, "子会话中止动作超时"),
+        Ok(Ok(Err(error))) => warn!(%error, agent = %child_agent_addr, "子智能体中止动作失败"),
+        Ok(Err(_)) => warn!(agent = %child_agent_addr, "子智能体中止回复通道已关闭"),
+        Err(_) => warn!(agent = %child_agent_addr, "子智能体中止动作超时"),
     }
 }
 
@@ -1170,7 +1170,7 @@ async fn spawn_worker(
         Ok(Ok(Ok(()))) => {
             match child_id {
                 Some(pid) => info!(worker = %worker, pid, "worker 已就绪"),
-                None => info!(worker = %worker, "会话执行体已就绪（进程内）"),
+                None => info!(worker = %worker, "智能体执行体已就绪（进程内）"),
             }
             // 启动快照已在执行体里拍完（Ready 晚于它）：此刻起入队才是安全的。
             // 子进程 worker 靠这一下；进程内执行体已在快照处先放行。
@@ -1291,7 +1291,7 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                             )
                             .await
                             {
-                                warn!(%error, "子会话启动拒绝回复投递失败");
+                                warn!(%error, "子智能体启动拒绝回复投递失败");
                             }
                             continue;
                         }
@@ -1332,7 +1332,7 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                             )
                             .await
                             {
-                                warn!(%error, "子会话启动回复投递失败");
+                                warn!(%error, "子智能体启动回复投递失败");
                             }
                         });
                     }

@@ -163,7 +163,7 @@ type RoundInputView = (
 /// 一次往返的输入视图：**全从事实读**（写方是谁不问）。
 ///
 /// - system prompt / tools / workdir：最近一条 `agent.config` 事实的同名字段
-///   （无则空）；workdir 属于会话不属于模型（DE-066 §3），缺席 ⇒ `None`；
+///   （无则空）；workdir 属于智能体不属于模型（DE-066 §3），缺席 ⇒ `None`；
 /// - messages：`user.message`、本端口已落的 `response`、工具产物 `artifact.added`、
 ///   以及轮内追加的 `message.added`（含 `elision` 的省略形态）。
 ///
@@ -242,7 +242,7 @@ fn round_input(facts: &[PortFact], events: &[symbio_plugin_api::Event]) -> Round
         .collect();
     // 本轮第几次模型请求（0 = 首幕）：最后一条 `user.message` 之后数应答轮。
     let mut round = 0u32;
-    // 同一句话可能落两格：模型行的 `response`（环的收据）与会话的
+    // 同一句话可能落两格：模型行的 `response`（环的收据）与智能体的
     // `chat.assistant.final`（轮末投影）在收束轮里带**同一个 `text_id`**——那是同一个
     // 文本节点的身份。回灌只认第一格，否则同一句话在请求里出现两次（t46 基线第 7 条）。
     let mut seen_texts: HashSet<String> = HashSet::new();
@@ -418,7 +418,7 @@ fn round_input(facts: &[PortFact], events: &[symbio_plugin_api::Event]) -> Round
 
 /// 这条应答事实的文本节点身份是否**首次出现**。
 ///
-/// 收束轮把同一句终答落两格：模型行的 `response`（环的收据）与会话的
+/// 收束轮把同一句终答落两格：模型行的 `response`（环的收据）与智能体的
 /// `chat.assistant.final`（轮末投影），两者的 `text_id` 不变。回灌只认第一格，
 /// 否则请求里同一句话出现两次。`text_id` 缺失/为空 ⇒ 没有身份可比，返回 `true`
 /// （宁可重复，也不误删）。
@@ -580,7 +580,7 @@ impl PortExecutor for ModelExecutor {
         let (system_prompt, tools, messages, round, tool_aliases, workdir) =
             round_input(&facts, &events);
         // 显式选过模型却查不到（被删除 / 停用 / 地址非法）⇒ 回落生效者，但**必须出声**：
-        // 静默换模型会让用户以为还在用 A，实际应答的是 B（实测踩过：会话指向已删除的
+        // 静默换模型会让用户以为还在用 A，实际应答的是 B（实测踩过：智能体指向已删除的
         // provider，界面仍显示旧地址，回答却来自默认模型）。
         let requested = request.model_adr.as_deref().filter(|adr| !adr.is_empty());
         let provider = requested
@@ -597,9 +597,9 @@ impl PortExecutor for ModelExecutor {
                 }
                 &self.active
             });
-        // 运行期环境（DE-066 §3）：CLI 会话续谈只在 provider 持有会话时读回——
+        // 运行期环境（DE-066 §3）：CLI 智能体续谈只在 provider 持有智能体时读回——
         // 最近一条同 provider 的 `model.cli_session` 事实；空 / 缺席 = 失效标记
-        // ⇒ `None`（下轮开新会话）。`http` 型两者都不消费，装配无副作用。
+        // ⇒ `None`（下轮开新智能体）。`http` 型两者都不消费，装配无副作用。
         let cli_session = if provider.cli_session_enabled() {
             latest_cli_session(&facts, provider.provider_id())
         } else {
@@ -865,7 +865,7 @@ impl PortExecutor for ModelExecutor {
             // 主体缺失就是装配错误：**不回落** `agent/main`，也不回落 `"user"`。
             return PortOutcome::failed(
                 PortErrorClass::NonRetryable,
-                "模型执行体缺少会话主体：装配层未设主体地址（拒绝回落）",
+                "模型执行体缺少智能体主体：装配层未设主体地址（拒绝回落）",
             );
         };
         let speech_denied = outcome.error.is_none()
@@ -945,9 +945,9 @@ impl PortExecutor for ModelExecutor {
                 exec.emit.emit(markers).await;
             }
         }
-        // CLI 会话事实（DE-066 §3.1）：`stdio` 型 provider 生效时每轮恰落一条——
-        // 成功 ⇒ 本轮会话 id（下轮 `-r` 续谈）；失败 / 中止 ⇒ 失效标记（空
-        // `session_id`，下轮开新会话）。两类键不同，同轮成功 + 失效可共存，
+        // CLI 智能体事实（DE-066 §3.1）：`stdio` 型 provider 生效时每轮恰落一条——
+        // 成功 ⇒ 本轮 CLI 会话 id（下轮 `-r` 续谈）；失败 / 中止 ⇒ 失效标记（空
+        // `session_id`，下轮开新 CLI 会话）。两类键不同，同轮成功 + 失效可共存，
         // 读者按 seq 取最新一条。幂等键含 `root_id`：重放被事实源吸收。
         if provider.cli_session_enabled() {
             let provider_id = provider.provider_id();
@@ -981,10 +981,10 @@ impl PortExecutor for ModelExecutor {
     }
 }
 
-/// 读回同 provider 的最近一条 CLI 会话 id（DE-066 §3.1）。
+/// 读回同 provider 的最近一条 CLI 智能体 id（DE-066 §3.1）。
 ///
 /// `session_id` 空 / 缺席 = 失效标记（CLI 报错退出时落的），折成 `None`——
-/// 下轮自然开新会话。找不到事实同样是 `None`（首轮）。
+/// 下轮自然开新智能体。找不到事实同样是 `None`（首轮）。
 fn latest_cli_session(facts: &[PortFact], provider_id: &str) -> Option<String> {
     facts
         .iter()

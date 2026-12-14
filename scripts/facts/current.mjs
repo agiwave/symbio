@@ -2,7 +2,7 @@
 /**
  * 事实 · `docs/004-ref/006-当前事实表.md` —— 读侧结构事实表
  *
- * 动机（真实 agent 会话自评估驱动）：审查本仓库的 agent 反复反馈"现在是什么"
+ * 动机（真实 agent 智能体自评估驱动）：审查本仓库的 agent 反复反馈"现在是什么"
  * 这张事实表不存在——只有「写侧论证」（ADR 全在讲为什么）与"会漂移的手抄清单"
  * （README / 003-ROUTES.md 都曾漂移）。于是核对一条事实要 1-3 轮往返，核对成本高到
  * agent 选择"不核对、用自信语气包装未验证结论"。
@@ -28,7 +28,7 @@
  *     （一个 owner、两个投影）——view 已整体取消，投影重渲是把重复换个形态留下，
  *     生成的重复也是重复。
  *   - 不猜 VDFS 挂载点的资源存储选型（`vdfs_service` 的 Single/Dir/Memory 是
- *     实现细节，见 `docs/003-design/009-VDFS规范.md` §11）。
+ *     实现细节，见 `docs/003-design/009-资源树规范.md` §11）。
  */
 // @gate test
 
@@ -612,7 +612,7 @@ function render() {
     "| 资源型插件条目（agent / model / mcp / skill / plugin_manager …） | `<homedir>/<类别>/<id>/<主文件>` | `providers/vdfs_service/` 三型：`SingleFileVdfs` / `DirVdfs` / `MemoryVdfs` |"
   );
   L.push(
-    "| 会话与其消息 | `<homedir>/agent/<id>/{agent.json,messages.json}` | **单一具体类型** `AgentStore`（持久=磁盘布局 / 临时=进程内驻留）——**没有后端选型维度**，要换存储就是换类型 |"
+    "| 智能体与其消息 | `<homedir>/agent/<id>/{agent.json,messages.json}` | **单一具体类型** `AgentStore`（持久=磁盘布局 / 临时=进程内驻留）——**没有后端选型维度**，要换存储就是换类型 |"
   );
           const vdfsRoot = "<vdfs_root>"; // grep-audit-allow S-010: CURRENT.md 约定用占位，不写字面量
   // 真实值来自 crates/symbio-plugin-vdfs/src/fs.rs::VAP_ADDR_ROOT（运行期抽取，防漂移）；
@@ -627,7 +627,7 @@ function render() {
   // 结构（`symbio_sdk/plugin/dir.rs` 顶部写明了理由与自举环）。本表自称「权威
   // 事实」，路径写错会被逐字抄进别处。
   L.push(
-    "| 插件配置（含会话配置） | `<homedir>/<插件>/PLUGIN.yml`（系统级在 `<homedir>/PLUGIN.yml`） | `PluginConfigFile` 自读写，**无第二种后端、无第二条配置协议** |"
+    "| 插件配置（含智能体配置） | `<homedir>/<插件>/PLUGIN.yml`（系统级在 `<homedir>/PLUGIN.yml`） | `PluginConfigFile` 自读写，**无第二种后端、无第二条配置协议** |"
   );
   L.push("");
 

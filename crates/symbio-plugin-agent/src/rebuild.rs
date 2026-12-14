@@ -2,7 +2,7 @@
 //!
 //! ## 为什么需要它
 //!
-//! 目标态是「`v2-events.wal` 是会话消息的唯一事实源，`messages.json` 降为
+//! 目标态是「`v2-events.wal` 是智能体消息的唯一事实源，`messages.json` 降为
 //! 可重建的缓存」。读侧要给出前端与轮次窗口看的那份**图语义**消息列表，就必须有人
 //! 把**事实**（事件）折回**节点树**。本模块就是那个人。
 //!
@@ -28,7 +28,7 @@
 //! |---|---|---|
 //! | Turn / Reasoning / Text / ToolCall / 工具结果 | [`crate::projections::node_build`] 的 `llm_build_*` | 直接调用 |
 //! | 对话面节点（首响 / 汇报 / 答话） | [`crate::projections::node_build::dialog_node`]、[`crate::projections::facts::ReportDraft::to_message`] | 直接调用 |
-//! | 用户发言 / 补充 | **写入侧内联构造**（入站请求体 / 会话的补充路径） | 逐字复刻（无共享构造器） |
+//! | 用户发言 / 补充 | **写入侧内联构造**（入站请求体 / 智能体的补充路径） | 逐字复刻（无共享构造器） |
 //!
 //! 「逐字复刻」那两格是**已知的脆弱点**：没有共享构造器可调，只能靠判据钉住
 //! （`rebuild.test.rs` 的形状复刻用例）。不在这里自作主张给用户消息补 `status`
@@ -135,7 +135,7 @@ impl RebuildSeq {
     }
 }
 
-/// 从事件序列重建会话消息节点树（**纯函数**：同输入 ⇒ 逐字同输出）。
+/// 从事件序列重建智能体消息节点树（**纯函数**：同输入 ⇒ 逐字同输出）。
 ///
 /// ## 顺序与去重
 ///
@@ -161,7 +161,7 @@ impl RebuildSeq {
 /// 取代**」：它的载荷就是压缩后的整份消息列表，因此重建从它**开始**——先把它那份列表
 /// 按序收下，再从它的**下标之后**接着折事实。它之前的事件一律不再参与——「被取代」发生在
 /// **折叠侧**，不在读口：切片里带着那段前缀（`range(0)` 给完整史，前缀来自归档段，见
-/// 会话插件的 `EventWalStore`）也照样不参与。
+/// 智能体插件的 `EventWalStore`）也照样不参与。
 ///
 /// 少了这一段，一次压缩在重建面上等于**没发生过**——被压掉的消息会全部复活，
 /// 而压缩的全部意义就是让它们不再进入上下文。
@@ -623,7 +623,7 @@ fn reported_node(e: &Event) -> Option<ChatNode> {
 /// 一样挂在用户消息节点下。根级会让结构轴递归的渲染把它排到整轮子树之后（首响
 /// 变成轮末的一句），也会让按根切窗口的读数多算一轮。旧事件没有 `root_id`：节点
 /// id 形如 `opening:<用户消息 id>`，按前缀回填——与 [`event_payload_node_id`] 缺字段
-/// 时合成的同一条容错纪律，不把存量会话留在错误位置。
+/// 时合成的同一条容错纪律，不把存量智能体留在错误位置。
 ///
 /// `id` 由载荷给（缺则按事件 id 合成，同 [`reported_node`]）；`timestamp` 覆写成
 /// 事件自身的 `ts`（构造器取「此刻」会破坏纯函数性，见模块头）。
@@ -686,7 +686,7 @@ fn produced_nodes(e: &Event) -> Vec<ChatNode> {
         direct
     };
     let reasoning = text_of(e, "reasoning");
-    // 兜底格的 `detail` = 这一轮**为什么失败**（写侧 = 会话收束的失败分支，见
+    // 兜底格的 `detail` = 这一轮**为什么失败**（写侧 = 智能体收束的失败分支，见
     // `convergence::project_final_turn`）。
     // 它必须折回节点：界面的组级交代条（`TurnGroupNode` → `MessageErrorBox`）读的是
     // 节点 `error`，取不到就只剩一个 failed 状态 + 一串产出——用户看到的是「模型想了
@@ -706,7 +706,7 @@ fn produced_nodes(e: &Event) -> Vec<ChatNode> {
     // 骨架（一整轮响应）节点仅分组、无正文：与 `llm_build_assistant_messages` 同形。
     //
     // `meta.context` 随载荷复刻（写方 = 模型执行体在终答事实里交出本轮实测水位）。
-    // 会话读数（`AgentSummary::context`）扫的就是这一格；载荷没有该键 ⇒ `None`
+    // 智能体读数（`AgentSummary::context`）扫的就是这一格；载荷没有该键 ⇒ `None`
     // （旧事实 / provider 没回报用量），与「水位是 0」是两件事。
     nodes.push(
         ChatNode {
@@ -1180,7 +1180,7 @@ fn artifact_nodes(
     // 这次调用的中途产出（思考 / 正文）**排在工具卡片之前**：它发生在模型请求
     // 工具之前，而落在这张卡片所属的格里正是为了拿到这个位置（写侧见
     // `turn_runner` 的产物收尾）。载荷没有中途产出（恢复路、以及把中途产出只记在
-    // 收束格的老会话）⇒ 一个节点都不多发。
+    // 收束格的老智能体）⇒ 一个节点都不多发。
     let mut nodes = match e.payload.get("round") {
         Some(step) if step.is_object() => {
             let mut v = Vec::new();

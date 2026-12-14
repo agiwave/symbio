@@ -22,7 +22,7 @@
     </p>
     
     <div ref="wrapperRef" class="input-wrapper">
-      <!-- 图片上传按钮：所有聊天面（会话 / 群聊）都收图片，所以这个入口恒在。 -->
+      <!-- 图片上传按钮：所有聊天面（智能体 / 群聊）都收图片，所以这个入口恒在。 -->
       <button
         class="attach-btn"
         type="button"

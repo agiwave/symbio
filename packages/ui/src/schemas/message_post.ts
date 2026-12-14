@@ -9,7 +9,7 @@
  * 「发言」——那些是界面动词，不是协议词。
  *
  * **一个信封、两个容器**：地址决定容器，容器决定字段含义。房间（`<根>/chat/<id>`）
- * 收 `mentions` / `quote`，消息 id 由 `seq` 分配；会话（`<根>/agent/<id>`）收
+ * 收 `mentions` / `quote`，消息 id 由 `seq` 分配；智能体（`<根>/agent/<id>`）收
  * `id` 作对账键，没有顺序锚。两个容器专属类型因此是**窄化**而不是复制——字段
  * 仍只有一份声明，填错容器在编译期就不可表达。
  */
@@ -36,13 +36,13 @@ export interface ImageUpload {
 export interface MessagePostRequest {
   /** 正文。纯文本：不承载节点 JSON。 */
   text?: string
-  /** 上传的图片字节。房间落成附件；会话转成 `image_url` 分片。 */
+  /** 上传的图片字节。房间落成附件；智能体转成 `image_url` 分片。 */
   images?: ImageUpload[]
   /** 唤醒名单（= 提及）。**只在房间地址上合法**。 */
   mentions?: string[]
   /** 引用目标消息 id。**只在房间地址上合法**。 */
   quote?: string
-  /** 调用方的对账键。**只在会话地址上合法**。 */
+  /** 调用方的对账键。**只在智能体地址上合法**。 */
   id?: string
 }
 
@@ -55,9 +55,9 @@ export interface MessagePostRequest {
 export type RoomPostRequest = MessagePostRequest & { id?: never }
 
 /**
- * 会话容器的请求：**没有房间字段**。
+ * 智能体容器的请求：**没有房间字段**。
  *
- * `mentions` / `quote` 落在会话地址上不是「被忽略」，而是容器搞错了（后端报错）。
+ * `mentions` / `quote` 落在智能体地址上不是「被忽略」，而是容器搞错了（后端报错）。
  * 这两个 `never` 是给**变量**用的：直接写字面量时 TS 本来就不收多余字段，但从
  * `MessagePostRequest` 传进来的值只有 `never` 能挡住。
  */
@@ -70,7 +70,7 @@ export type AgentPostRequest = MessagePostRequest & {
  * 投递回执（后端 `Response`）。
  *
  * `id` 是消息自己的地址末段（房间消息 id / 收件箱条目 id）；`seq` 是房间内的
- * 唯一顺序锚，会话没有顺序锚故缺席。
+ * 唯一顺序锚，智能体没有顺序锚故缺席。
  */
 export interface MessagePostResponse {
   id: string

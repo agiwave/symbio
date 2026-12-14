@@ -38,8 +38,8 @@ const CATEGORIES: AdrItem[] = [
   node({
     path: '@vfs/agent',
     name: 'agent',
-    title: '会话',
-    new_type: { ext: 'agent', title: '会话' },
+    title: '智能体',
+    new_type: { ext: 'agent', title: '智能体' },
   }),
   node({ path: '@vfs/model', name: 'model', title: '模型', new_type: { ext: 'model', title: '模型' } }),
   node({
@@ -53,7 +53,7 @@ const CATEGORIES: AdrItem[] = [
 const APPEARANCE: PaletteEntry = {
   key: 'settings:appearance',
   title: '外观与提示音',
-  hint: '主题、字体大小、会话结束提示音',
+  hint: '主题、字体大小、智能体结束提示音',
   keywords: ['外观', '主题', '字体', '提示音', '声音', '设置'],
   addr: '@vfs/plugin_manager',
   select: 'appearance',
@@ -121,10 +121,10 @@ describe('呈现与导航', () => {
     const w = arrange()
     await flushPromises()
     expect(w.findAll('.pa-title').map((r) => r.text())).toEqual([
-      '会话',
+      '智能体',
       '模型',
       '添加插件',
-      '会话',
+      '智能体',
       '模型',
       '插件管理',
     ])
@@ -191,7 +191,7 @@ describe('呈现与导航', () => {
     const cmd: PaletteEntry = {
       key: 'settings:appearance',
       title: '外观与提示音',
-      hint: '主题、字体大小、会话结束提示音',
+      hint: '主题、字体大小、智能体结束提示音',
       keywords: ['外观'],
       run,
     }
@@ -211,7 +211,7 @@ describe('呈现与导航', () => {
     const w = arrange()
     await flushPromises()
 
-    await w.find('input').trigger('keydown.down') // 从「会话」新建让到「模型」新建
+    await w.find('input').trigger('keydown.down') // 从「智能体」新建让到「模型」新建
     await w.find('input').trigger('keydown.enter')
     await flushPromises()
 

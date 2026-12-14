@@ -1,4 +1,4 @@
-//! Agent 插件模块（原 agent 插件：会话即智能体）
+//! Agent 插件模块（原 agent 插件：智能体即智能体）
 
 mod active;
 mod capabilities;
@@ -13,7 +13,7 @@ pub(crate) mod group;
 mod identity;
 pub(crate) mod message_events;
 mod options;
-// 会话口径的纯折叠（原 core 的 checkpoint / fallback / slo / span / changes，
+// 智能体口径的纯折叠（原 core 的 checkpoint / fallback / slo / span / changes，
 // DE-025 ）：读方只在本插件，判定跟着调用方走。
 pub(crate) mod paths;
 pub(crate) mod projections;

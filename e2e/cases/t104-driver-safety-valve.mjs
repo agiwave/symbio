@@ -3,7 +3,7 @@ import './_selfrun.mjs';
 //
 // 两条安全阀（`Exhausted` / `Stalled`）原先只有 `eprintln!` 一个出口：CLI 的 stderr
 // 就是调用面的读数，但 gateway 这类没有控制台的宿主读不到。出口落成一条
-// 机制事实 `driver.stalled`（`crates/symbio-runtime/src/host/entry.rs`），会话投影再把它折成
+// 机制事实 `driver.stalled`（`crates/symbio-runtime/src/host/entry.rs`），智能体投影再把它折成
 // `outcome = "failed"`（`symbio-plugin-agent` 的 `runtime`）。
 //
 // 正向（停摆必须落格）由 Rust 用例钉住，且能在 CI 里判红：
@@ -46,7 +46,7 @@ const factsOf = (homedir) =>
     .map((l) => JSON.parse(l));
 
 export default defineCase(
-  'T104 驱动安全阀：正常轮不落 driver.stalled、stderr 不出声、会话节点仍 completed',
+  'T104 驱动安全阀：正常轮不落 driver.stalled、stderr 不出声、智能体节点仍 completed',
   async () => {
     const llm = await new MockLlm([
       { id: 'normal', match: ASK, times: 1, content: '这是正常回答。' },
@@ -103,7 +103,7 @@ export default defineCase(
         (await cli.actionInvoke(url, 'vdfs.read', { parts: ['node'] })).body?.data?.node;
       await waitFor(
         async () => (await nodeOnly())?.outcome === 'completed',
-        { what: '会话节点 outcome=completed', timeoutMs: 20_000 },
+        { what: '智能体节点 outcome=completed', timeoutMs: 20_000 },
       );
       const node = await nodeOnly();
       assertEq(node?.error ?? null, null, '正常轮不得带停摆 error');

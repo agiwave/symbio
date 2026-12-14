@@ -14,14 +14,14 @@ import './_selfrun.mjs';
 //   的整段对话线）；
 // - 结果由 `compact` 端口落 `agent.consolidated`，载荷 `messages` =
 //   `Notice`（`meta.style_tag = compression`，正文即摘要）+ 本轮终答；
-// - 生产读出口（`vdfs.read` 会话叶 = 前端 `loadMessages` 同一出口）从这份快照开始
+// - 生产读出口（`vdfs.read` 智能体叶 = 前端 `loadMessages` 同一出口）从这份快照开始
 //   重建，被压掉的前缀不再出现。
 //
 // 本用例钉的不变量：
 // - 真的落了一条 `agent.consolidated`（触发线没越 ⇒ 这里红，不许跳过）；
 // - 载荷首节点是 `notice` + `style_tag = compression`，正文是摘要；
 // - 重建后的历史里被压掉的用户消息消失、压缩节点在；
-// - 压缩不炸会话：触发轮回复照常完成。
+// - 压缩不炸智能体：触发轮回复照常完成。
 import { join } from 'node:path';
 import {
   agentAdr, modelAdr, MockLlm,
@@ -143,7 +143,7 @@ export default defineCase('T8 上下文压缩：水位触发 agent.consolidated�
       '被压掉的第一轮用户消息不应再出现在重建历史里',
     );
 
-    // ④ 压缩不炸会话：压缩后主循环照常完成回复
+    // ④ 压缩不炸智能体：压缩后主循环照常完成回复
     assert(
       r.stdout.includes('填充：'),
       `压缩触发的当前轮应照常完成回复（stdout 尾部: ${r.stdout.slice(-200)}）`,

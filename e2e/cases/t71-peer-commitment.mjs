@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 //
 // ## 本用例钉的是什么
 //
-// -  的判据原文：「e2e（两会话两主体，
+// -  的判据原文：「e2e（两智能体两主体，
 //   对等主体跑一轮 ⇒ 它的 `commitment.*` 入格、请求包不串主体，`t30` 纪律复用）」；
 // -  的三处下游口径：
 //   C4 认产物（`invariants` 为空）、`closure_denied` 数产物（派生事实照写）、
@@ -20,7 +20,7 @@ import './_selfrun.mjs';
 //
 // ## 场景
 //
-// 主会话（`vap://agent/main`）正常聊一轮；对等会话（metadata 绑 `peer-b` ⇒ 主体
+// 主智能体（`vap://agent/main`）正常聊一轮；对等智能体（metadata 绑 `peer-b` ⇒ 主体
 // `vap://agent/peer-b`）经**地址面**收到一条带 `metadata.source_principal = 'vap://agent/main'`
 // 的收件箱消息。对等体的模型调 `agent_run` 委托一个**不存在**的智能体（工具失败
 // ⇒ 立约 + 违约，不需要真的派生子智能体），结果回灌后模型给出汇总——发言闸拒它
@@ -51,14 +51,14 @@ import {
 } from '../helpers.mjs';
 import { join } from 'node:path';
 
-/** 主会话（无 `--agent` ⇒ 主体 `vap://agent/main`）——来源主体的**出处**。 */
+/** 主智能体（无 `--agent` ⇒ 主体 `vap://agent/main`）——来源主体的**出处**。 */
 const MAIN_SID = 'e2e-t71-main';
-/** 对等会话（metadata 绑 `peer-b` ⇒ 主体 `vap://agent/peer-b`，授权表登记窄行）。 */
+/** 对等智能体（metadata 绑 `peer-b` ⇒ 主体 `vap://agent/peer-b`，授权表登记窄行）。 */
 const PEER_SID = 'e2e-t71-peer';
 
-/** 对等智能体的人格——它只出现在**对等会话**的请求包里，是「不串」的正向探针。 */
+/** 对等智能体的人格——它只出现在**对等智能体**的请求包里，是「不串」的正向探针。 */
 
-const MAIN_Q = '主会话第一问：请回答。';
+const MAIN_Q = '主智能体第一问：请回答。';
 const PEER_Q = '对等体请把这件事委托出去并汇报。';
 /** 对等体收尾轮的汇总正文（发言闸拒 ⇒ 这句话**不会**出现在任何格子里）。 */
 const PEER_SUMMARY = '对等体已汇总。';
@@ -84,12 +84,12 @@ function lastUserText(r) {
 }
 
 /**
- * 跨会话召回**小节**头（`memory_events::prompt_section` 的固定排版首行）。
+ * 跨智能体召回**小节**头（`memory_events::prompt_section` 的固定排版首行）。
  *
- * 对等体跑轮时主会话的发言可能已被编码进长期记忆并经召回段注入——那是**已声明**
+ * 对等体跑轮时主智能体的发言可能已被编码进长期记忆并经召回段注入——那是**已声明**
  * 的背景事实通道（t30 同款边界），不算串主体；**线程**里出现才算。
  */
-const RECALL_SECTION_HEAD = '【长期记忆】跨会话召回';
+const RECALL_SECTION_HEAD = '【长期记忆】跨智能体召回';
 
 /** 把一条消息的 content 切成 `{ thread, recall }` 两半；无召回小节 ⇒ `null`。 */
 function splitRecall(content) {
@@ -106,7 +106,7 @@ function splitRecall(content) {
   return { thread: content.slice(0, at) + content.slice(at + recall.length), recall };
 }
 
-/** 摘掉召回段之后的请求正文 = **这个会话自己的线程** + 系统提示词 + 工具表。 */
+/** 摘掉召回段之后的请求正文 = **这个智能体自己的线程** + 系统提示词 + 工具表。 */
 function threadBody(r) {
   const msgs = (r.body?.messages ?? [])
     .filter((m) => m.meta?.kind !== 'recall_context')
@@ -124,8 +124,8 @@ export default defineCase(
   'T71 对等主体跑一轮：产物收束 + 来源主体进声誉账，请求包不串主体',
   async () => {
     const llm = await new MockLlm([
-      // 主会话一轮：正常收束（发言主体照常给一句正文——对照组）
-      { id: 'main', match: MAIN_Q, once: true, content: '主会话的回答。' },
+      // 主智能体一轮：正常收束（发言主体照常给一句正文——对照组）
+      { id: 'main', match: MAIN_Q, once: true, content: '主智能体的回答。' },
       // 对等体第一发：真跑一次 `agent_run`，委托一个**不存在**的智能体
       // ⇒ 工具失败 ⇒ 立约 + 违约 + 宣告（不需要真的派生子智能体）
       {
@@ -156,22 +156,22 @@ export default defineCase(
           inbound_token: '',
           inbound_readonly: false,
         },
-        // 每轮收束把事实写进事实源（actor = 会话主体）。
+        // 每轮收束把事实写进事实源（actor = 智能体主体）。
         ...dialogFaceOff(),
       },
     });
-    // 对等智能体目录：会话绑定 `peer-b` 时能力收集要求它存在（与 t30 同一硬约束）。
+    // 对等智能体目录：智能体绑定 `peer-b` 时能力收集要求它存在（与 t30 同一硬约束）。
     makeAgentDir(hd.homedir, { id: 'peer-b', name: '对等体' });
 
     const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
     const peerWalPath = join(hd.homedir, 'agent', PEER_SID, V2_WAL);
 
     try {
-      // ── ① 主会话一轮（对照：发言主体照常收束）────────────────────────────
+      // ── ① 主智能体一轮（对照：发言主体照常收束）────────────────────────────
       const main = await runCli({ ...base, agentAdr: agentAdr(MAIN_SID), message: MAIN_Q });
-      assertEq(main.code, 0, `主会话一轮退出码（stderr: ${main.stderr.slice(0, 400)}）`);
+      assertEq(main.code, 0, `主智能体一轮退出码（stderr: ${main.stderr.slice(0, 400)}）`);
 
-      // ── ② 对等会话：经地址面创建（metadata 绑 peer-b），收一条**带来源主体**的消息
+      // ── ② 对等智能体：经地址面创建（metadata 绑 peer-b），收一条**带来源主体**的消息
       const api = startLongLivedCli({
         ...base,
         agentAdr: agentAdr(MAIN_SID),
@@ -229,50 +229,50 @@ export default defineCase(
         assertEq(peerRep.broken, 1, '违约 1 次');
         assertEq(peerRep.score, -1, '平凡打分 = 守约 − 违约');
 
-        // ── ⑥ 对照：主会话照常以一句可见正文收束 ─────────────────────────────
+        // ── ⑥ 对照：主智能体照常以一句可见正文收束 ─────────────────────────────
         const mainMsgs = await readAgentMessages(api, MAIN_SID);
         assert(
-          mainMsgs.some((m) => msgRoleOf(m) === 'assistant' && JSON.stringify(m).includes('主会话的回答。')),
-          '主会话（发言主体）照常以一句正文收束',
+          mainMsgs.some((m) => msgRoleOf(m) === 'assistant' && JSON.stringify(m).includes('主智能体的回答。')),
+          '主智能体（发言主体）照常以一句正文收束',
         );
 
         // ── ⑦ 请求包不串主体（t30 纪律：线程与召回分通道）────────────────────
         const reqs = await llm.requests();
         const mainReqs = reqs.filter((r) => lastUserText(r).includes(MAIN_Q));
         const peerReqs = reqs.filter((r) => lastUserText(r).includes(PEER_Q));
-        assertEq(mainReqs.length, 1, `主会话恰好一发请求（实际 ${mainReqs.length}）`);
+        assertEq(mainReqs.length, 1, `主智能体恰好一发请求（实际 ${mainReqs.length}）`);
         assertEq(
           peerReqs.length,
           2,
-          `对等会话恰好两发（工具轮 + 结果回灌；实际 ${peerReqs.length}）`,
+          `对等智能体恰好两发（工具轮 + 结果回灌；实际 ${peerReqs.length}）`,
         );
-        // 主会话：线程里没有对等体的正文。
+        // 主智能体：线程里没有对等体的正文。
         for (const r of mainReqs) {
           const at = threadBody(r).indexOf(PEER_Q);
           assert(
             at < 0,
-            `主会话**线程**带进了对等体的正文：…${threadBody(r).slice(Math.max(0, at - 200), at + 200)}…`,
+            `主智能体**线程**带进了对等体的正文：…${threadBody(r).slice(Math.max(0, at - 200), at + 200)}…`,
           );
         }
-        // 对等会话：线程里没有主会话的正文（召回段是声明通道，不算）。
+        // 对等智能体：线程里没有主智能体的正文（召回段是声明通道，不算）。
         for (const r of peerReqs) {
           const at = threadBody(r).indexOf(MAIN_Q);
           assert(
             at < 0,
-            `对等会话**线程**带进了主会话的正文：…${threadBody(r).slice(Math.max(0, at - 200), at + 200)}…`,
+            `对等智能体**线程**带进了主智能体的正文：…${threadBody(r).slice(Math.max(0, at - 200), at + 200)}…`,
           );
         }
 
-        // ── ⑧ 读出口：对等会话的转写（用户格 + 工具卡，**没有**助手正文）────
+        // ── ⑧ 读出口：对等智能体的转写（用户格 + 工具卡，**没有**助手正文）────
         const peerMsgs = await readAgentMessages(api, PEER_SID);
-        assertTranscriptInvariants(peerMsgs, 'T71 对等会话');
+        assertTranscriptInvariants(peerMsgs, 'T71 对等智能体');
         assert(
           peerMsgs.some((m) => msgRoleOf(m) === 'user'),
-          '对等会话的转写应有那条收件箱消息',
+          '对等智能体的转写应有那条收件箱消息',
         );
         assert(
           peerMsgs.some((m) => msgRoleOf(m) === 'tool'),
-          '对等会话的转写应有工具结果（产物格的投影）',
+          '对等智能体的转写应有工具结果（产物格的投影）',
         );
         assert(
           !peerMsgs.some((m) => msgRoleOf(m) === 'assistant' && JSON.stringify(m).includes(PEER_SUMMARY)),

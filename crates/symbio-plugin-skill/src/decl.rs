@@ -20,13 +20,13 @@
 //! ## 名字
 //!
 //! `memory.encoded` 的**名字、格位与事实形状**都随记忆家族走：格位由 loop 交（它
-//! 同时是会话统计的读方），事实形状由情景记忆能力包交（DE-026 ）。本能力只是
+//! 同时是智能体统计的读方），事实形状由情景记忆能力包交（DE-026 ）。本能力只是
 //! 这条事实的一个**写方**（`tag:"skill"` 那半），不申报它的形状与归宿——一个事实
 //! 只有一个形状 owner，`seal` 的 `DuplicateFact` 也按这条判。
 //! `memory.calibrated` 由本能力**整条拥有**——名字、格位、写方、折法与读方都在这
 //! 一个模块里：一条观测怎么折成账，与谁按这个名字读它，是同一件事的两半。
 //!
-//! `tag` 的取值 `"skill"` 是本能力自己的词汇：跨插件读方（会话统计）经 core 的
+//! `tag` 的取值 `"skill"` 是本能力自己的词汇：跨插件读方（智能体统计）经 core 的
 //! `SKILL_TAG` 读到同一个字面量，两条拼写是否一致由端到端判据钉住，不由本 crate
 //! 依赖 core 来保证。
 
@@ -53,7 +53,7 @@ pub(crate) const EVENT_MEMORY_CALIBRATED: &str = "memory.calibrated";
 /// 技能事实的标签：`memory.encoded{tag:"skill"}` 是**技能**而不是普通记忆的唯一标记。
 ///
 /// 与 core 的 `SKILL_TAG` 同一个字面量，但本 crate 不依赖 core（DE-025 ）：
-/// 这个字面量是本能力写下的词汇，读它的会话统计另有自己的一份。
+/// 这个字面量是本能力写下的词汇，读它的智能体统计另有自己的一份。
 pub(crate) const SKILL_TAG: &str = "skill";
 
 /// 包内视图：本轮**不该进提示词**的技能（置信度低于阈值）的 seq 集。
@@ -64,14 +64,14 @@ pub(crate) const SKILL_RETREAT: &str = "skill.retreat";
 
 /// 对外可读视图：校准账本身（每条技能用过几次、其中回退几次）。
 ///
-/// 公开的动作是下面的报表登记：会话统计的校准列按 `slot` 取整条读数，
+/// 公开的动作是下面的报表登记：智能体统计的校准列按 `slot` 取整条读数，
 /// 不依赖本 crate、也不经过 `shared_views` 生成物。本能力自己要的那一半（置信度）
 /// 经 [`calibration_ledger`] 直接折，不绕名字读自己的观测。
 pub(crate) const SKILL_CALIBRATION: &str = "skill.calibration";
 
-/// 对外可读视图：本会话**已编译技能数**（`memory.encoded{tag:"skill"}` 的条数）。
+/// 对外可读视图：本智能体**已编译技能数**（`memory.encoded{tag:"skill"}` 的条数）。
 ///
-/// 读者是会话统计的 `compiled_skills` 顶层键（报表登记见下）。数的口径与
+/// 读者是智能体统计的 `compiled_skills` 顶层键（报表登记见下）。数的口径与
 /// 写方同源：数的是本能力写下的编码事实，`SKILL_TAG` 单点在本文件——
 /// 此前 `symbio_platform::sdk::actors` 里还挂着一份读侧词汇、由读方（agent 的 stats）抄去数，
 /// 机制面上有一条只有 skill 认识的常量；随本条退场，读数不再由读方抄第二份标签。
@@ -80,8 +80,8 @@ pub(crate) const SKILL_COMPILED: &str = "skill.compiled";
 /// 对外可读视图：编译开关的**当前值**（最后一条 `agent.config` 的
 /// `skill_compile_enabled`，缺省 `false`——出厂关）。
 ///
-/// 开关的真源在配置事件里（会话写、本能力读）：`contributor` 的轮首编译判
-/// [`super::contributor::compile_enabled`]，会话统计的 `skill_compile_enabled`
+/// 开关的真源在配置事件里（智能体写、本能力读）：`contributor` 的轮首编译判
+/// [`super::contributor::compile_enabled`]，智能体统计的 `skill_compile_enabled`
 /// 顶层键按本视图交值——「关着」与「开着但没编译过」两种零的分辨
 /// （开关 × 已编译数并读）从此住在同一个 owner 里，读方不再各自读一遍配置。
 pub(crate) const SKILL_COMPILE_SWITCH: &str = "skill.compile_switch";
@@ -121,7 +121,7 @@ pub(crate) const FACTS: &[FactDecl] = &[
 pub(crate) const VIEWS: &[ViewDecl] = &[
     // 校准账：一条技能在这份事实源里被判过几次、其中回退几次。
     //
-    // `reads` 就是事实声明的那两个字段——按名字读它的人（会话统计）拿到的形状由
+    // `reads` 就是事实声明的那两个字段——按名字读它的人（智能体统计）拿到的形状由
     // 本能力定，`seal` 也按这张表校验字段有没有人申报过形状。
     ViewDecl {
         name: SKILL_CALIBRATION,
@@ -262,7 +262,7 @@ pub(crate) fn confidence_of(events: &[Event], now: i64, skill_id: &str) -> f64 {
 /// 校准账的读出口：`{ by_skill: { <skill_id>: { skill_id, uses, fallbacks } } }`。
 ///
 /// 键序由 `BTreeMap` 给（字典序），因此同一份事实源永远折出同一串字节（N1）。
-/// 没判过任何技能的会话读成 `{ by_skill: {} }`——**有据的空**，与「读不出来」是两件事，
+/// 没判过任何技能的智能体读成 `{ by_skill: {} }`——**有据的空**，与「读不出来」是两件事，
 /// 后者由读口的缺席态承担。
 fn calibration_ledger_view(events: &[Event], now: i64) -> Value {
     let by_skill: serde_json::Map<String, Value> = calibration_ledger(events, now)

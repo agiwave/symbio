@@ -27,7 +27,7 @@ fn backfill_timestamps(messages: Vec<ChatNode>, now: i64) -> Vec<ChatNode> {
 
 /// 取一批消息中已有的最大 `seq`，作为后续分配的起点（Lamport 计数器的当前水位）。
 ///
-/// **最大的是「全部」，不挑号段**——这是有意的：存量会话里被泄漏抬高的水位已经躺在存储
+/// **最大的是「全部」，不挑号段**——这是有意的：存量智能体里被泄漏抬高的水位已经躺在存储
 /// 里，把它当在途号滤掉等于**压低**水位，此后新分配的号会排到那些既有消息之前。
 /// 「在途号不落库」由**边界**保证（`InflightSeq::occupies` 摘号），因此水位这一侧
 /// 不需要也不应该再判一次号段（四套序号的归一表见
@@ -73,7 +73,7 @@ pub(super) fn max_seq(messages: &[ChatNode]) -> i64 {
 ///
 /// 旧实现从 `base` 起向上无条件填号，于是 L2 压缩这种「前缀重写」必然被改号：新列表是
 /// `[快照, 保留区…]`，快照无 seq 拿到 `base+1`（成了**最大**），保留区沿用旧**低**序号
-/// 却因 `existing > cursor` 不成立而被逐个改号——实测会话 `mtmae8j2wxam4dhrei` 的保留区
+/// 却因 `existing > cursor` 不成立而被逐个改号——实测智能体 `mtmae8j2wxam4dhrei` 的保留区
 /// 因此从 `631..642` 被抬到 `870..881`。顺序虽然被「修」对了，代价却是整段历史的序号
 /// 全部重排。
 ///
@@ -200,7 +200,7 @@ impl PersistentChatAgent {
     ///
     /// 落事实在写缓存**之前**，所以这里返回错误时什么都已经没发生——报失败是如实。
     /// 两处例外各自有理由：拿不到写者令牌 ⇒ 寄存（稍后由持令牌方补落）；
-    /// 无锚可指 ⇒ v1 遗留会话，读侧本就回落 `messages.json`，缓存仍是真源。
+    /// 无锚可指 ⇒ v1 遗留智能体，读侧本就回落 `messages.json`，缓存仍是真源。
     ///
     /// ## 返回值
     ///
@@ -209,8 +209,8 @@ impl PersistentChatAgent {
     /// `Removed` 回空（被删的节点不在存储里，交回它们等于让前端对齐幻影）。
     pub(crate) async fn apply(&self, change: MessageChange) -> Result<Vec<ChatNode>, PluginError> {
         // ① 落事实（**先于**写缓存）。
-        // 事实源句柄由存储层按会话构造一次（ open。
-        // 打不开是**真失败**：与「没有事实源」（会话目录不存在）必须是两种处置。
+        // 事实源句柄由存储层按智能体构造一次（ open。
+        // 打不开是**真失败**：与「没有事实源」（智能体目录不存在）必须是两种处置。
         let facts = match self.store.facts(&self.agent_id) {
             Ok(facts) => facts,
             Err(why) => {
@@ -355,7 +355,7 @@ impl PersistentChatAgent {
     ) -> Result<(Vec<ChatNode>, Vec<String>), PluginError> {
         // 持久层写入不变量（见 `ensure_durable_states`）：瞬态状态不得落盘
         ensure_durable_states(&messages, "append_messages")?;
-        // 临界区：整段「读 → 改 → 整份写回」必须串行。会话写入是整份覆盖，
+        // 临界区：整段「读 → 改 → 整份写回」必须串行。智能体写入是整份覆盖，
         // 两次并发追加各自读到同一份旧数据、各自写回，后写的会整份覆盖先写的。
         let _write = self.store.lock_writes(&self.agent_id).await;
         let mut agent = self.load_agent().await?;
@@ -436,7 +436,7 @@ impl PersistentChatAgent {
         if max_turns > 0 && user_indices.len() > max_turns {
             let start_idx = user_indices[user_indices.len() - max_turns];
             // 轮次 FIFO 淘汰只删消息节点，**不动** `tool_archives/` 存档文件（审计 A3）。
-            // 理由：存档的磁盘生命周期归 `tool` 插件的 L0 守卫（`ARCHIVE_KEEP`，会话
+            // 理由：存档的磁盘生命周期归 `tool` 插件的 L0 守卫（`ARCHIVE_KEEP`，智能体
             // 作用域）按修改时间滚动淘汰。写入路径上再删一遍既与"淘汰旧轮"
             // 无关（旧轮引用的往往是最新的那几个存档），又让配置项 `max_messages`
             // 变成静默删文件的破坏性操作。

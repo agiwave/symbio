@@ -1,7 +1,7 @@
 //! Agent 数据类型：`Agent` 实体 + 标题推导 + 清单投影。
 //!
 //! 注意与 `crates/symbio-platform/src/sdk/chat/chat_node.rs`（消息级类型）区分：本文件
-//! 描述"会话"粒度的持久化实体。`derive_agent_title` 供会话创建时兜底命名，
+//! 描述"智能体"粒度的持久化实体。`derive_agent_title` 供智能体创建时兜底命名，
 //! 心跳调度参数（`HeartbeatConfig`）归心跳插件，见其自述文档。
 
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use symbio_platform::kernel::chat::chat_node::{
     CHAT_STYLE_TAG_RUN, CHAT_STYLE_TAG_TOOL,
 };
 
-/// 会话列表一行摘要：**最新一条助手回复**的首行（压缩空白、限长 60 字符）。
+/// 智能体列表一行摘要：**最新一条助手回复**的首行（压缩空白、限长 60 字符）。
 ///
 /// 与 [`derive_agent_title`] 分工：标题回答「这是哪个智能体」，摘要回答「聊到哪了」。
 /// 列表一行因此读作「智能体名 → 最近的回答」，而不是把用户第一句话当标题。
@@ -39,7 +39,7 @@ pub fn derive_agent_summary(messages: &[ChatNode]) -> Option<String> {
 /// 流式期间图里的助手正文**还没有身份**：增量帧由 `llm_emit_delta`
 /// （`symbio-plugin-model/src/stream.rs`）发出，载荷只有 `{id, delta}`；首帧快照
 /// 也不带主体（同一文件：「身份不在这里：模型只产出正文，主体由落库点
-/// `attributed` / 重建面按会话主体补」）。身份的补齐点在**落库回包**，而落库发生在
+/// `attributed` / 重建面按智能体主体补」）。身份的补齐点在**落库回包**，而落库发生在
 /// 一轮收束之后——照 `node_role()` 严格过滤，流式期间就一条都折不出来，列表第二行
 /// 会整轮停在上一轮的摘要上。
 ///
@@ -139,7 +139,7 @@ fn is_internal_or_compacted(node: &ChatNode) -> bool {
     })
 }
 
-/// 会话是否已打包归档（`metadata.packed == true`）。
+/// 智能体是否已打包归档（`metadata.packed == true`）。
 ///
 /// packed 是「备份」的机制级声明：清单过滤与详情页的只读呈现都从这一个字段
 /// 推导——不另立第二份「是不是备份」的口径。
@@ -150,10 +150,10 @@ pub fn is_packed(metadata: &serde_json::Value) -> bool {
         .unwrap_or(false)
 }
 
-/// 会话的通用元信息标签（工作目录名 + 消息数）。
+/// 智能体的通用元信息标签（工作目录名 + 消息数）。
 ///
 /// 标签由本函数单点产出，挂在 VDFS 节点的 `attributes.meta_tags` 上，保证同一
-/// 会话在清单与详情里的呈现一致；前端原样渲染，不含语义。
+/// 智能体在清单与详情里的呈现一致；前端原样渲染，不含语义。
 /// 工作区的**短目录名**（`workdir` 末段；无 workdir = `None`）。
 ///
 /// 「工作区」在呈现层只有这一个名字：智能体清单的标题、清单标签都从它来，
@@ -220,7 +220,7 @@ pub struct AgentSummary {
 }
 
 impl AgentSummary {
-    /// 从完整会话算出投影 —— **唯一**计算入口（`save` 时调用；清单只读结果）。
+    /// 从完整智能体算出投影 —— **唯一**计算入口（`save` 时调用；清单只读结果）。
     pub fn of(s: &Agent) -> Self {
         Self {
             id: s.id.clone(),
@@ -243,7 +243,7 @@ impl AgentSummary {
 /// 传 provider 回报的**实测**输入用量）——随终答载荷折进 Turn 骨架，
 /// 所以「最后一条带水位的节点」就是**最近一次真实发出去的请求**的那一体积。
 ///
-/// 只认对象形态：`None` 表示「这个会话还没记录过水位」（存量会话 / 还没跑过一轮），
+/// 只认对象形态：`None` 表示「这个智能体还没记录过水位」（存量智能体 / 还没跑过一轮），
 /// 而不是「水位是 0」——下游因此整条不出现这一格，前端不渲染水位条。
 pub fn latest_context_watermark(messages: &[ChatNode]) -> Option<serde_json::Value> {
     messages.iter().rev().find_map(|m| {
@@ -255,7 +255,7 @@ pub fn latest_context_watermark(messages: &[ChatNode]) -> Option<serde_json::Val
     })
 }
 
-/// 会话数据
+/// 智能体数据
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Agent {
     pub id: String,
@@ -277,11 +277,11 @@ impl Agent {
         }
     }
 
-    /// 会话显示名：metadata.title 优先；否则派生一个**智能体式**的名字。
+    /// 智能体显示名：metadata.title 优先；否则派生一个**智能体式**的名字。
     ///
     /// 用户自己起的名字永远优先。自动派生的名字取 `principal_adr` 的展示末段
     /// （未绑定则用「智能体」）+ 智能体存储键短码，见 [`derive_agent_title`]；列表（`vdfs.read`）
-    /// 与详情共用同一规则，保证任何入口看到的名称一致。会话内容**不参与命名**——
+    /// 与详情共用同一规则，保证任何入口看到的名称一致。智能体内容**不参与命名**——
     /// 那是「用户第一句话」而不是这个智能体的名字。
     pub fn display_title(&self) -> String {
         self.metadata
@@ -305,7 +305,7 @@ impl Agent {
     ///
     /// ## 为什么它是一个方法，而不是就地写几行
     ///
-    /// 会话 metadata 只有**一个**写入入口：VDFS 写入动作（前端用）。
+    /// 智能体 metadata 只有**一个**写入入口：VDFS 写入动作（前端用）。
     /// 同一份浅合并语义写两遍，迟早分叉——
     /// 而分叉的后果是"前端改名生效、CLI 改名不生效"这类**只在一条路径上出现**
     /// 的行为差异，且没有任何测试会覆盖两条路径的**一致性**。
@@ -349,11 +349,11 @@ impl Agent {
     }
 }
 
-/// 自动派生的会话标题（无显式命名时的兜底）：**主体显示名 + 会话短码**。
+/// 自动派生的智能体标题（无显式命名时的兜底）：**主体显示名 + 智能体短码**。
 ///
 /// 标题要回答「这是哪一个智能体」，不是「用户刚才说了什么」；后者由摘要行承担
 /// （见 [`derive_agent_summary`]）。显示名取 `metadata.principal_adr` 的末段，
-/// 未绑定则用「智能体」；短码取本会话记录键的前 6 个字符。标题派生是 agent
+/// 未绑定则用「智能体」；短码取本智能体记录键的前 6 个字符。标题派生是 agent
 /// owner 内部对自己主体地址的唯一展示解释点。
 pub(crate) fn derive_agent_title(agent: &Agent) -> String {
     const DEFAULT_AGENT_NAME: &str = "智能体";

@@ -51,12 +51,12 @@ fn idle_baseline_takes_newer_of_anchor_and_updated_at() {
 
 /// 抖动是**确定性**的（同一 id 每次相同）且有界（0..`JITTER_SECS` 秒）。
 ///
-/// 确定性这一半是判据：随机抖动会让同一个会话在不同 tick 得到不同间隔，
+/// 确定性这一半是判据：随机抖动会让同一个智能体在不同 tick 得到不同间隔，
 /// 「刚触发过又差一点」与「这次差一点」都是热循环的来源。
 #[test]
 fn phase_ms_is_deterministic_and_bounded() {
     let upper = JITTER_SECS as i64 * 1_000;
-    for id in ["s-1", "s-2", "", "会话/含斜杠的 id"] {
+    for id in ["s-1", "s-2", "", "智能体/含斜杠的 id"] {
         let p = phase_ms(id);
         assert_eq!(p, phase_ms(id), "同一 id 的抖动必须稳定");
         assert!(p >= 0 && p < upper, "抖动越界: {id} → {p}");
@@ -87,7 +87,7 @@ fn due_never_interrupts_a_working_agent() {
 }
 
 /// `updated_at` 缺失 ⇒ 不触发：「不知道它什么时候活动过」不能读成「它一直空闲」，
-/// 否则一个刚建好、尚未落过盘的新会话会在首个 tick 被开一轮。
+/// 否则一个刚建好、尚未落过盘的新智能体会在首个 tick 被开一轮。
 #[test]
 fn due_does_not_treat_unknown_activity_as_idle() {
     let v = view("s", hb_meta(true, 60, "巡检"), None, false);
@@ -117,7 +117,7 @@ fn anchor_raises_the_baseline_so_a_fire_is_not_repeated() {
     assert_eq!(due(&v, Some(50_000), again), Some(again - 50_000));
 }
 
-/// 清单里的**非会话项**不参与判定（本插件是按名字取数的外来读者）。
+/// 清单里的**非智能体项**不参与判定（本插件是按名字取数的外来读者）。
 #[test]
 fn agent_view_only_accepts_agent_seg_nodes() {
     let mut node = VdfsNode::file("s-1", "智能体", VdfsAccess::READ_WRITE)

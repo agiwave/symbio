@@ -346,16 +346,16 @@ async fn host_executor_runs_the_worker_protocol_over_duplex_io() {
 
     let temp = tempfile::tempdir().expect("tempdir");
     let homedir = temp.path().to_path_buf();
-    let session = "duplex";
-    let agent_dir = homedir.join("agent").join(session);
+    let agent_id = "duplex";
+    let agent_dir = homedir.join("agent").join(agent_id);
     std::fs::create_dir_all(&agent_dir).expect("agent dir");
     std::fs::write(
         agent_dir.join("agent.json"),
-        json!({ "id": session }).to_string(),
+        json!({ "id": agent_id }).to_string(),
     )
     .expect("agent metadata");
 
-    let worker = EpochRegistry::new(session, &agent_dir)
+    let worker = EpochRegistry::new(agent_id, &agent_dir)
         .expect("registry")
         .allocate(BuildId::parse(format!("{:064x}", 1)).expect("build"))
         .expect("epoch");
@@ -401,7 +401,7 @@ async fn host_executor_runs_the_worker_protocol_over_duplex_io() {
         payload: json!({}),
     };
     let id = RequestId::parse("duplex-1").expect("id");
-    let inbox = DurableInbox::new(session, &agent_dir).expect("inbox");
+    let inbox = DurableInbox::new(agent_id, &agent_dir).expect("inbox");
     inbox
         .enqueue(
             InboxRequest::new(

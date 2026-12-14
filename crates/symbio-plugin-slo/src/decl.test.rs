@@ -1,8 +1,8 @@
 //! `slo` 三条视图的单测：**数字**在这里，契约在读方（`agent`）。
 //!
 //! 与实现**同级**分文件（`decl.rs` + 同级 `decl.test.rs`）。本文件钉的是「算出来是多少」：
-//! 时延只收成功收束轮、档位按**派发格**归、分位数是最近邻取法、跨会话是**样本并集后重算**
-//! 而不是把三个分位数平均、兜底率的分子分母可加、跨度只收 `events ≥ 2` 的会话。
+//! 时延只收成功收束轮、档位按**派发格**归、分位数是最近邻取法、跨智能体是**样本并集后重算**
+//! 而不是把三个分位数平均、兜底率的分子分母可加、跨度只收 `events ≥ 2` 的智能体。
 //!
 //! ## 为什么手工给 `seq` / `ts`
 //!
@@ -121,7 +121,7 @@ fn latency_takes_only_successful_finals() {
     );
 }
 
-/// 收束归到它**指名的**那条开轮格：同一个会话里另有一条别的档位声明也不串味。
+/// 收束归到它**指名的**那条开轮格：同一个智能体里另有一条别的档位声明也不串味。
 #[test]
 fn latency_pairs_the_final_with_the_turn_it_names() {
     let events = vec![
@@ -180,7 +180,7 @@ fn percentile_is_nearest_rank() {
     assert_eq!(r["p99"], json!(100));
 }
 
-/// 跨会话：**样本并集后重排**再取分位数——不是把两片的 p50 平均。
+/// 跨智能体：**样本并集后重排**再取分位数——不是把两片的 p50 平均。
 ///
 /// 两片各 `[1]` 与 `[100]`：并集后 n=2 ⇒ p50 = 第 1 个 = 1；若错成「平均分位数」
 /// 会得到 50.5 或 50，两种都不是「这一档的中位数」。
@@ -227,7 +227,7 @@ fn fallback_rate_uses_every_served_turn_as_denominator() {
     assert_eq!(r["rate"], json!(0.5));
 }
 
-/// 兜底率跨会话：分子分母相加，率由同一条算式从**汇总值**重算。
+/// 兜底率跨智能体：分子分母相加，率由同一条算式从**汇总值**重算。
 ///
 /// 两片各 `1/1` 与 `3/0`：相加后 `1/4 = 0.25`，不是 `(1.0 + 0.0)/2 = 0.5`。
 #[test]
@@ -278,9 +278,9 @@ fn span_measures_first_to_last_and_respects_as_of() {
     assert_eq!(span(&events, i64::MAX)["span_ms"], json!(8_000));
 }
 
-/// 跨度跨会话：只收 `events ≥ 2` 的会话；一个事件的会话会把中位数系统性往下拉。
+/// 跨度跨智能体：只收 `events ≥ 2` 的智能体；一个事件的智能体会把中位数系统性往下拉。
 ///
-/// 无样本 ⇒ `median_ms: null`——「实例里没有会话」与「会话时长 0ms」是两件事。
+/// 无样本 ⇒ `median_ms: null`——「实例里没有智能体」与「智能体时长 0ms」是两件事。
 #[test]
 fn span_merge_skips_single_event_agents_and_reports_null_when_empty() {
     let one_event = span(&[user_message("u1", 1, 1_000)], i64::MAX);
@@ -299,7 +299,7 @@ fn span_merge_skips_single_event_agents_and_reports_null_when_empty() {
         i64::MAX,
     );
     let merged = span_merged(&[one_event, short, long]);
-    assert_eq!(merged["agents"], json!(2), "1 事件的会话不进分母");
+    assert_eq!(merged["agents"], json!(2), "1 事件的智能体不进分母");
     // 两片的跨度是 200ms 与 4000ms；n=2 的最近邻 P50 = 第 1 个 = 200。
     assert_eq!(merged["median_ms"], json!(200));
 
@@ -315,7 +315,7 @@ fn the_views_declare_both_halves_and_read_only_what_they_use() {
     let names: Vec<&str> = VIEWS.iter().map(|v| v.name).collect();
     assert_eq!(names, vec![SLO_LATENCY, SLO_FALLBACK, SLO_SPAN]);
     for v in VIEWS {
-        assert!(v.agg.is_some(), "`{}` 少了跨会话那一半", v.name);
+        assert!(v.agg.is_some(), "`{}` 少了跨智能体那一半", v.name);
         assert_eq!(v.cost, COST, "切点全仓只有一个值");
         assert!(v.evidence.is_empty(), "读数不替任何事实关门");
         for (fact, field) in v.reads {
@@ -361,7 +361,7 @@ fn the_tiers_report_merges_latency_and_fallback_by_tier() {
     assert_eq!(rows[1]["turns"], 0, "只有时延样本的档位：兜底两格按 0 交");
     assert!(
         rows[0].get("sample_ms").is_none(),
-        "出口不带原始样本：实例级的样本数组随会话数线性膨胀"
+        "出口不带原始样本：实例级的样本数组随智能体数线性膨胀"
     );
 
     let fleet = tiers_fleet(&[latency, fallback], &ctx);

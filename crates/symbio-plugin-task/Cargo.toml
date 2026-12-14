@@ -20,7 +20,7 @@ serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
 
-# 清单工具的进程内存储用 `tokio::sync::{OnceCell, RwLock}`（纯内存、会话作用域）；
+# 清单工具的进程内存储用 `tokio::sync::{OnceCell, RwLock}`（纯内存、智能体作用域）；
 # `#[tokio::test]` 另需 macros + rt。
 tokio = { workspace = true, features = ["sync", "macros", "rt"] }
 

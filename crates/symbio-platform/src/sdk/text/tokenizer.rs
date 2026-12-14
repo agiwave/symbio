@@ -222,7 +222,7 @@ pub struct HeadTailSplit {
 /// 头部字符兜底：保留**行首** `token_budget × 2` 个字符。
 ///
 /// 供单行超预算时使用——按行截断会"首行整行放行"导致压缩失效
-/// （真实会话实证：12k token 的单行 glob 结果只省略了 1/3）。
+/// （真实智能体实证：12k token 的单行 glob 结果只省略了 1/3）。
 /// 按字符而非字节截取，多字节 CJK 安全。
 pub fn truncate_head_chars(text: &str, token_budget: usize) -> String {
     let char_cap = token_budget.saturating_mul(CHARS_PER_TOKEN);

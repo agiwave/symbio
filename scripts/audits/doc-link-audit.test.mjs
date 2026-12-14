@@ -221,7 +221,7 @@ auditCase('D-002：没有归档这个去处——同样的内容放进 docs/arch
 
 test('D-002：现行规范不误报（「状态：现行规范」不是过程文档）', () => {
   const r = audit({
-    'docs/003-design/009-VDFS规范.md': '# VDFS 规范\n\n状态：现行规范（纯接口 + 统一文件系统 + 容器拓扑）\n',
+    'docs/003-design/009-资源树规范.md': '# VDFS 规范\n\n状态：现行规范（纯接口 + 统一文件系统 + 容器拓扑）\n',
   })
   assert.equal(r.status, 0)
 })
@@ -493,7 +493,7 @@ test('D-007：slug 算法钉住真实形状——加粗 / 反引号 / 全角括�
 test('D-007：两侧空格各产生一个连字符（漏了就红）', () => {
   const heading = '## 顺序是节点属性 delta 是 updated 的传输形态'
   const r = audit({
-    'docs/decisions/agent.md': `# 会话与执行\n\n${heading}\n`,
+    'docs/decisions/agent.md': `# 智能体与执行\n\n${heading}\n`,
     'docs/good.md': '[good](./decisions/agent.md#顺序是节点属性-delta-是-updated-的传输形态)\n',
     'docs/README.md': '[bad](./decisions/agent.md#顺序是节点属性delta是updated的传输形态)\n',
   })

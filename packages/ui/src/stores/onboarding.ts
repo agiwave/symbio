@@ -78,7 +78,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
 
   /** 模型类别的挂载目录（认不出 = 该类别没挂上，引导据此降级到资源根） */
   const modelDir = ref<string | null>(null)
-  /** 会话类别的挂载目录（认不出 = 会话插件的装配有问题） */
+  /** 智能体类别的挂载目录（认不出 = 智能体插件的装配有问题） */
   const agentDir = ref<string | null>(null)
 
   /** 是否还有没做的事（面板据此决定要不要把某一步标成「待完成」） */
@@ -114,7 +114,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
         agentReady.value = agents.some((item) => item.has_first_exchange === true)
       }
     } catch (e) {
-      logger.warn(MODULE_TAG, '判定「会话是否就绪」失败:', e)
+      logger.warn(MODULE_TAG, '判定「智能体是否就绪」失败:', e)
       agentReady.value = false
     }
     checking.value = false

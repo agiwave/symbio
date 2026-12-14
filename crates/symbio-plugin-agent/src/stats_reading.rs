@@ -34,7 +34,7 @@ use crate::PLUGIN_ID_AGENT;
 /// 读侧出口的**读方身份声明**：见 [`crate::plugin::actions::viewer`]。
 pub(super) use crate::plugin::actions::viewer::Request as ViewerRequest;
 
-/// 本会话事实源的**内容侧可见域**（②）：记忆载荷 `vis_scope` 的最宽取值。
+/// 本智能体事实源的**内容侧可见域**（②）：记忆载荷 `vis_scope` 的最宽取值。
 ///
 /// 为什么取最宽而不是逐条判：读侧闸是**整列**判据（四列 / 声誉 / 就绪 / 转写
 /// 共用同一个答案，见 `read` 的注释），而这份事实源里只要有共享内容，它就不是
@@ -81,20 +81,20 @@ pub(super) fn commitments_reading(snapshot: &[Event]) -> serde_json::Value {
     })
 }
 
-/// 实例级聚合列：把存储层交回的**全部会话快照**合并成一份读数。
+/// 实例级聚合列：把存储层交回的**全部智能体快照**合并成一份读数。
 ///
 /// ## 为什么在存储层遍历、在 owner 侧合并
 ///
-/// 「会话目录长什么样、哪些事实源打得开」是存储层的布局知识
-/// （`AgentStore::deep_snapshots`：全会话含嵌套子智能体，单个坏源跳过并出声）；
+/// 「智能体目录长什么样、哪些事实源打得开」是存储层的布局知识
+/// （`AgentStore::deep_snapshots`：全智能体含嵌套子智能体，单个坏源跳过并出声）；
 /// 而「N 片怎么合成一片」是统计口径——后者必须单点，故由能力包的 `ViewDecl::agg` 交
 /// 本函数只做「逐片求值 + 把值交回去」，不碰路径、不开文件，
 /// 也不认识交回来的形状里有几个字段。
 ///
 /// ## 遍历的形状
 ///
-/// **全会话**：存储层的深遍覆盖顶层各一份 WAL 与嵌套子智能体（分形委派整棵子树）。
-/// 子智能体不是「别的实例」，文档上一行说着「**所有**会话」——只扫一层会让那句话说假话。
+/// **全智能体**：存储层的深遍覆盖顶层各一份 WAL 与嵌套子智能体（分形委派整棵子树）。
+/// 子智能体不是「别的实例」，文档上一行说着「**所有**智能体」——只扫一层会让那句话说假话。
 /// 打不开的快照已在存储层被跳过（出声一次）；本列只数交到手里的值。
 pub(super) fn fleet_reading(snapshots: &[Vec<Event>], ctx: &ReportCtx<'_>) -> serde_json::Value {
     let agents = snapshots.len();
@@ -104,7 +104,7 @@ pub(super) fn fleet_reading(snapshots: &[Vec<Event>], ctx: &ReportCtx<'_>) -> se
     // 求值、按登记落点写格——加一条实例级报表 = owner 登记，本文件不动，也不认识
     // 任何一个 slot 或落点。每条视图按 owner 的 `agg` 合并，再由 `fleet_render` 排版；
     // 本插件只负责「每片求一次值、把值交回去」，不在这里写「率 = 分子 / 分母」
-    // 「分位数怎么取」。读不到 ⇒ `null`（零是「一个会话都没发生过」，`null` 是
+    // 「分位数怎么取」。读不到 ⇒ `null`（零是「一个智能体都没发生过」，`null` 是
     // 「这一格读不出来」）；owner 缺席 ⇒ 落点整条缺席——与报表列同一降级语义，
     // 「装配里没有 owner」不许长得像「这一格本来就是空的」。
     //
@@ -363,7 +363,7 @@ pub(super) fn panel_of(stats: &AgentStats, ctx: &ReportCtx<'_>) -> ReadingPanel 
             } else {
                 "不在".into()
             },
-            hint: Some("不在 = 这个会话还没跑过一轮，其余各列是有据的零".into()),
+            hint: Some("不在 = 这个智能体还没跑过一轮，其余各列是有据的零".into()),
             tone: if stats.has_wal {
                 ReadingTone::Normal
             } else {
@@ -426,7 +426,7 @@ pub(super) fn panel_of(stats: &AgentStats, ctx: &ReportCtx<'_>) -> ReadingPanel 
         rows: vec![ReadingRow {
             label: "代际立约".into(),
             value: if cm_total == 0 {
-                "本会话没有委托".into()
+                "本智能体没有委托".into()
             } else {
                 format!("{} 条 · 违约 {} 条", cm_total, cm_broken)
             },
@@ -469,14 +469,14 @@ pub(super) fn panel_of(stats: &AgentStats, ctx: &ReportCtx<'_>) -> ReadingPanel 
     }
 
     ReadingPanel {
-        title: "会话读数".into(),
+        title: "智能体读数".into(),
         subtitle: Some(stats.agent_adr.clone()),
         sections,
     }
 }
 
 /// 技能段：编译开关与已编译数并排——两种「零技能」靠这一行分辨（关着 = 配置选择，
-/// 开着但 0 条 = 本会话还没产出可编译的轨迹）。
+/// 开着但 0 条 = 本智能体还没产出可编译的轨迹）。
 ///
 /// 两格的值按 `slot` 从报表列取（ 起都是 skill 的报表登记）：键是出品契约
 /// （`SV-003`），本处不认识形状、只搬运。owner 缺席（本进程没链接）⇒ 两格缺席 ⇒
@@ -490,7 +490,7 @@ fn skill_section(stats: &AgentStats) -> Option<ReadingSection> {
             label: "编译开关".into(),
             value: if on { "开".into() } else { "关".into() },
             hint: Some(if on {
-                format!("本会话已编译 {compiled} 条技能")
+                format!("本智能体已编译 {compiled} 条技能")
             } else {
                 "关着 ⇒ 本轮轨迹不会编译成技能（与「开着但没编译过」不同）".into()
             }),
@@ -722,12 +722,12 @@ pub(super) fn usage_section(
 
 // ==================== 消息节点的读数 ====================
 
-/// 会话把消息节点**交给前端**那一刻的呈现装配：core 的形状派生（`title`/`icon`/`actions`）
+/// 智能体把消息节点**交给前端**那一刻的呈现装配：core 的形状派生（`title`/`icon`/`actions`）
 /// 之后补上本域的读数行。
 ///
 /// 三条交付出口（转写列表、智能体叶子读、实时帧投递）都过这里，因此「消息上那几个数怎么说」
 /// 在整条链路上只有一处口径。存储与事件里的节点**永不含** `stats`——呈现不是事实，
-/// 改一次文案不需要迁移一份历史，而存量会话重新读到就带行（零迁移）。
+/// 改一次文案不需要迁移一份历史，而存量智能体重新读到就带行（零迁移）。
 pub(crate) fn present_message(mut m: cm::ChatNode) -> cm::ChatNode {
     if m.stats.is_none() {
         m.stats = notice_stats_of(&m);
@@ -806,13 +806,13 @@ fn row(label: &str, value: String) -> ReadingRow {
 }
 
 /// 一次压缩 / 一份压缩产物的**事实行**（数字取自节点 `meta`，口径见
-/// `会话侧 `compression_stats`` 的文档注释）。
+/// `智能体侧 `compression_stats`` 的文档注释）。
 ///
 /// ## 缺数字就不出行，绝不补 0
 ///
 /// `after_tokens` 只在成功路径写入；失败 / 未触发时补一个 0 会显示成「水位已降到 0」，
 /// 那是最坏的一种谎报。同理，一个字段都没有 ⇒ [`None`]（前端因此只渲染正文那一行，
-/// 与后端没给这些字段的老会话同形）。
+/// 与后端没给这些字段的老智能体同形）。
 pub(crate) fn notice_stats_of(m: &cm::ChatNode) -> Option<ReadingSection> {
     let meta = m.meta.as_ref()?;
     let num = |key: &str| meta.get(key).and_then(|v| v.as_u64());
@@ -863,7 +863,7 @@ pub(crate) fn notice_stats_of(m: &cm::ChatNode) -> Option<ReadingSection> {
     })
 }
 
-/// 会话级**上下文水位**读数（挂智能体节点 `attributes.context_watermark`）。
+/// 智能体级**上下文水位**读数（挂智能体节点 `attributes.context_watermark`）。
 ///
 /// 入参是 `AgentSummary::context` —— 最近一轮 Turn 骨架 `meta.context` 的原样投影
 /// （写方是模型执行体的收束轮：`crates/symbio-plugin-model/src/port.rs::context_watermark`
@@ -876,7 +876,7 @@ pub(crate) fn notice_stats_of(m: &cm::ChatNode) -> Option<ReadingSection> {
 ///   不认「已用」「上限」任何一个词（换一个产者——成本、记忆——前端零改动）；
 /// - 除法只在这里做：比率由出口算好，前端再除一次就是第二套口径，改系数时
 ///   只有一半界面跟着变；
-/// - 缺数绝不出行、绝不补 0：存量会话（水位落地之前跑的）没有 `meta.context`，
+/// - 缺数绝不出行、绝不补 0：存量智能体（水位落地之前跑的）没有 `meta.context`，
 ///   那时本函数收不到入参（`Option::None`），属性整条不出现，前端因此不渲染水位条。
 ///   「上下文是空的」与「这一轮没记录水位」是两件事，不许在界面上混成一件。
 pub(crate) fn context_reading_of(wm: &serde_json::Value) -> Option<ReadingSection> {

@@ -71,14 +71,14 @@ impl Plugin for V {
                 let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 // 替身对任何地址都同时给子项与正文（万能桩）：访问位照这个事实声明，
                 // 否则 `wants` 会把某一面收走。
-                let mut n = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true));
+                let mut n = VdfsNode::dir("agent", "智能体", VdfsAccess::dir(true, true));
                 n.access.read = true;
                 let caps = n.access;
                 let mut out = vdfs_read::Response::at(String::new(), n);
                 if req.wants(vdfs_read::Face::Children, caps) {
                     // 替身按**树内口径**给出条目地址——门面负责翻回展示口径
                     out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(
-                        VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true)),
+                        VdfsNode::dir("agent", "智能体", VdfsAccess::dir(true, true)),
                     )
                     .with_path("agent")]));
                 }

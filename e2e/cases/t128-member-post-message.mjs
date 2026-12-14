@@ -7,7 +7,7 @@ import './_selfrun.mjs';
 // |---|---|---|
 // | 1 | 不在群聊轮里的智能体也能往群里说话 | **对话轮**的工具面就有 `post_message`（且没有只在群里才有的 `chat_members`），消息真的落进房间 |
 // | 2 | 智能体知道自己在哪些群 | 工具描述里带着派生的房间清单（房间标题 + 地址），不另开一个工具 |
-// | 3 | 同一个工具既能群发也能私聊 | 打到智能体地址 ⇒ 落进对方会话并开轮，回执标 `container: agent` |
+// | 3 | 同一个工具既能群发也能私聊 | 打到智能体地址 ⇒ 落进对方智能体并开轮，回执标 `container: agent` |
 // | 4 | 投错容器当场看得见，不是静默成功 | 私聊带 `mentions` ⇒ 工具结果是一句可读的拒绝，对方什么也没收到 |
 //
 // ## 为什么这四条要合成一个用例
@@ -20,7 +20,7 @@ import './_selfrun.mjs';
 // ## 已知边界（不在本用例的判据里）
 //
 // 私聊**投得到、认不出**：收件箱消息的作者由宿主铸成本机用户，所以对方按「用户发来
-// 一条消息」处理。补齐要先动 DE-063 §3.2 的身份注入表，故这里只判「落进了谁的会话」，
+// 一条消息」处理。补齐要先动 DE-063 §3.2 的身份注入表，故这里只判「落进了谁的智能体」，
 // 不判「对方知道是谁发的」。
 import {
   MockLlm,
@@ -42,9 +42,9 @@ import {
   PROVIDER_ID,
 } from '../helpers.mjs';
 
-/** 主控会话：本用例的每一次发言都来自它的**对话轮**，不是群聊轮。 */
+/** 主控智能体：本用例的每一次发言都来自它的**对话轮**，不是群聊轮。 */
 const AID = 'e2e-t128-member';
-/** 私聊对象：有独立会话的平级智能体。 */
+/** 私聊对象：有独立智能体的平级智能体。 */
 const PEER = 'researcher';
 
 const ROOM_TITLE = '成员能力验证群';
@@ -56,7 +56,7 @@ const ASK_DM_MENTION = '再私聊一次但带上点名';
 const ROOM_TEXT = '我在群里主动说的一句。';
 const DM_TEXT = '这是一条私聊，不进任何房间。';
 
-/** 消息正文的读法：房间与会话两侧的正文形状不同，判「在不在」就整条序列化。 */
+/** 消息正文的读法：房间与智能体两侧的正文形状不同，判「在不在」就整条序列化。 */
 const blob = (value) => JSON.stringify(value ?? null);
 
 /**
@@ -108,7 +108,7 @@ export default defineCase(
       };
       const readJson = async (path, what) =>
         JSON.parse(dataOf(await cli.actionInvoke(path, 'vdfs.read', { parts: ['body'] }), what).body?.content?.text);
-      /** 建会话：`vdfs.write` + `create`，与 t90 同一条创建路径。 */
+      /** 建智能体：`vdfs.write` + `create`，与 t90 同一条创建路径。 */
       const createSession = async (aid) => {
         const addr = `${await vdfsRoot(cli)}/agent/${aid}`;
         const created = await cli.actionInvoke(addr, 'vdfs.write', {
@@ -119,10 +119,10 @@ export default defineCase(
             }),
           },
         });
-        assertEq(created.status, 200, `创建会话 ${aid}：${JSON.stringify(created.body).slice(0, 300)}`);
+        assertEq(created.status, 200, `创建智能体 ${aid}：${JSON.stringify(created.body).slice(0, 300)}`);
         return addr;
       };
-      /** 开一轮：投递到会话地址即开轮（与前端 / 通道同一条动作）。 */
+      /** 开一轮：投递到智能体地址即开轮（与前端 / 通道同一条动作）。 */
       const say = async (addr, text) => {
         const sent = await cli.actionInvoke(addr, 'message.post', { text });
         assertEq(sent.status, 200, `投递「${text}」：${JSON.stringify(sent.body).slice(0, 300)}`);
@@ -146,7 +146,7 @@ export default defineCase(
       // 形状决定，形状不对就会落到房间那一支去。
       const peerAgentAdr = agentAdr(PEER);
 
-      // 种子：研究员先有自己的一轮（私聊的落点是一个已经活着的会话）。
+      // 种子：研究员先有自己的一轮（私聊的落点是一个已经活着的智能体）。
       await say(peerAdr, ASK_SEED);
       await waitFor(async () => (await readAgentMessages(cli, PEER))?.length > 0, {
         what: `研究员种子轮落库；stderr: ${cli.out.stderr.slice(-800)}`,
@@ -230,7 +230,7 @@ export default defineCase(
       assertEq(
         posted.principal?.principal_adr,
         agentAdr(AID),
-        '发言者应是从会话解析出来的那个智能体（模型参数里没有这一项）',
+        '发言者应是从智能体解析出来的那个智能体（模型参数里没有这一项）',
       );
       assert(
         typeof posted.seq === 'number' && posted.seq > 0,
@@ -258,7 +258,7 @@ export default defineCase(
         `群发回执应如实标容器（请求数 ${round1.length}｜${flat(round1.at(-1) ?? '').slice(-300)}）`,
       );
 
-      // ── ③ 私聊：同一个工具打到智能体地址 ⇒ 落进对方会话并开轮 ──────────────
+      // ── ③ 私聊：同一个工具打到智能体地址 ⇒ 落进对方智能体并开轮 ──────────────
       const beforeRound2 = (await llm.requests()).length;
       await say(agentAdr(AID), ASK_DM);
       await waitFor(

@@ -703,7 +703,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                         ..field(
                             "max_context_tokens",
                             "最大上下文 (tokens)",
-                            "模型可用的总上下文窗口，默认 256k；运行时会话会与服务上报的上限取较小值",
+                            "模型可用的总上下文窗口，默认 256k；运行时智能体会与服务上报的上限取较小值",
                             "number",
                         )
                     },

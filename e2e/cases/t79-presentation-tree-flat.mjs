@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T79 建树策略 flat：本轮响应骨架的直接子节点升到会话根，工具结果仍挂 tool_call。
+// T79 建树策略 flat：本轮响应骨架的直接子节点升到智能体根，工具结果仍挂 tool_call。
 //
 // ## 本用例钉的是什么
 //
@@ -9,7 +9,7 @@ import './_selfrun.mjs';
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
 // | 脱父发生在**生产读出口**（不是只在内存里） | `readAgentMessages`（gateway `vdfs.read` 智能体叶子 = 前端 `loadMessages` 同一出口） |
-// | `flat` 与 `grouped` 是**同一个会话数据**的两种呈现 | 本用例只翻 `PLUGIN.yml` 的一个键，其它逐字同 T26 |
+// | `flat` 与 `grouped` 是**同一个智能体数据**的两种呈现 | 本用例只翻 `PLUGIN.yml` 的一个键，其它逐字同 T26 |
 // | 工具结果**不受建树策略影响**（那是工具调用内部的骨架） | tool_call 之下仍挂 `role=tool` 结果 |
 //
 // ## 形状契约（flatD-335）
@@ -55,7 +55,7 @@ import {
 const AID = 'e2e-t79';
 
 export default defineCase(
-  'T79 建树策略 flat：本轮子节点升会话根（带 scope_root 记号）、工具结果仍挂 tool_call、无孤儿',
+  'T79 建树策略 flat：本轮子节点升智能体根（带 scope_root 记号）、工具结果仍挂 tool_call、无孤儿',
   async () => {
     const llm = await new MockLlm([
       {
@@ -122,16 +122,16 @@ export default defineCase(
           anchor,
           `应有用户消息节点作为轮锚（实得类型: ${msgs.map((m) => msgTypeOf(m)).join(',')}）`,
         );
-        assertEq(anchor.parent_id ?? null, null, '用户消息节点（轮锚）应在会话根');
+        assertEq(anchor.parent_id ?? null, null, '用户消息节点（轮锚）应在智能体根');
 
-        // 主判据①：树是平的——除工具结果挂在自己的 tool_call 下，其余节点全在会话根
+        // 主判据①：树是平的——除工具结果挂在自己的 tool_call 下，其余节点全在智能体根
         const toolCalls = msgs.filter((m) => msgTypeOf(m) === 'tool_call');
         assert(toolCalls.length > 0, 'flat：应有 tool_call 骨架');
         for (const tc of toolCalls) {
           assertEq(
             tc.parent_id ?? null,
             null,
-            `flat：tool_call 升会话根（实际父 ${tc.parent_id ?? 'null'}，轮锚 ${anchor.id}）`,
+            `flat：tool_call 升智能体根（实际父 ${tc.parent_id ?? 'null'}，轮锚 ${anchor.id}）`,
           );
         }
         for (const m of msgs) {

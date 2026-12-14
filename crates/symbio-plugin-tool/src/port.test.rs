@@ -255,7 +255,7 @@ fn pending_prompt_from_only_accepts_the_pending_kinds() {
         let data = serde_json::json!({ "content": "x", "failure_kind": kind });
         assert!(
             pending_prompt_from(&data).is_none(),
-            "{kind} 是信息性标记，不得收口为等待用户（会让会话永久挂起）"
+            "{kind} 是信息性标记，不得收口为等待用户（会让智能体永久挂起）"
         );
     }
 
@@ -270,7 +270,7 @@ fn subagent_pending_payload_is_recognized_as_pending_intent() {
         "failure_kind": symbio_plugin_api::failure_kind::NEEDS_APPROVAL,
         "prompt": { "tool_name": "agent_run", "args": { "child_agent_adr": symbio_platform::vap_addr!("agent/child-1") } },
     });
-    let p = pending_prompt_from(&payload).expect("子会话待审批载荷必须被识别");
+    let p = pending_prompt_from(&payload).expect("子智能体待审批载荷必须被识别");
 
     assert_eq!(p["text"], serde_json::json!("需要确认：删除文件"));
     assert_eq!(p["prompt"]["tool_name"], serde_json::json!("agent_run"));
@@ -945,7 +945,7 @@ fn resume_call(
     )
 }
 
-/// approve 恢复：canonical 绑定 + 新鲜档案版本 + 原参数 + ctx fork，且不污染会话 ctx。
+/// approve 恢复：canonical 绑定 + 新鲜档案版本 + 原参数 + ctx fork，且不污染智能体 ctx。
 #[tokio::test]
 async fn approve_resume_issues_a_bound_grant_without_mutating_agent_ctx() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
@@ -984,11 +984,11 @@ async fn approve_resume_issues_a_bound_grant_without_mutating_agent_ctx() {
     );
     assert!(
         ctx.get_raw("approval_grant").is_none(),
-        "grant 不能挂在会话 ctx"
+        "grant 不能挂在智能体 ctx"
     );
     assert!(
         ctx.get_raw("approved").is_none(),
-        "可信标记不能污染会话 ctx"
+        "可信标记不能污染智能体 ctx"
     );
 }
 
@@ -1230,7 +1230,7 @@ async fn concurrent_approve_resume_executes_only_once() {
     assert_eq!(seen.lock().unwrap().len(), 1, "并发重放不得执行两次");
 }
 
-/// 答复 id 只在会话内配对；不同会话不得互相占用领取键。
+/// 答复 id 只在智能体内配对；不同智能体不得互相占用领取键。
 #[tokio::test]
 async fn identical_answer_ids_in_different_agents_resume_independently() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
@@ -2130,7 +2130,7 @@ async fn ctx_with_probes(
     tools: Vec<Arc<ProbeTool>>,
 ) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
-    // 执行窗口按会话分格：每个用例用自己的会话 id，避免并行跑的单测共用一格。
+    // 执行窗口按智能体分格：每个用例用自己的智能体 id，避免并行跑的单测共用一格。
     // 分格键是**主体格**（`AGENT_PRINCIPAL`），不是地址格（`AGENT_ADR`）：生产里由
     // 宿主在开轮 / 驱动时写主体，夹具漏写会让所有用例共用空键——并行测试里另一条
     // 写调用排队后，公平的 RwLock 会把后到的只读调用挡在屏障外，看起来像「串行执行」。

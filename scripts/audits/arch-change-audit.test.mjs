@@ -80,7 +80,7 @@ test('CC-001 不触发：`tests/` 目录下的用例同样不算内核语义', (
 
 // 项目里测试有两种同级的命名约定：`X.test.rs` 与 `X/tests.rs`（后者由
 // `#[cfg(test)] mod tests;` 声明）。两者都是纯测试，判据面必须同源——漏掉
-// `tests.rs` 会让一次「把测试标题从『会话设置』改成『会话』」的夹具维护
+// `tests.rs` 会让一次「把测试标题从『智能体设置』改成『智能体』」的夹具维护
 // 被误判成内核语义改动，逼人给纯测试维护编造 `Core-Change:`。
 test('CC-001 不触发：`src/**/tests.rs` 模块同样是纯测试', () => {
   const r = judge(SHA, ['crates/symbio-platform/src/kernel/vdfs/tests.rs'], msg())

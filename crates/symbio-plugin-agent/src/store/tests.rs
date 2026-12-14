@@ -1,4 +1,4 @@
-//! 智能体存储测试 —— 顶层平级 + 子智能体嵌套路由 + 会话 CRUD / 迁移 / 事实源。
+//! 智能体存储测试 —— 顶层平级 + 子智能体嵌套路由 + 智能体 CRUD / 迁移 / 事实源。
 //!
 //! 落盘是唯一驻留，因此不再有「不落盘型逐条同构」这一类断言。
 
@@ -32,7 +32,7 @@ async fn top_level_agents_stay_flat() {
 }
 
 /// `load_agent_checked` 是存在性判据：命中给 `Some`、未命中给 `None`（而不是空
-/// 会话），且**按 id 直取**——嵌套子智能体同样命中，无需先列全量清单再 `find`
+/// 智能体），且**按 id 直取**——嵌套子智能体同样命中，无需先列全量清单再 `find`
 #[tokio::test]
 async fn load_agent_checked_distinguishes_missing_from_empty() {
     let tmp = TempDir::new().unwrap();
@@ -46,7 +46,7 @@ async fn load_agent_checked_distinguishes_missing_from_empty() {
         assert_eq!(got.map(|s| s.id), Some(id.to_string()), "{id} 应命中");
     }
 
-    // 未命中：`None`——这正是 `load_agent`（返回空会话）无法给出的区分
+    // 未命中：`None`——这正是 `load_agent`（返回空智能体）无法给出的区分
     assert!(store
         .load_agent_checked("sess_none")
         .await
@@ -55,7 +55,7 @@ async fn load_agent_checked_distinguishes_missing_from_empty() {
     assert_eq!(
         store.load_agent("sess_none").await.unwrap().id,
         "sess_none",
-        "同一份存储上 load_agent 仍按「未命中 = 空会话」回答"
+        "同一份存储上 load_agent 仍按「未命中 = 空智能体」回答"
     );
 }
 
@@ -79,7 +79,7 @@ async fn sub_agent_routes_into_parent_dir() {
     let listed = store.list_agents_window(None, None).await.unwrap();
     assert_eq!(listed.len(), 1);
 
-    // 子智能体清单：仅父目录内的嵌套会话
+    // 子智能体清单：仅父目录内的嵌套智能体
     let subs = store.list_sub_agents("sess_parent").await.unwrap();
     assert_eq!(subs.len(), 1);
     assert_eq!(subs[0].id, "sess_child");
@@ -115,7 +115,7 @@ async fn invalid_parent_adr_is_rejected_instead_of_becoming_top_level() {
     child.metadata["parent_agent_adr"] = json!("not-an-agent-address");
 
     let error = store.save_agent(&child).await.unwrap_err();
-    assert!(error.to_string().contains("无法识别父会话地址"));
+    assert!(error.to_string().contains("无法识别父智能体地址"));
     assert!(!tmp.path().join("orphan").exists());
 }
 
@@ -153,7 +153,7 @@ async fn nested_descendants_follow_the_actual_parent_and_cascade_on_delete() {
         .is_none());
 }
 
-/// 召回只扫**平级**会话：
+/// 召回只扫**平级**智能体：
 /// 嵌套子智能体（`<根>/<父>/agents/<子>/`）的事实源**不进**顶层召回快照。
 /// 这是召回读方（`recall_snapshots`）的范围裁决，不是漏扫——改范围先改裁决。
 #[test]
@@ -191,7 +191,7 @@ fn recall_snapshots_scans_one_level_deliberately() {
     seed(
         &tmp.path().join("s-p").join("agents").join("s-c"),
         "c1",
-        "子会话在委派里记下的",
+        "子智能体在委派里记下的",
     );
 
     let snaps = store.recall_snapshots("s-a");
@@ -203,11 +203,11 @@ fn recall_snapshots_scans_one_level_deliberately() {
         .collect();
     assert!(
         contents.contains(&"B 的共享经验"),
-        "平级会话照常进扫描（实际: {contents:?}）"
+        "平级智能体照常进扫描（实际: {contents:?}）"
     );
     assert!(
-        !contents.contains(&"子会话在委派里记下的"),
-        "嵌套子会话不进顶层召回（刻意范围；实际: {contents:?}）"
+        !contents.contains(&"子智能体在委派里记下的"),
+        "嵌套子智能体不进顶层召回（刻意范围；实际: {contents:?}）"
     );
     assert!(snaps.iter().any(|s| s.own), "调用方自己那份 own=true");
 }
@@ -233,7 +233,7 @@ async fn deleting_parent_cascades_sub_agents() {
         .is_empty());
 }
 
-/// 截断自愈：并发写交错留下的「短 JSON + 旧内容残留」必须还能读出首个完整会话
+/// 截断自愈：并发写交错留下的「短 JSON + 旧内容残留」必须还能读出首个完整智能体
 ///
 /// 这是**用户历史**的容错路径。
 #[tokio::test]
@@ -250,7 +250,7 @@ async fn truncated_agent_json_self_heals() {
     let healed = store.load_agent("sess_heal").await.unwrap();
     assert_eq!(healed.id, "sess_heal", "首个完整对象应被读出");
 
-    // 彻底坏掉（首个对象都不完整）时才是解析失败，不能静默当成空会话
+    // 彻底坏掉（首个对象都不完整）时才是解析失败，不能静默当成空智能体
     std::fs::write(&path, "{\"id\":\"sess_heal\",\"messages\":[{").unwrap();
     assert!(matches!(
         store.load_agent("sess_heal").await.unwrap_err(),
@@ -279,7 +279,7 @@ async fn save_leaves_no_temp_file_behind() {
 
 // ==================== 元数据 / 消息分文件（清单性能） ====================
 //
-// 这一组断言钉住的是「列一次清单的成本与会话聊了多久无关」：清单只读
+// 这一组断言钉住的是「列一次清单的成本与智能体聊了多久无关」：清单只读
 // `agent.json`，`messages.json` 只有真的要取转写时才读。
 
 /// 造一条用户文本消息（标题 / 摘要推导的输入）
@@ -352,7 +352,7 @@ async fn wal_is_the_source_of_transcript() {
     let tmp = TempDir::new().unwrap();
     let store = AgentStore::new(tmp.path().to_path_buf());
 
-    // 事实入格走生产同一条 append 路（事件 → `<会话目录>/v2-events.wal`）
+    // 事实入格走生产同一条 append 路（事件 → `<智能体目录>/v2-events.wal`）
     let dir = dir_for(tmp.path(), "sess_truth");
     std::fs::create_dir_all(&dir).unwrap();
     {
@@ -381,7 +381,7 @@ async fn save_persists_the_list_projection() {
     let listed = store.list_agents_window(None, None).await.unwrap();
     assert_eq!(listed.len(), 1);
     let p = &listed[0];
-    // 标题 = 智能体式名字（绑定名 + 会话短码），消息内容由摘要承担
+    // 标题 = 智能体式名字（绑定名 + 智能体短码），消息内容由摘要承担
     assert_eq!(p.title, "智能体 · sess_p");
     assert_eq!(p.message_count, 2);
     assert_eq!(p.summary.as_deref(), Some("好的，我先看一下目录。"));
@@ -423,7 +423,7 @@ async fn agent_list_pages_before_cursor() {
         .is_empty());
 }
 
-/// id 里的分隔符 / `..` 不得让会话目录逃出存储根
+/// id 里的分隔符 / `..` 不得让智能体目录逃出存储根
 ///
 /// 防护走宿主层 `safe_segment`（`paths::safe_id`）：只替换 `/ \ :` 不够，
 /// `.` 与 `..` 会原样成为目录名。
@@ -470,7 +470,7 @@ fn atomic_tmp_paths_are_unique_per_call() {
     );
 }
 
-/// 同一会话的并发保存不得互相覆盖（「整份 load → 改 → 整份重写」的丢更新）
+/// 同一智能体的并发保存不得互相覆盖（「整份 load → 改 → 整份重写」的丢更新）
 ///
 /// 判据载体是**元数据计数**（消息已不归 save 持久化，见 ）：锁仍然必须
 /// 包住整段「读 → 改 → 写」，否则 20 次自增会丢。
@@ -505,7 +505,7 @@ async fn concurrent_saves_of_one_agent_serialize_via_lock() {
 
 // ──：事实源唯一端口（facts / snapshot） ─────────────────────────────
 
-/// 同一会话的 `facts()` 返回**同一个**实例：进程内只有一个 `head`、一把写锁。
+/// 同一智能体的 `facts()` 返回**同一个**实例：进程内只有一个 `head`、一把写锁。
 ///
 /// 两次各自 `open` 不会报错——第二把拿不到令牌会静默降级成只读实例，于是
 /// 「读到的切片是旧的、写永远 NotTheWriter」，且看起来一切正常。缓存必须命中。
@@ -518,32 +518,32 @@ async fn facts_hands_out_one_shared_instance_per_agent() {
     let first = store
         .facts("sess_facts")
         .unwrap()
-        .expect("持久会话有事实源");
+        .expect("持久智能体有事实源");
     let second = store.facts("sess_facts").unwrap().expect("缓存命中");
     assert!(
         Arc::ptr_eq(&first, &second),
-        "同一会话必须共享同一个事实源实例"
+        "同一智能体必须共享同一个事实源实例"
     );
 
     assert!(
         store.facts("sess_absent").unwrap().is_none(),
-        "没有会话目录 ⇒ Ok(None)（临时 / 不存在，不是失败）"
+        "没有智能体目录 ⇒ Ok(None)（临时 / 不存在，不是失败）"
     );
 }
 
-/// 只读面**不要求会话主体**：载体（`agent.json`）读不到的会话照常读快照。
+/// 只读面**不要求智能体主体**：载体（`agent.json`）读不到的智能体照常读快照。
 ///
 ///  的「拒绝回落主体」是**落账**的纪律（`@principal` 解析），不是读面的闸：
 /// 在那里拒绝会把 `agent/stats` / `agent/changes` 一起判死——而它们根本不落账。
-/// 用户看到的后果是「每打开一个旧会话就报一次内部错误」，读数是永远出不来。
+/// 用户看到的后果是「每打开一个旧智能体就报一次内部错误」，读数是永远出不来。
 #[test]
 fn a_agent_without_metadata_still_reads_its_events() {
     let tmp = TempDir::new().unwrap();
     let store = AgentStore::new(tmp.path().to_path_buf());
     let dir = dir_for(tmp.path(), "sess_legacy");
-    std::fs::create_dir_all(&dir).expect("旧会话目录");
+    std::fs::create_dir_all(&dir).expect("旧智能体目录");
     std::fs::write(dir.join("agent.json"), "{}").expect("先造载体");
-    std::fs::remove_file(dir.join("agent.json")).expect("删掉元数据载体，模拟旧 / 损坏会话");
+    std::fs::remove_file(dir.join("agent.json")).expect("删掉元数据载体，模拟旧 / 损坏智能体");
 
     assert!(
         store
@@ -555,7 +555,7 @@ fn a_agent_without_metadata_still_reads_its_events() {
 }
 
 /// **开轮写口的补落**：另一个进程寄存的消息变更，在令牌回到本进程后的第一个
-/// 写窗口落进事实源（`AgentStore::drain_parked` 的生产调用点是会话开面的
+/// 写窗口落进事实源（`AgentStore::drain_parked` 的生产调用点是智能体开面的
 /// `plugin.rs::fact_source`）。
 ///
 /// 判据三样：变更进了事实源（号在落格时分配）、寄存件落一条删一条、寄存区清空。
@@ -616,7 +616,7 @@ async fn drain_parked_lands_parked_edits_through_the_opening_window() {
 }
 
 /// 控制面读数口（`agent/stats` / `changes` / 智能体清单运行态）只取事件快照，
-/// 不许 `open` 写句柄：那会抢在会话 worker 前面持有写者令牌，让开轮的
+/// 不许 `open` 写句柄：那会抢在智能体 worker 前面持有写者令牌，让开轮的
 /// `user.message` 当场收到 `NotTheWriter`。
 #[test]
 fn control_plane_snapshot_does_not_steal_the_writer_lock() {
@@ -633,7 +633,7 @@ fn control_plane_snapshot_does_not_steal_the_writer_lock() {
     let events = store
         .read_events_opt("sess_reader")
         .expect("只读快照失败")
-        .expect("会话目录在，应回答 Some");
+        .expect("智能体目录在，应回答 Some");
     assert!(events.is_empty());
 
     writer
@@ -644,7 +644,7 @@ fn control_plane_snapshot_does_not_steal_the_writer_lock() {
 
 /// 目录在、事实源**打不开** ⇒ `Err`，不是 `Ok(None)`。
 ///
-/// 的判据：把「没有事实源」（会话目录不存在，豁免）与「事实源打不开」（真失败）
+/// 的判据：把「没有事实源」（智能体目录不存在，豁免）与「事实源打不开」（真失败）
 /// 压成同一种 None，会让主读切 WAL 之后的编辑静默丢失。复现手法：用**目录**占住
 /// 锁文件路径——`EventWalStore::open` 第一步就是打开它，跨平台都会失败。
 #[tokio::test]

@@ -73,7 +73,7 @@ function inboxNode(over: Partial<AdrNode> & Record<string, unknown>): AdrNode {
   } as AdrNode
 }
 
-/** 会话完整地址（与生产 store 的唯一键同形） */
+/** 智能体完整地址（与生产 store 的唯一键同形） */
 const ADR = (aid: string, mount = MOUNT) => `${mount}/${aid}`
 
 /** 记录落地动作的假 sink。
@@ -135,8 +135,8 @@ afterEach(() => {
   stopAgentInboxSync()
 })
 
-describe('零会话冷启动', () => {
-  it('没有会话时静默等待；首个会话出现后可登记并接收入队帧', async () => {
+describe('零智能体冷启动', () => {
+  it('没有智能体时静默等待；首个智能体出现后可登记并接收入队帧', async () => {
     const spy = spySink()
     mocks.ensureAgentScheme.mockRejectedValueOnce(new NoAgentForSchemeError(MOUNT))
     await expect(startAgentInboxSync(spy.sink)).resolves.toBeUndefined()
@@ -170,7 +170,7 @@ describe('订阅生命周期', () => {
 })
 
 describe('入队帧：带节点视图 ⇒ 加一条「待发送」气泡', () => {
-  it('落地键是**会话完整地址**（裸 id 只用于回读寻址）', async () => {
+  it('落地键是**智能体完整地址**（裸 id 只用于回读寻址）', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
     mocks.statAdr.mockResolvedValue(null)
@@ -268,7 +268,7 @@ describe('出队帧：无载荷 ⇒ 回读只分辨删除与否', () => {
 })
 
 describe('职责边界：地址形状不对不归本模块', () => {
-  it('会话节点（一段）/ 集合目录（两段）/ 四段 / 转写段 / 别的挂载都不认', async () => {
+  it('智能体节点（一段）/ 集合目录（两段）/ 四段 / 转写段 / 别的挂载都不认', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
 
@@ -318,7 +318,7 @@ describe('职责边界：地址形状不对不归本模块', () => {
 })
 
 describe('作用域与 resync', () => {
-  it('旧订阅的 resync 回调跨越重启后不得重列新会话', async () => {
+  it('旧订阅的 resync 回调跨越重启后不得重列新智能体', async () => {
     const oldSpy = spySink()
     const newSpy = spySink([ADR('new')])
     await startAgentInboxSync(oldSpy.sink)
@@ -332,7 +332,7 @@ describe('作用域与 resync', () => {
     expect(newSpy.reloaded).toEqual([])
   })
 
-  it('resync ⇒ 按见过的会话整份重列（漏一帧 = 幽灵气泡或少一个气泡）', async () => {
+  it('resync ⇒ 按见过的智能体整份重列（漏一帧 = 幽灵气泡或少一个气泡）', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
 
@@ -345,7 +345,7 @@ describe('作用域与 resync', () => {
     expect([...spy.reloaded].sort()).toEqual(['a', 'b'])
   })
 
-  it('没见过收件箱变更的会话不重列（没有气泡可对账）', async () => {
+  it('没见过收件箱变更的智能体不重列（没有气泡可对账）', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
 
@@ -354,7 +354,7 @@ describe('作用域与 resync', () => {
     expect(spy.reloaded).toEqual([])
   })
 
-  it('resync 目标是完整会话地址（seenAgents 与 allAgentAdrs 同源）', async () => {
+  it('resync 目标是完整智能体地址（seenAgents 与 allAgentAdrs 同源）', async () => {
     const spy = spySink([ADR('b')])
     await startAgentInboxSync(spy.sink)
     dispatch!(itemFrame('a', 'i1', { name: 'i1', description: '待消费 · x' }))
@@ -365,7 +365,7 @@ describe('作用域与 resync', () => {
     expect([...spy.reloadRaw].sort()).toEqual([ADR('a'), ADR('b')])
   })
 
-  it('resync 覆盖断线期间从未收到帧的会话（allAgentAdrs 与 seenAgents 取并集）', async () => {
+  it('resync 覆盖断线期间从未收到帧的智能体（allAgentAdrs 与 seenAgents 取并集）', async () => {
     const spy = spySink([ADR('b'), ADR('c')])
     await startAgentInboxSync(spy.sink)
 

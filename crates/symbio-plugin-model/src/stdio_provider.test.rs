@@ -149,7 +149,7 @@ fn build_argv_generic_passes_only_extra_and_prompt() {
         system: "S".into(),
         prompt: "P".into(),
     };
-    // generic 不塞家族旗标、不塞会话旗标；prompt 在 argv 时 system 已并入。
+    // generic 不塞家族旗标、不塞智能体旗标；prompt 在 argv 时 system 已并入。
     let argv = build_argv(&cfg, &SessionPlan::New("s".into()), &flat, true);
     assert_eq!(argv, vec!["--foo", "bar", "S\n\nP"]);
 }

@@ -4,7 +4,7 @@
   适用于工作台中栏列表：模型 / MCP / 技能 / 智能体 / 设置分区…
   一切由 `vdfs.read` 下发的节点，卡片本身不认识资源类型。
 
-  视觉风格对齐会话卡片：
+  视觉风格对齐智能体卡片：
   - 状态点 + 标题行
   - 副标题（描述预览）
   - 元信息行（来源/类型/其他标签）
@@ -69,7 +69,7 @@ interface AdrCardProps {
   isActive?: boolean
   disabled?: boolean
   tags?: Tag[]
-  /** 类型图标字符串（后端自报的 `plugin_icon`；解析与兜底见 `icons/`） */
+  /** 类型图标字符串（后端自报的 `icon`；解析与兜底见 `icons/`） */
   icon?: string
   /** 是否显示状态点（由节点 status 决定；无状态的类型由调用方关闭） */
   showStatus?: boolean
@@ -189,7 +189,7 @@ function activate() {
   flex-shrink: 0;
 }
 .status-dot.status-active { background: var(--success-solid); }
-/* working：工作中（如会话处理中）——accent 色脉冲点 */
+/* working：工作中（如智能体处理中）——accent 色脉冲点 */
 .status-dot.status-working {
   background: var(--accent);
   animation: status-pulse 1.4s var(--motion-ease, ease-in-out) infinite;

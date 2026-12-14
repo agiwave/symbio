@@ -1,7 +1,7 @@
 /**
- * Agent 服务 —— 会话域的**纯 VDFS 门面**
+ * Agent 服务 —— 智能体域的**纯 VDFS 门面**
  *
- * ## 这里已经没有任何会话专用路由
+ * ## 这里已经没有任何智能体专用路由
  *
  * 本文件曾有一张 `AGENT_ROUTES` 表（消息的清空 / 删除 / 改写三条）与一个
  * `callAgent` 信封函数。它们连同后端的三个 `invoke_*` 与三个 schema 一并退役
@@ -11,12 +11,12 @@
  * |---|---|
  * | 列智能体清单 | `vdfs.read(<根>/agent)`（子项面） |
  * | 读整份转写 | `vdfs.read(<完整 agent_adr>)` |
- * | 新建会话 | `vdfs.write(<挂载目录>, { create: true })`，使用回执 `adr` |
- * | 删除会话 | `vdfs.delete(<完整 agent_adr>)` |
+ * | 新建智能体 | `vdfs.write(<挂载目录>, { create: true })`，使用回执 `adr` |
+ * | 删除智能体 | `vdfs.delete(<完整 agent_adr>)` |
  * | 改 metadata / 标题 | `vdfs.write(<完整 agent_adr>)` |
- * | **改写某条消息** | 会话根 `agent.update_message`，请求带 `message_id` 与原补丁 |
- * | **删除某条及其后** | 会话根 `agent.truncate`，请求带 `message_id` |
- * | **清空待发送队列** | 会话根 `agent.clear` |
+ * | **改写某条消息** | 智能体根 `agent.update_message`，请求带 `message_id` 与原补丁 |
+ * | **删除某条及其后** | 智能体根 `agent.truncate`，请求带 `message_id` |
+ * | **清空待发送队列** | 智能体根 `agent.clear` |
  *
  * 本文件只做**形状适配**（把 VDFS 域响应映射成 store 习惯的形状）。消息与收件箱
  * 的内部地址归 agent 插件所有，前端不解析、不拼接这些子路径。
@@ -31,7 +31,7 @@
  * ## 发言是对智能体地址的 owner 动作
  *
  * 发言不是写入，也不是前端编排的一轮（模型调用 → 工具执行 → 流式落库全在
- * 会话 owner 内）：前端只向**完整智能体地址**发一次 `message.post`，收件箱与轮次
+ * 智能体 owner 内）：前端只向**完整智能体地址**发一次 `message.post`，收件箱与轮次
  * 由那个空间自己解释。前端不拼收件箱地址。见 `composables/useChatConnection`。
  */
 
@@ -66,7 +66,7 @@ export type { AgentListItem } from '../schemas/agent_list'
 export type { AgentMetadata } from '../schemas/agent_meta'
 
 /**
- * 获取会话列表（VDFS：`<根>/agent` 的目录内容）
+ * 获取智能体列表（VDFS：`<根>/agent` 的目录内容）
  *
  * 智能体挂载点已把清单所需字段挂在节点上（`message_count` / `metadata` /
  * `meta_tags`，VDFS 只透传场景字段），故这里把节点直接映射为
@@ -77,7 +77,7 @@ export type { AgentMetadata } from '../schemas/agent_meta'
  * 这里按 `ext` 过滤——**只认智能体节点**，不按名字特判（文件名可改，语义不变）。
  * 后端已经不再把插件配置文件（`PLUGIN.yml`，`ext = form`）并列进智能体清单
  * （「清单 = 业务列表」；它进设置菜单走的是 ConfigurableVisitor 那条通道），
- * 过滤因此是**防御**：万一哪天清单里混进了非智能体节点，会话列表也不会被污染。
+ * 过滤因此是**防御**：万一哪天清单里混进了非智能体节点，智能体列表也不会被污染。
  */
 /**
  * 列智能体清单。
@@ -106,9 +106,9 @@ export async function listAgents(
 
 /**
  * 单个 VDFS 节点 → 清单项（**唯一的映射**，`listAgents` 与「选中一个不在清单里的
- * 会话」共用）。
+ * 智能体」共用）。
  *
- * 为什么需要后者：子智能体（`<挂载目录>/<父会话>/subagent/<子>`）**不会**出现在
+ * 为什么需要后者：子智能体（`<挂载目录>/<父智能体>/subagent/<子>`）**不会**出现在
  * 挂载目录的 `list` 里（后端 `read_all_summaries` 只扫挂载目录的直接子目录），
  * 可详情页选中它时，面板仍要拿它的 `metadata`（workdir / title）与运行态——
  * 那些字段全在智能体节点自述上，所以映射按**节点**做，而不是按「清单里的第几项」。
@@ -118,14 +118,14 @@ export async function listAgents(
 export function agentListItemOf(n: AdrItem): AgentList.AgentListItem | null {
   if (!isAgentNode(n)) return null
   // 完整地址由 VDFS 访问层回填。缺失时不得退化成裸 `name`：那会把不同空间的
-  // 同名会话合并，并迫使调用方重新拼接内部地址。
+  // 同名智能体合并，并迫使调用方重新拼接内部地址。
   const agentAdr = n.path?.trim()
   if (!agentAdr) return null
   const v = n as Record<string, any>
   const runtime = agentRuntimeOf(n)
   return {
     agent_adr: agentAdr,
-    // 后端 display_title：metadata.title 优先，否则从会话内容自动生成
+    // 后端 display_title：metadata.title 优先，否则从智能体内容自动生成
     name: n.title ?? '',
     message_count: Number(v.message_count ?? 0),
     has_first_exchange: v.has_first_exchange === true,
@@ -143,15 +143,15 @@ export function agentListItemOf(n: AdrItem): AgentList.AgentListItem | null {
 }
 
 /**
- * 删除会话（连同其全部消息）。
+ * 删除智能体（连同其全部消息）。
  *
  * **走 VDFS**：`delete(<根>/agent/<id>)`。后端 provider 的 `delete` 与曾经的
  * `agent/clear` 路由共用同一份实现（`delete_agent_internal`），因此这不是
  * 换一种删除方式，而是**同一个删除**换一个入口——专用路由已退役。
  *
- * 语义差异（有意接受）：VDFS 侧先做存在性校验，删不存在的会话返回 `NotFound`；
+ * 语义差异（有意接受）：VDFS 侧先做存在性校验，删不存在的智能体返回 `NotFound`；
  * 旧路由是静默成功。调用方（`stores/agents.ts::deleteAgent`）本就只在
- * 清单里找得到的会话上调用，因此这条差异在真实路径上不可达——而"删不存在的东西
+ * 清单里找得到的智能体上调用，因此这条差异在真实路径上不可达——而"删不存在的东西
  * 报错"比"静默成功"更诚实。
  */
 export async function deleteAgent(agentAdr: string): Promise<void> {
@@ -164,19 +164,19 @@ export async function deleteAgent(agentAdr: string): Promise<void> {
  * 文档形状由后端 `agent_content` 决定（`{ id, title, metadata, messages, updated_at }`）；
  * 这里只取 `messages`，其余字段由智能体清单节点（`<根>/agent/<id>`）承载。
  *
- * 放在本文件的理由：**文档形状的知识属于会话域**，不该出现在 store 里——
+ * 放在本文件的理由：**文档形状的知识属于智能体域**，不该出现在 store 里——
  * store 只需要 `ChatNode[]`。读失败（空内容 / 非 JSON）在此就地转成错误，
  * 调用方不必各自写一遍 `JSON.parse` 的 try/catch。
  */
 export async function readAgentTranscript(agentAdr: string): Promise<AgentMessage[]> {
   const content = await readAdr(READBACK_REASON.TRANSCRIPT_LOAD, agentAdr)
   const text = content?.text
-  if (!text) throw new Error(`读取会话转写失败：${agentAdr}`)
+  if (!text) throw new Error(`读取智能体转写失败：${agentAdr}`)
   let doc: unknown
   try {
     doc = JSON.parse(text)
   } catch (e) {
-    throw new Error(`会话转写不是合法 JSON（${agentAdr}）：${e}`)
+    throw new Error(`智能体转写不是合法 JSON（${agentAdr}）：${e}`)
   }
   const messages = (doc as { messages?: unknown })?.messages
   return Array.isArray(messages) ? (messages as AgentMessage[]) : []
@@ -195,7 +195,7 @@ export interface DeleteMessageResult {
 }
 
 /**
- * 删除单条会话消息（连同其之后的所有消息一并删除）。
+ * 删除单条智能体消息（连同其之后的所有消息一并删除）。
  *
  * **走 VDFS**：`action(<根>/agent/<id>/message/<mid>, "truncate")`。语义是
  * 「从这条到列表末尾全没了」，不是「删这一个」——VDFS 的变更词汇里**没有**对应
@@ -220,7 +220,7 @@ export async function deleteMessage(
 }
 
 /**
- * 更新单条会话消息（手工编辑 / 标错重试等）。
+ * 更新单条智能体消息（手工编辑 / 标错重试等）。
  *
  * **走 VDFS**：`write(<根>/agent/<id>/message/<mid>)`，请求体是消息的**字段子集**
  * （JSON 浅合并，未提供的字段保持不变）。后端 provider 只覆盖补丁里出现的字段。
@@ -239,7 +239,7 @@ export async function updateMessage(
 }
 
 /**
- * 合并写入会话 metadata（workdir / title / principal_adr 等）。
+ * 合并写入智能体 metadata（workdir / title / principal_adr 等）。
  *
  * **走 VDFS**：`write(<根>/agent/<id>)`，请求体即
  * `{ metadata?, title? }`。后端 provider 的 `write` 对这两个字段实现**浅合并**
@@ -247,10 +247,10 @@ export async function updateMessage(
  * 实现，因此不存在"两条路径各自漂移"的窗口。
  *
  * 曾经的 `agent/update` 路由**已于 2026-09-23 退役**：它唯一多出来的能力是
- * 「客户端指定会话 id」，而 VDFS 对**具名目标 + `create`** 的约定本来就是
+ * 「客户端指定智能体 id」，而 VDFS 对**具名目标 + `create`** 的约定本来就是
  * 「不存在则就地创建、名字即身份」——CLI 因此改走
  * `vdfs.write(<根>/agent/<id>, {create:true, metadata})`，一次调用即 upsert。
- * 会话与消息的增删改查现在**全部**在 VDFS 上。
+ * 智能体与消息的增删改查现在**全部**在 VDFS 上。
  */
 export async function updateAgent(
   agentAdr: string,

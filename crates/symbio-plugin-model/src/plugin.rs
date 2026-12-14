@@ -298,10 +298,10 @@ impl ModelPlugin {
     ///
     /// 候选 = 每个启用的模型配置（值 = `model_adr` 完整地址）；`default` 取**生效
     /// 配置**（请求显式 > 默认）——这一步的解析链只有 owner 知道
-    /// （`providers.default_provider_id`），故由后端把结论写进定义：会话 metadata
+    /// （`providers.default_provider_id`），故由后端把结论写进定义：智能体 metadata
     /// 里没有 `model_adr` 时，前端按 `default` 显示生效的那个。
     ///
-    /// **不回填当前值**：值来自会话 `metadata.model_adr`，这里只声明候选与缺省。
+    /// **不回填当前值**：值来自智能体 `metadata.model_adr`，这里只声明候选与缺省。
     async fn contribute_options(&self, ctx: &Arc<dyn PluginInvokeRequest>) {
         let Some(visitor) = ctx.get(symbio_plugin_api::OPTION_VISITOR) else {
             return;
@@ -391,7 +391,7 @@ fn provider_field(
     DetailField {
         key: "model_adr".to_string(),
         label: "Model".to_string(),
-        description: Some("选择本次会话使用的模型配置".to_string()),
+        description: Some("选择本次智能体使用的模型配置".to_string()),
         widget: "select".to_string(),
         icon: Some("🧠".to_string()),
         default: effective.map(config_adr).map(|adr| json!(adr)),
@@ -846,7 +846,7 @@ impl ModelPlugin {
     /// 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。
     ///
     /// 入参即 [`ProjectToolsRequest`]（`names` 清单与元素类型由契约类型把关）。纯计算：
-    /// 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
+    /// 不读事实、不落事实——协议字符集只在本插件换算，智能体只转发结果。
     fn project_tool_names(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -1188,7 +1188,7 @@ impl ModelPlugin {
             }
             // 工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。入参即
             // [`ProjectToolsRequest`]（`names` 清单与元素类型由契约类型把关）。纯计算：
-            // 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
+            // 不读事实、不落事实——协议字符集只在本插件换算，智能体只转发结果。
             Some(ProjectToolsRequest::ACTION_KEY) => self.project_tool_names(ctx),
             other => Err(PluginError::NotFound(format!(
                 "VDFS: 未知动作 {other:?}（地址 {path}）"
@@ -1329,7 +1329,7 @@ impl Plugin for ModelPlugin {
             let active = providers.resolve(requested.as_deref()).cloned();
 
             // 目录 = **全部已启用**的 provider（按 id 索引）。插件用它选自己的模型
-            // （判决用便宜快的分类模型、措辞用更好的），会话引擎不看它。
+            // （判决用便宜快的分类模型、措辞用更好的），智能体引擎不看它。
             //
             // 协议钩子的构造要用 `ctx`（协议工厂按 `ctx` 装配），因此这一步只能在这里
             // 做——插件拿不到 model 插件的内部注册表，也不该拿到（E-007 / E-009）。
@@ -1395,7 +1395,7 @@ impl Plugin for ModelPlugin {
                 let Some(protocol_id) = resolve_protocol_id(&p.api_protocol) else {
                     // 写错的协议**不替换成 openai_chat**：那会让一条 anthropic 配置
                     // 在本进程里发 OpenAI 请求体，故障推迟到运行期且指不到这里。
-                    // 非生效者按软故障跳过；生效者是会话启动的硬前提——报进能力错误桶，
+                    // 非生效者按软故障跳过；生效者是智能体启动的硬前提——报进能力错误桶，
                     // 由编排方在收集结束后中止并展示原因（而不是只说「没有可用模型」）。
                     let message = format!(
                         "provider '{}'：{}；该条目不进目录（不会回退 openai_chat）",
@@ -1429,10 +1429,10 @@ impl Plugin for ModelPlugin {
 
             let active_id = active.as_ref().map(|p| p.id.clone());
             if active_id.is_some() && !active_in_catalog {
-                // 生效者配坏了：**不**替会话挑一个别的（静默换模型比没有模型更难查）
+                // 生效者配坏了：**不**替智能体挑一个别的（静默换模型比没有模型更难查）
                 plugin_warn!(
                     "model",
-                    "traverse: 生效 provider 未进目录，会话将报「未找到可用的 Model Provider」"
+                    "traverse: 生效 provider 未进目录，智能体将报「未找到可用的 Model Provider」"
                 );
             }
             if available.is_empty() {
@@ -1444,7 +1444,7 @@ impl Plugin for ModelPlugin {
             // 入表：**一行一个已启用 provider**，当次生效者带**生效位**（DE-025 §3）。
             // 「生效者必然是目录里的一员」由此是结构而不是纪律——生效位长在目录行上：
             // 生效 provider 不在目录里（未启用 / 协议工厂不可用）⇒ 没有任何行带位
-            // ⇒ 会话报「未找到可用的 Model Provider」，而不是替它挑一个别的。
+            // ⇒ 智能体报「未找到可用的 Model Provider」，而不是替它挑一个别的。
             // 行里只剩**目录事实**（完整配置地址 + 生效位）：执行对象留在下面的
             // `ModelPort` 手里。行不再是「一个能跑的 provider」，因此表的读者
             // 不会顺手拿到一次调用能力。生效位仍按 owner 内部 id 比较。

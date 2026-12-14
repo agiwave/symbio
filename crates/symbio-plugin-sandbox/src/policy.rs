@@ -105,12 +105,12 @@ impl ApprovalPolicy for Policy {
             )
         } else if !scopes.contains(ApprovalScopes::AGENT) {
             format!(
-                "当前沙箱「{}」未开放本会话自动放行，本次需单独审批",
+                "当前沙箱「{}」未开放本智能体自动放行，本次需单独审批",
                 config.name
             )
         } else {
             format!(
-                "本次风险为 {}，高于本会话自动放行偏好；当前沙箱「{}」的上限为 {}",
+                "本次风险为 {}，高于本智能体自动放行偏好；当前沙箱「{}」的上限为 {}",
                 risk.as_str(),
                 config.name,
                 profile_threshold.as_str()

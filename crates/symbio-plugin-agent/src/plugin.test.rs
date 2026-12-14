@@ -30,7 +30,7 @@ fn test_agent_storage_dir_comes_from_plugin_dir() {
 
 /// 验证 AgentConfig 不再包含已删除的死字段：
 /// - `storage_dir`（存储根 = 本插件自己的目录，经 `PLUGIN_DIR` 告知）
-/// - `agent_id`（零消费者；id 由会话目录名决定，配置内自指冗余）
+/// - `agent_id`（零消费者；id 由智能体目录名决定，配置内自指冗余）
 #[test]
 fn test_agent_config_has_no_dead_fields() {
     let cfg = AgentConfig::default();
@@ -78,7 +78,7 @@ fn config_definition_defaults_come_from_agent_config() {
             f.key, f.key
         );
     }
-    assert!(checked > 0, "会话配置必须有字段");
+    assert!(checked > 0, "智能体配置必须有字段");
 
     let from_empty: AgentConfig = serde_json::from_str("{}").expect("空对象应能反序列化出默认配置");
     assert_eq!(
@@ -152,7 +152,7 @@ fn ctx_with(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
     Arc::new(req)
 }
 
-/// `agent/clear` 路由已退役：删除会话的唯一入口是
+/// `agent/clear` 路由已退役：删除智能体的唯一入口是
 /// `vdfs.delete(<根>/agent/<id>)`。
 ///
 /// 为什么值得锁：退役一条路由**不会**让任何既有测试变红——调用方全改完了，剩下的
@@ -181,13 +181,13 @@ async fn agent_clear_route_is_retired() {
     }
 }
 
-/// 已退役的会话路由**不得被加回来**：2026-09-18 迁往 VDFS 的五条 + 2026-09-23 的
+/// 已退役的智能体路由**不得被加回来**：2026-09-18 迁往 VDFS 的五条 + 2026-09-23 的
 /// `get_messages`（存在性校验改走进程内 VDFS 纯接口 `get_vfs_provider` + `stat`）
-/// 与 `update`（会话 metadata 写入收敛为 `vdfs.write`）。
+/// 与 `update`（智能体 metadata 写入收敛为 `vdfs.write`）。
 ///
 /// 每条路径现在都有一个 VDFS 入口
 /// ——除了 `chat/clear_messages`：它的替代入口（`action(<aid>/message, "clear")`）
-/// 后来也随功能一起下掉了，因为「清空历史」与「删除会话」在用户眼里是同一件事。
+/// 后来也随功能一起下掉了，因为「清空历史」与「删除智能体」在用户眼里是同一件事。
 /// 与 `agent/clear` 同理：退役不会让任何既有测试变红，因此需要一条**正向**的
 /// 断言把「这些字符串不再被解析」钉住，否则它们会悄悄长回来。
 #[tokio::test]
@@ -205,13 +205,13 @@ async fn migrated_agent_routes_stay_retired() {
         ),
         (
             "chat/clear_messages",
-            "（无替代：清空与「删除会话」重叠，已整体下线）",
+            "（无替代：清空与「删除智能体」重叠，已整体下线）",
         ),
         (
             "get_messages",
             "进程内 vdfs/stat（get_vfs_provider + stat(<挂载名>/<aid>)）",
         ),
-        // 客户端指定会话 id 由「具名目标 + create」承担，不再需要专用路由
+        // 客户端指定智能体 id 由「具名目标 + create」承担，不再需要专用路由
         (
             "update",
             "vdfs/write(<根>/agent/<id>, {create:true, metadata})",

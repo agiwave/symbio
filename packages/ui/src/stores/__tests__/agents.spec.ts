@@ -51,7 +51,7 @@ const adrApi = vi.hoisted(() => ({
 const agentApi = vi.hoisted(() => ({
   listAgents: vi.fn(async () => []),
   deleteMessage: vi.fn(),
-  /** 会话 metadata 的后端写口（`services/agent.updateAgent`） */
+  /** 智能体 metadata 的后端写口（`services/agent.updateAgent`） */
   updateAgent: vi.fn(async () => {}),
   /**
    * 读整份转写（门面 `services/agent.readAgentTranscript`）。
@@ -167,7 +167,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     adrApi.readAdr.mockResolvedValue({ text: '{"messages":[]}' })
   })
 
-  it('新建会话 = 一次 vdfs/write 到会话挂载根；完整 adr 由后端生成，前端不编造', async () => {
+  it('新建智能体 = 一次 vdfs/write 到智能体挂载根；完整 adr 由后端生成，前端不编造', async () => {
     // 访问层把后端生成的名字合成完整地址
     adrApi.writeAdr.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
@@ -179,20 +179,20 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     const [path, body, opts] = adrApi.writeAdr.mock.calls[0] as [string, string, { create: boolean }]
     expect(path).toBe(SCHEME.mountDir)
     expect(opts).toEqual({ create: true })
-    // 目标名不由前端给：会话名字来自首条消息（display_title），此处只带 metadata
+    // 目标名不由前端给：智能体名字来自首条消息（display_title），此处只带 metadata
     expect(JSON.parse(body)).toEqual({ metadata: expect.objectContaining({ workdir: 'D:/work' }) })
     expect(store.list[0]?.agent_adr).toBe('@vfs/agent/s9')
     expect(store.activeAdr).toBe('@vfs/agent/s9')
   })
 
-  it('后端没给出完整 adr 时报错，而不是插一条地址为空的会话', async () => {
+  it('后端没给出完整 adr 时报错，而不是插一条地址为空的智能体', async () => {
     adrApi.writeAdr.mockResolvedValue({ created: true })
     const store = useAgentsStore()
     await expect(store.createAgent()).rejects.toThrow()
     expect(store.list).toHaveLength(0)
   })
 
-  // ── 懒创建握手：建会话 + 排队首条消息 ──────────────────────────────
+  // ── 懒创建握手：建智能体 + 排队首条消息 ──────────────────────────────
   //
   // 「队列项的 agentAdr === 新建出来的完整地址」是这条链路的**唯一不变式**，
   // 且它必须由 store 保证：此前是调用方先拿地址再赋值邮箱（两步），漏第二步
@@ -220,7 +220,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     expect(store.consumePendingFirstMessage('@vfs/agent/s9')).toBeNull()
   })
 
-  it('邮箱按完整地址匹配，别的会话取不走属于本会话的首条消息', async () => {
+  it('邮箱按完整地址匹配，别的智能体取不走属于本智能体的首条消息', async () => {
     adrApi.writeAdr.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
     await store.createAgentWithFirstMessage(undefined, { text: 'hi' })
@@ -244,14 +244,14 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     expect(store.consumePendingFirstMessage('@vfs/agent/s9')?.text).toBe('第一条')
   })
 
-  it('后端复用既有工作区会话（created: false）时：不插重复条目，首条消息落到既有地址', async () => {
-    // 第一次建出新会话
+  it('后端复用既有工作区智能体（created: false）时：不插重复条目，首条消息落到既有地址', async () => {
+    // 第一次建出新智能体
     adrApi.writeAdr.mockResolvedValueOnce({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
     await store.createAgentWithFirstMessage({ workdir: 'D:/work' }, { text: '第一条' })
     const countAfterFirst = store.list.length
 
-    // 第二次同工作区：后端判定已有活跃会话，直接交回既有完整地址
+    // 第二次同工作区：后端判定已有活跃智能体，直接交回既有完整地址
     adrApi.writeAdr.mockResolvedValueOnce({ adr: '@vfs/agent/s9', created: false })
     const adr = await store.createAgentWithFirstMessage(
       { workdir: 'D:/work' },
@@ -260,11 +260,11 @@ describe('agents store — VDFS 变更的清单收敛', () => {
 
     expect(adr).toBe('@vfs/agent/s9')
     expect(store.list).toHaveLength(countAfterFirst)
-    // 首条消息随地址落到既有会话（不会丢）
+    // 首条消息随地址落到既有智能体（不会丢）
     expect(store.consumePendingFirstMessage('@vfs/agent/s9')?.text).toBe('第二条')
   })
 
-  it('订阅恰好建立一次，作用域 = 会话叶子的直接子项', () => {
+  it('订阅恰好建立一次，作用域 = 智能体叶子的直接子项', () => {
     expect(captured.handlers).toHaveLength(1)
     expect(captured.scopes[0]).toEqual({
       prefix: SCHEME.mountDir,
@@ -425,7 +425,7 @@ describe('agents store — 删除消息的级联（目标 + 其后全部）', ()
   beforeEach(() => {
     setActivePinia(createPinia())
     agentApi.deleteMessage.mockReset()
-    // 声明当前空间（生产侧由工作台按「当前目录能新建会话」声明）；资源操作
+    // 声明当前空间（生产侧由工作台按「当前目录能新建智能体」声明）；资源操作
     // 直接使用完整 agent_adr，当前空间只用于清单刷新与新建。
     useAgentsStore().setAgentSpace(SCHEME.mountDir)
   })
@@ -469,8 +469,8 @@ describe('agents store — 删除消息的级联（目标 + 其后全部）', ()
     expect(store.removeFrom(AID, '不存在')).toEqual([])
     expect(ids(store)).toHaveLength(6)
 
-    // 会话本身没加载（store 里连这张表都没有）同样不炸
-    expect(store.removeFrom('别的会话', 'u1')).toEqual([])
+    // 智能体本身没加载（store 里连这张表都没有）同样不炸
+    expect(store.removeFrom('别的智能体', 'u1')).toEqual([])
   })
 
   it('缺 seq 的旧数据按排序位置截断（不依赖 seq 一定存在）', () => {
@@ -496,7 +496,7 @@ describe('agents store — 删除消息的级联（目标 + 其后全部）', ()
     await store.deleteMessage(AID, 'u2')
 
     expect(ids(store)).toEqual(['u1', 't1', 'a1'])
-    // 叶子操作按**地址**寻址：会话 id 之外还要带上它所在的挂载目录
+    // 叶子操作按**地址**寻址：智能体 id 之外还要带上它所在的挂载目录
     expect(agentApi.deleteMessage).toHaveBeenCalledWith(AID, 'u2')
   })
 
@@ -655,10 +655,10 @@ describe('agents store — 历史快照与在途冲突收敛', () => {
  *
  * 旧机制里有「终态丢失自愈」（对账回读）——那是对「变更通道不重放」的补丁层，
  * 已整体删除。现在唯一的数据链路是：智能体节点状态由变更载荷就地收敛；
- * 消息终态由后端保证落库，本地陈旧副本在下次快照直载（切换会话 / 重开）时纠正。
+ * 消息终态由后端保证落库，本地陈旧副本在下次快照直载（切换智能体 / 重开）时纠正。
  * 因此任何状态下都不回读——状态迁移是幂等的，后端权威节点视图会持续覆盖。
  */
-describe('agents store — 会话节点状态收敛（零回读）', () => {
+describe('agents store — 智能体节点状态收敛（零回读）', () => {
   const AID = '@vfs/agent/s1'
 
   beforeEach(() => {
@@ -671,7 +671,7 @@ describe('agents store — 会话节点状态收敛（零回读）', () => {
     startAgentNodeSync(useAgentsStore())
   })
 
-  it('会话转空闲（含本地仍有 streaming 节点）→ 不回读，状态由载荷就地落定', async () => {
+  it('智能体转空闲（含本地仍有 streaming 节点）→ 不回读，状态由载荷就地落定', async () => {
     const store = useAgentsStore()
     store.applyTranscriptMessage(AID, {
       id: 'tc1',
@@ -686,7 +686,7 @@ describe('agents store — 会话节点状态收敛（零回读）', () => {
     expect(adrApi.readAdr, '状态收敛零回读：对账自愈已删除').not.toHaveBeenCalled()
   })
 
-  it('会话仍在运行时同样零回读（在途节点是合法的）', async () => {
+  it('智能体仍在运行时同样零回读（在途节点是合法的）', async () => {
     const store = useAgentsStore()
     store.applyTranscriptMessage(AID, {
       id: 'tc1',
@@ -844,7 +844,7 @@ describe('agents store — 实时状态的唯一变更通道', () => {
     expect(store.getAgentStaleReason(AID)).toBeNull()
   })
 
-  it('摘掉状态条目（删除会话）后不再报过期，且消息一并清空', () => {
+  it('摘掉状态条目（删除智能体）后不再报过期，且消息一并清空', () => {
     const store = useAgentsStore()
     store.putStatus(AID, { status: VDFS_STATUS_WORKING })
     expect(store.getAgentStatus(AID).status).toBe(VDFS_STATUS_WORKING)
@@ -908,7 +908,7 @@ describe('agents store — 清单刷新的权威收敛与竞态保护', () => {
     expect(chime.playCompletionChime).not.toHaveBeenCalled()
   })
 
-  it('清单读取期间新建会话不会被旧快照丢掉', async () => {
+  it('清单读取期间新建智能体不会被旧快照丢掉', async () => {
     let resolve!: (items: never[]) => void
     agentApi.listAgents.mockImplementation(() => new Promise<never[]>((done) => { resolve = done }))
     const pending = store.refreshList()
@@ -946,7 +946,7 @@ describe('agents store — 清单刷新的权威收敛与竞态保护', () => {
     expect(store.getAgentError(AID)).toBe('boom')
   })
 
-  it('清单读取期间删除的会话不会被旧快照复活', async () => {
+  it('清单读取期间删除的智能体不会被旧快照复活', async () => {
     let resolve!: (items: never[]) => void
     agentApi.listAgents.mockImplementation(() => new Promise<never[]>((done) => { resolve = done }))
     const pending = store.refreshList()
@@ -983,7 +983,7 @@ describe('agents store — 清单刷新的权威收敛与竞态保护', () => {
  *
  * 同一批变更还挂在 `agentNodeSync` 上做防抖重拉清单；两条收敛路径幂等且同源。
  */
-describe('agents store — 会话运行态（节点视图帧）', () => {
+describe('agents store — 智能体运行态（节点视图帧）', () => {
   const AID = '@vfs/agent/s1'
 
   let store: ReturnType<typeof useAgentsStore>
@@ -1020,7 +1020,7 @@ describe('agents store — 会话运行态（节点视图帧）', () => {
     expect(agentApi.listAgents).not.toHaveBeenCalled()
   })
 
-  it('failed 是独立的会话状态，不是 active + 布尔标志', () => {
+  it('failed 是独立的智能体状态，不是 active + 布尔标志', () => {
     store.applyAgentState(
       AID,
       agentNode({ status: 'failed', outcome: 'failed', error: '上游 429' }) as never,
@@ -1029,7 +1029,7 @@ describe('agents store — 会话运行态（节点视图帧）', () => {
     expect(store.getAgentStatus(AID).status).toBe('failed')
     expect(store.isAgentFailed(AID)).toBe(true)
     expect(store.isAgentWorking(AID)).toBe(false)
-    // 会话级错误是**节点属性**（覆盖"错误发生在任何消息节点创建之前"的场景）
+    // 智能体级错误是**节点属性**（覆盖"错误发生在任何消息节点创建之前"的场景）
     expect(store.getAgentError(AID)).toBe('上游 429')
   })
 
@@ -1107,7 +1107,7 @@ describe('agents store — 会话运行态（节点视图帧）', () => {
  * 覆盖「跨刷新保留」的**后半句**：全量快照会把本地已释放的骨架子树带回来
  * （后端从不知道前端释放过），账本说它折叠着就得再摘一次——否则刷新后
  * 子树全须重新长出来，折叠 chip 的计数与实际持有对不上。
- * 顺带钉两条清偿：骨架已不在 ⇒ 摘条目；会话删除 ⇒ 摘整段。
+ * 顺带钉两条清偿：骨架已不在 ⇒ 摘条目；智能体删除 ⇒ 摘整段。
  */
 describe('agents store — 惰性重取账本回放', () => {
   const AID = '@vfs/agent/s1'
@@ -1162,7 +1162,7 @@ describe('agents store — 惰性重取账本回放', () => {
     expect(Object.keys(JSON.parse(localStorage.getItem(LEDGER_KEY)!)[AID])).toEqual(['still-here'])
   })
 
-  it('dropAgentState 同批清偿账本（会话删除后条目永驻只会误判同 id 新会话）', () => {
+  it('dropAgentState 同批清偿账本（智能体删除后条目永驻只会误判同 id 新智能体）', () => {
     const store = useAgentsStore()
     const released = useReleasedSkeletonsStore()
     released.markReleased(AID, 'skel', statsOf(tree.slice(1) as never))
@@ -1175,14 +1175,14 @@ describe('agents store — 惰性重取账本回放', () => {
 })
 
 /**
- * 「本会话放行」——把会话的执行阈值抬一档。
+ * 「本智能体放行」——把智能体的执行阈值抬一档。
  *
  * 这条动作**不新增任何授权事实**：`authz.granted` 仍由用户对那一次调用的批准写，
- * 它只改会话 metadata 里的一个字段（后端 `resolve_agent_params` 把它落成
+ * 它只改智能体 metadata 里的一个字段（后端 `resolve_agent_params` 把它落成
  * `ctx[RISK_LEVEL]`）。所以判据全落在「写了什么 / 什么时候不写 / 写失败怎么办」
  * 三件事上。
  */
-describe('agents store —「本会话放行」只抬阈值', () => {
+describe('agents store —「本智能体放行」只抬阈值', () => {
   const AID = '@vfs/agent/s1'
   let store: ReturnType<typeof useAgentsStore>
 
@@ -1235,18 +1235,18 @@ describe('agents store —「本会话放行」只抬阈值', () => {
 })
 
 /**
- * 选中**不在本空间清单里**的会话（子智能体）——面板要的自述从哪来。
+ * 选中**不在本空间清单里**的智能体（子智能体）——面板要的自述从哪来。
  *
- * 子智能体住在父智能体内部的清单目录下（`<挂载目录>/<父会话>/subagent/<子>`），
+ * 子智能体住在父智能体内部的清单目录下（`<挂载目录>/<父智能体>/subagent/<子>`），
  * 后端清单只扫挂载目录的直接子目录，因此它**不会**出现在 `list` 里。可详情页
  * 选中它时，面板的 `activeWorkdir` / 标题 / 运行态全从「清单项」取：不登记那一份，
  * 面板就退化成「请先选工作目录」，转写明明读到了也不显示（用户报的「子智能体窗口
  * 打不开、没有内容」）。
  */
-describe('agents store — 选中不在清单里的会话（子会话）', () => {
+describe('agents store — 选中不在清单里的智能体（子智能体）', () => {
   let store: ReturnType<typeof useAgentsStore>
 
-  /** 子智能体节点：`ext = agent`，但住在父会话的 `subagent` 目录下 */
+  /** 子智能体节点：`ext = agent`，但住在父智能体的 `subagent` 目录下 */
   function subAgentNode(over: Record<string, unknown> = {}) {
     return {
       path: `${SCHEME.mountDir}/p1/subagent/s2`,
@@ -1271,7 +1271,7 @@ describe('agents store — 选中不在清单里的会话（子会话）', () =>
     agentApi.listAgents.mockResolvedValue([])
   })
 
-  it('按节点自述补上 activeWorkdir / 标题，且**不往清单里塞**一条外来会话', async () => {
+  it('按节点自述补上 activeWorkdir / 标题，且**不往清单里塞**一条外来智能体', async () => {
     // 地址就是渲染器给的完整智能体地址（见 Agent.vue）
     await store.selectAgent(`${SCHEME.mountDir}/p1/subagent/s2`, subAgentNode())
     await flushPromises()
@@ -1279,7 +1279,7 @@ describe('agents store — 选中不在清单里的会话（子会话）', () =>
     expect(store.activeAdr).toBe('@vfs/agent/p1/subagent/s2')
     expect(store.activeWorkdir, '没有它，面板只显示「请先选工作目录」').toBe('D:/work/a')
     expect(store.activeTitle).toBe('子智能体 · 检索资料')
-    expect(store.list, '清单仍是后端清单，不被外来会话污染').toHaveLength(0)
+    expect(store.list, '清单仍是后端清单，不被外来智能体污染').toHaveLength(0)
   })
 
   it('清单里没有它 ⇒ activeAgentListed 为 false（面板据此跳过「请先选工作目录」）', async () => {
@@ -1290,7 +1290,7 @@ describe('agents store — 选中不在清单里的会话（子会话）', () =>
     expect(store.activeWorkdir, '但 workdir 仍取自节点自述').toBe('D:/work/a')
   })
 
-  it('不给不在清单里的会话兜底补绑 workdir（不偷偷改写它的 metadata）', async () => {
+  it('不给不在清单里的智能体兜底补绑 workdir（不偷偷改写它的 metadata）', async () => {
     // 「最近使用目录」有值 ⇒ 兜底补绑那条路本来是会被触发的
     vi.mocked(getLastWorkdir).mockReturnValue('D:/last-used')
     adrApi.writeAdr.mockClear()
@@ -1303,7 +1303,7 @@ describe('agents store — 选中不在清单里的会话（子会话）', () =>
     expect(store.activeWorkdir).toBeUndefined()
     expect(
       adrApi.writeAdr,
-      '子会话是父会话派出去的一段执行记录，不该被补绑一个「最近使用目录」',
+      '子智能体是父智能体派出去的一段执行记录，不该被补绑一个「最近使用目录」',
     ).not.toHaveBeenCalled()
     vi.mocked(getLastWorkdir).mockReturnValue('')
   })
@@ -1355,7 +1355,7 @@ describe('agents store — 收件箱气泡的收敛动作', () => {
   it('applyInboxItem 按到达顺序追加，且空 id / 空 entry 不入账', () => {
     store.applyInboxItem('s1', { id: 'i1', label: '第一条' })
     store.applyInboxItem('s1', { id: 'i2', label: '第二条' })
-    store.applyInboxItem('', { id: 'i3', label: '无会话' })
+    store.applyInboxItem('', { id: 'i3', label: '无智能体' })
     store.applyInboxItem('s1', { id: '', label: '无条目' })
 
     expect(store.getInboxItems('s1').map((e) => e.id)).toEqual(['i1', 'i2'])
@@ -1385,7 +1385,7 @@ describe('agents store — 收件箱气泡的收敛动作', () => {
     expect(store.getInboxItems('s2')).toEqual([])
   })
 
-  it('setInboxItems 整份替换，且不同会话互不串扰', () => {
+  it('setInboxItems 整份替换，且不同智能体互不串扰', () => {
     store.applyInboxItem('s1', { id: 'old', label: '旧' })
     store.applyInboxItem('s2', { id: 'keep', label: '保留' })
 

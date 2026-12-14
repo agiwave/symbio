@@ -96,7 +96,7 @@ fn recorded(term: &str, definition: &str) -> Event {
     .with_payload(json!({ "term": term, "definition": definition }))
 }
 
-/// 会话里还没有这个术语 ⇒ 放行。
+/// 智能体里还没有这个术语 ⇒ 放行。
 #[test]
 fn a_fresh_term_is_allowed() {
     let args = json!({ "term": "环", "definition": "由事实驱动的执行体" });

@@ -16,7 +16,7 @@
  *   `LOCAL_ONLY` 并写明理由——**"没登记"会报错**，所以不会有静默的漏网。
  *
  * **B. 缺席检查**（前端**不得再出现**）
- *   会话的两个地址段（挂载段 `agent`、转写段 `消息`）已改为**运行期发现**
+ *   智能体的两个地址段（挂载段 `agent`、转写段 `消息`）已改为**运行期发现**
  *   （见 `packages/ui/src/services/adrScheme.ts`），前端不再持有它们。这两条保证
  *   它们不会悄悄回来——回来就是第二份真相。
  *
@@ -153,8 +153,8 @@ const TS_CONST_FILES = [VDFS_TS, MESSAGE_POST_TS]
  * 的键"，后端则按契约把动作标识命名为各模块的 `ACTION_KEY`；名字不同 ⇒ 自动发现看不见它们，
  * 因此必须显式登记。
  *
- * 会话域的四条（`VDFS_SEG_VALUE_MESSAGES` / `VDFS_SEG_VALUE_INBOX` / `VDFS_EXT_AGENT` /
- * `VDFS_EXT_MESSAGE`）属另一类：会话词表已**下沉**到会话插件
+ * 智能体域的四条（`VDFS_SEG_VALUE_MESSAGES` / `VDFS_SEG_VALUE_INBOX` / `VDFS_EXT_AGENT` /
+ * `VDFS_EXT_MESSAGE`）属另一类：智能体词表已**下沉**到智能体插件
  * （`crates/symbio-plugin-agent/src/plugin/words.rs`，内核词表不再持有），前端仍按旧名镜像它们。
  * 指向那个文件即**继续受本组逐字比对**——下沉不该让镜像失去看守。
  *
@@ -195,7 +195,7 @@ const ALIASES = [
 
   // —— 节点动作键（通用 `vdfs.action` 信封已退役，每动作独立持有 ACTION_KEY）。
   // 前端仍按 `VDFS_ACTION_*` 镜像；真源按动作归属分处 contract 各动作模块与
-  // agent 的会话动作模块。改名必须两边一起改，这组别名让它们继续受逐字比对。
+  // agent 的智能体动作模块。改名必须两边一起改，这组别名让它们继续受逐字比对。
   {
     ts: 'VDFS_ACTION_TEST',
     rust: { file: 'crates/symbio-platform/src/contract/vdfs_test.rs', name: 'ACTION_KEY' },
@@ -214,12 +214,12 @@ const ALIASES = [
   {
     ts: 'MESSAGE_POST',
     rust: { file: MESSAGE_POST_RS, name: 'ACTION_KEY' },
-    what: '投递动作：把一条消息交给一个容器（房间 / 会话）',
+    what: '投递动作：把一条消息交给一个容器（房间 / 智能体）',
   },
   {
     ts: 'ADR_ACTION_STATS',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'stats' },
-    what: '会话动作：读事实源四列读数（原 agent/stats 路由）',
+    what: '智能体动作：读事实源四列读数（原 agent/stats 路由）',
   },
   {
     ts: 'ADR_ACTION_SANDBOX_GRANT',
@@ -234,32 +234,32 @@ const ALIASES = [
   {
     ts: 'ADR_ACTION_CHANGES',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'changes' },
-    what: '会话动作：读改过的文件清单（原 agent/changes 路由）',
+    what: '智能体动作：读改过的文件清单（原 agent/changes 路由）',
   },
   {
     ts: 'ADR_ACTION_TRUNCATE',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'truncate' },
-    what: '会话动作：截断（删除该条目及其后全部）',
+    what: '智能体动作：截断（删除该条目及其后全部）',
   },
   {
     ts: 'ADR_ACTION_CLEAR',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'clear' },
-    what: '会话动作：清空列表',
+    what: '智能体动作：清空列表',
   },
   {
     ts: 'ADR_ACTION_ABORT',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'abort' },
-    what: '会话动作：中止活动',
+    what: '智能体动作：中止活动',
   },
   {
     ts: 'ADR_ACTION_EXPAND_SKELETON',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'expand_skeleton' },
-    what: '会话动作：惰性重取骨架子树',
+    what: '智能体动作：惰性重取骨架子树',
   },
   {
     ts: 'ADR_ACTION_SWITCH_BRANCH',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'switch_branch' },
-    what: '会话动作：切换候选答复分支',
+    what: '智能体动作：切换候选答复分支',
   },
   {
     ts: 'ADR_ACTION_PLUGINS',
@@ -300,17 +300,17 @@ const ALIASES = [
   {
     ts: 'VDFS_SEG_VALUE_MESSAGES',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'KIND_MESSAGES' },
-    what: '会话转写列表的场景语义（消费端按节点的 `seg` 发现转写，不硬编码段名）',
+    what: '智能体转写列表的场景语义（消费端按节点的 `seg` 发现转写，不硬编码段名）',
   },
   {
     ts: 'VDFS_SEG_VALUE_INBOX',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'KIND_INBOX' },
-    what: '会话收件箱的场景语义（待发消息与已发生消息靠它区分）',
+    what: '智能体收件箱的场景语义（待发消息与已发生消息靠它区分）',
   },
   {
     ts: 'VDFS_EXT_AGENT',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'EXT_AGENT' },
-    what: '会话工作区（实时对话流）的呈现扩展名',
+    what: '智能体工作区（实时对话流）的呈现扩展名',
   },
   {
     ts: 'VDFS_EXT_MESSAGE',
@@ -369,7 +369,7 @@ const LOCAL_ONLY = []
 const ABSENT = [
   {
     name: 'VDFS_AGENT_DIR',
-    what: '会话挂载段常量（应由 adrScheme 运行期发现）',
+    what: '智能体挂载段常量（应由 adrScheme 运行期发现）',
     pattern: /\bVDFS_AGENT_DIR\b/,
   },
   {
@@ -379,7 +379,7 @@ const ABSENT = [
   },
   {
     name: 'agent_id / agentId / parent_agent_id',
-    what: '会话身份只有完整 agent_adr；消息主键 parent_id 不在此列',
+    what: '智能体身份只有完整 agent_adr；消息主键 parent_id 不在此列',
     pattern: /\b(?:agent_id|agentId|parent_agent_id|parentAgentId)\b/,
   },
   {
@@ -394,7 +394,7 @@ const ABSENT = [
   },
   {
     name: 'adrAgentAddr / adrMessageAddr / adrInboxAddr / adrPrincipalAddr / parseAdrAddr（含旧 vdfs 前缀）',
-    what: '前端不得拼接或解析会话内部地址；使用节点 path、写回执 adr 或 owner 动作',
+    what: '前端不得拼接或解析智能体内部地址；使用节点 path、写回执 adr 或 owner 动作',
     pattern: /\b(?:vdfs|adr)(?:AgentAddr|MessageAddr|InboxAddr|PrincipalAddr)\b|\bparse(?:Vdfs|Adr)AgentAddr\b/,
   },
 ]
@@ -433,7 +433,7 @@ const ENUM_SETS = [
     ts: { file: CHAT_NODE_TS, array: 'NODE_STATUSES' },
   },
   {
-    what: '会话恢复动作',
+    what: '智能体恢复动作',
     rust: { file: CHAT_NODE_RS, enum: 'ResumeAction' },
     ts: { file: CHAT_NODE_TS, array: 'RESUME_ACTIONS' },
   },
@@ -505,7 +505,7 @@ const STRUCT_SETS = [
     ts: { file: PLUGIN_TS, interface: 'PluginMessage' },
   },
   {
-    what: '会话消息',
+    what: '智能体消息',
     rust: { file: CHAT_NODE_RS, struct: 'ChatNode' },
     ts: { file: CHAT_NODE_TS, interface: 'ChatNode' },
     tsLocal: {
@@ -619,7 +619,7 @@ const STRUCT_SETS = [
     ts: { file: READING_TS, interface: 'ReadingSection' },
   },
   {
-    what: '读数条形几何（[]：会话上下文水位复用的通用几何槽，渲染器只认 level/marks/tone）',
+    what: '读数条形几何（[]：智能体上下文水位复用的通用几何槽，渲染器只认 level/marks/tone）',
     rust: { file: READING_RS, struct: 'ReadingBar' },
     ts: { file: READING_TS, interface: 'ReadingBar' },
   },
@@ -747,7 +747,7 @@ const META_KEYS = [
   {
     key: 'principal_adr',
     owner: 'crates/symbio-plugin-agent/src/tools/subagent.rs',
-    what: '子会话所选主体的完整地址，供归属、审批恢复与路由原样使用',
+    what: '子智能体所选主体的完整地址，供归属、审批恢复与路由原样使用',
   },
   {
     // 智能体对话里用户消息的图片引用（`ConversationImage[]`：地址 / MIME / 大小，
@@ -765,7 +765,7 @@ const META_KEYS = [
   {
     key: 'parent_agent_adr',
     owner: 'crates/symbio-plugin-agent/src/tools/subagent.rs',
-    what: '父会话完整地址（子会话归属与恢复锚点）',
+    what: '父智能体完整地址（子智能体归属与恢复锚点）',
   },
   {
     key: '__toolRequest',
@@ -775,7 +775,7 @@ const META_KEYS = [
   {
     key: 'workdir',
     owner: null,
-    what: '会话 metadata 的工作目录（前端写读；不是 ChatNode.meta）',
+    what: '智能体 metadata 的工作目录（前端写读；不是 ChatNode.meta）',
   },
 ]
 
@@ -1631,7 +1631,7 @@ if (errors > 0) {
   console.log(
     yellow(
       '  A 组：前端持有的 VDFS_* 常量必须与后端同名常量逐字相等（改后端就要改前端镜像）。\n' +
-        '  B 组：会话地址段不该出现在前端——它们是运行期发现的数据，不是常量。\n' +
+        '  B 组：智能体地址段不该出现在前端——它们是运行期发现的数据，不是常量。\n' +
         '  C 组：后端闭集（枚举或常量组）的取值集合必须与前端词表相等。\n' +
         '  D 组：前端接口的字段必须能在后端结构体里找到（改名会让前端静默读到 undefined）。\n' +
         '  E 组：Corresponding Frontend 头必须指向真实存在的文件（悬空就删掉那行）。\n' +

@@ -6,7 +6,7 @@
  * 的是「定义 → 交互 → 落库」这条链，按 `DetailField.widget` 分派：
  *
  * - `select`：展开候选菜单（候选 = `field.options`，说明 = `DetailOption.description`），
- *   选中后把 `{ <field.key>: <候选 value> }` 写进会话 metadata；
+ *   选中后把 `{ <field.key>: <候选 value> }` 写进智能体 metadata；
  * - `path`  ：经原生取值原语取值后直接写入；`disabled_when` 成立时不可点；
  * - `form`  ：弹出子表单，保存整份子对象；
  * - 草稿态（无 `agentAdr`）：不落库，缓冲在 `getDraftMetadata()` 里。
@@ -15,7 +15,7 @@
  *
  * 1. **前端零业务字段名**——写入的键来自定义（`field.key`），不是组件里写死的
  *    字符串。测试因此用一组**虚构字段名**（`alpha` / `beta`）验证这一点：真实
- *    会话字段名在组件里出现一次都算违约；
+ *    智能体字段名在组件里出现一次都算违约；
  * 2. **按钮文本与候选选中态必须同源**（都按「生效值」= 值 ?? `default` 算），
  *    否则会出现「按钮写着中风险、菜单里却一个都没勾」；
  * 3. **未设置时的按钮文本来自 `options` 的值→标签表**（`path` / `form` 没有候选
@@ -45,7 +45,7 @@ vi.mock('@/services/hostDirectories', () => ({
   })),
   listHostDirectories: vi.fn(async () => ({ path: '/srv/home/me', parent: '/srv', roots: [], entries: [] })),
 }))
-// store 只出「会话 metadata 的唯一写入实现」一个动作（`patchAgentMetadata`
+// store 只出「智能体 metadata 的唯一写入实现」一个动作（`patchAgentMetadata`
 // = 后端写 + 本地镜射）。这里按它的真实两步复刻，使既有断言仍能分别看见
 // 「写了什么」与「镜射了什么」——组件本身只该知道「保存一次」。
 vi.mock('@/stores/agents', () => ({
@@ -67,7 +67,7 @@ import type { DetailDefinition } from '@/schemas/adr'
 function definition(): DetailDefinition {
   return {
     binding: 'option',
-    title_fallback: '会话选项',
+    title_fallback: '智能体选项',
     sections: [
       {
         collapsed: false,
@@ -208,7 +208,7 @@ describe('ChatOptionBar：select 分派（菜单 → 落库）', () => {
     expect(items[0].classes()).not.toContain('active')
   })
 
-  it('选中候选 ⇒ 以 field.key 为键写入会话 metadata，并本地镜射', async () => {
+  it('选中候选 ⇒ 以 field.key 为键写入智能体 metadata，并本地镜射', async () => {
     const w = mountBar({ agentAdr: 's1' })
     await btn(w, 1).trigger('click')
     await w.findAll('.menu-item')[0].trigger('click')
@@ -300,7 +300,7 @@ describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
     await flushPromises()
     expect(hoisted.pickPath).not.toHaveBeenCalled()
 
-    // 同样的值，但会话还没有历史 ⇒ 不锁
+    // 同样的值，但智能体还没有历史 ⇒ 不锁
     const free = mountBar({ agentAdr: 's1', values: { alpha: '/a' }, scope: { message_count: 0 } })
     expect(btn(free, 0).classes()).not.toContain('is-disabled')
     expect(btn(free, 0).attributes('disabled')).toBeUndefined()
@@ -308,7 +308,7 @@ describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
 
   it('草稿态（作用域里没有 message_count）⇒ 不锁：缺席的键按「没有历史」处理', () => {
     // 草稿节点没有任何属性；锁定条件若写成 `not_equals: 0`，缺席键会被判成
-    // 「有历史」，新建会话一上来工作目录就锁死。这条防的就是那个回归。
+    // 「有历史」，新建智能体一上来工作目录就锁死。这条防的就是那个回归。
     const w = mountBar()
     expect(btn(w, 0).classes()).not.toContain('is-disabled')
   })
@@ -364,7 +364,7 @@ describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
   })
 })
 
-describe('ChatOptionBar：草稿态（新建会话前）', () => {
+describe('ChatOptionBar：草稿态（新建智能体前）', () => {
   it('无 agentAdr ⇒ 不落库，缓冲进 getDraftMetadata()', async () => {
     const w = mountBar()
     await btn(w, 1).trigger('click')
@@ -391,7 +391,7 @@ describe('ChatOptionBar：草稿态（新建会话前）', () => {
 })
 
 describe('ChatOptionBar：定义缺席', () => {
-  it('没有定义 ⇒ 不渲染任何按钮（会话页其余部分照常）', () => {
+  it('没有定义 ⇒ 不渲染任何按钮（智能体页其余部分照常）', () => {
     const w = mount(ChatOptionBar, { props: { definition: null } })
     expect(w.findAll('button.option-btn')).toHaveLength(0)
     expect(w.find('.chat-option-bar').exists()).toBe(true)

@@ -17,7 +17,7 @@
  *
  * 地址形状是 `<根>/agent/<aid>`——**恰一段**，即智能体节点自身。它下面的东西
  * （`<aid>/<集合段>/<项 id>`）一概不进本模块：订阅作用域 `directChildren = true`
- * 就把它们挡在门外了（会话是容器，其下是若干并列的集合：消息 / 子智能体 / 记忆 /
+ * 就把它们挡在门外了（智能体是容器，其下是若干并列的集合：消息 / 子智能体 / 记忆 /
  * 工作目录，后续还会有任务列表、请求队列——各自有各自的消费端）。
  *
  * | 智能体节点上变的东西 | 收敛方式 |
@@ -67,7 +67,7 @@ export interface AgentNodeSink {
  * **不只一份**：子智能体空间（`agent/<id>/…`）是一棵完整子树，内部有自己的
  * `agent` 挂载。只订根那一份会让子空间的智能体节点变更**根本收不到**——
  * 它的地址是 `<根>/subagent/<id>/agent/<aid>`，匹配不上根挂载的前缀。
- * 「会话住在哪个空间」是地址的一部分，订阅因此按挂载目录逐份登记。
+ * 「智能体住在哪个空间」是地址的一部分，订阅因此按挂载目录逐份登记。
  */
 const _mounts = new Set<string>()
 let _sink: AgentNodeSink | null = null
@@ -91,14 +91,14 @@ function scheduleListRefresh(sink: AgentNodeSink): void {
 /**
  * 登记一个智能体挂载目录（幂等）。
  *
- * 进入子智能体空间、或选中该空间里的会话时调用——那棵子树的 `agent` 挂载
+ * 进入子智能体空间、或选中该空间里的智能体时调用——那棵子树的 `agent` 挂载
  * 到此才进入视野。已登记的目录重复调用是空操作。
  */
 export async function registerAgentMount(mountDir: string): Promise<boolean> {
   if (!mountDir || _mounts.has(mountDir)) return false
   _mounts.add(mountDir)
   if (_sink) attachMount(mountDir, _sink)
-  logger.info('[agent-node-sync]', '登记会话挂载目录', mountDir)
+  logger.info('[agent-node-sync]', '登记智能体挂载目录', mountDir)
   return true
 }
 
@@ -134,7 +134,7 @@ function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
       //
       // ① `data` = 全量节点视图（与 `stat` 同源构造）⇒ **零回读**就地落定
       //    状态 / 标题 / 计数——运行态是最需要即时的路径，一次状态迁移一次 IPC
-      //    恰恰是最不该省的那一步。删除不在这条分支上：已删的会话取不到视图。
+      //    恰恰是最不该省的那一步。删除不在这条分支上：已删的智能体取不到视图。
       // ② `data` 缺失（资源信号 / 删除）⇒ 回读 `stat` 取完整视图；缺失即删除。
       //    代际守卫确保旧回包不会覆盖新视图帧或更新一次的回包。
       const view = change.data
@@ -151,12 +151,12 @@ function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
           else sink.removeAgentLocal(agentAdr)
         })
         .catch((err: unknown) =>
-          logger.warn('[agent-node-sync]', `回读会话节点失败：${change.path}`, err),
+          logger.warn('[agent-node-sync]', `回读智能体节点失败：${change.path}`, err),
         )
       scheduleListRefresh(sink)
     },
     // 重同步：后端通道曾满 / 连接曾断开，本端可能漏了智能体节点的资源变更（漏掉删除
-    // 信号会让侧栏留下一个已经不存在的会话）。清单是幂等全量视图，整表重拉即权威收敛。
+    // 信号会让侧栏留下一个已经不存在的智能体）。清单是幂等全量视图，整表重拉即权威收敛。
     () => scheduleListRefresh(sink),
   )
 }
@@ -178,7 +178,7 @@ export async function startAgentNodeSync(sink: AgentNodeSink): Promise<void> {
   } catch (err) {
     // 解析不到就不订阅：宁可没有订阅，也不要订到一个拼错的 prefix 上
     // （那样侧栏会静默不更新，比报错难查）。
-    logger.error('[agent-node-sync]', '会话挂载目录解析失败，订阅未启动', err)
+    logger.error('[agent-node-sync]', '智能体挂载目录解析失败，订阅未启动', err)
     return
   }
   if (generation !== _generation || _sink !== sink) return

@@ -42,7 +42,7 @@ pub struct HeartbeatPlugin {
     /// 父（容器）引用。**弱**引用：E-007 禁的是强引用持有兄弟实例，而本片要的只是
     /// 「经容器取本作用域的 VDFS 视图」，逐 tick `upgrade` 一次即可。
     parent: Option<Weak<dyn Plugin>>,
-    /// 空闲锚点：会话 id → 最近一次**触发成功**的毫秒。
+    /// 空闲锚点：智能体 id → 最近一次**触发成功**的毫秒。
     ///
     /// 它是 `idle_baseline` 的下限那一半：磁盘侧
     /// `updated_at` 停在回合开始前（回合零写盘退出）时，靠它防止逐 tick 热循环重触发。
@@ -71,14 +71,14 @@ impl HeartbeatPlugin {
 
     /// 静态工厂（满足 `submit_object_creator!` 协议）
     ///
-    /// 本插件**没有自己的配置文档**：可调的东西全是**会话的**属性（间隔 / 提示词 /
+    /// 本插件**没有自己的配置文档**：可调的东西全是**智能体的**属性（间隔 / 提示词 /
     /// 携带历史），落在 `Agent.metadata.heartbeat`；扫描节奏（tick / 每 tick 上限 /
-    /// 抖动）是机制参数，不开放配置——把它做成一份 PLUGIN.yml 只会让「一个会话的空闲
+    /// 抖动）是机制参数，不开放配置——把它做成一份 PLUGIN.yml 只会让「一个智能体的空闲
     /// 判定」有两处可调的地方。
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         let plugin = Arc::new(HeartbeatPlugin::new(ctx.parent()));
-        // worker 进程只执行本会话；心跳调度属于控制面单例，重复启动会让每个 worker
-        // 都触发全部署的空闲会话。
+        // worker 进程只执行本智能体；心跳调度属于控制面单例，重复启动会让每个 worker
+        // 都触发全部署的空闲智能体。
         if std::env::var("SYMBIO_PROCESS_ROLE").as_deref() != Ok("worker") {
             plugin.start_scan();
         }
@@ -88,14 +88,14 @@ impl HeartbeatPlugin {
     pub fn metadata() -> PluginMeta {
         PluginMeta::new(PLUGIN_ID_HEARTBEAT, "心跳任务")
             .with_description(
-                "会话空闲后的自主开轮调度：扫描会话清单，把提示词写进空闲会话的收件箱",
+                "智能体空闲后的自主开轮调度：扫描智能体清单，把提示词写进空闲智能体的收件箱",
             )
             .with_version("0.1.0")
             .with_icon(r#"<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>"#)
     }
 
     /// 起常驻扫描循环。没有 runtime 时（裸构造的单测）**一条都不起**：那种场景没有
-    /// 会话要跑，构造方不因此失败，而「没启动过」在停机侧就是空格，无事可做。
+    /// 智能体要跑，构造方不因此失败，而「没启动过」在停机侧就是空格，无事可做。
     pub(crate) fn start_scan(self: &Arc<Self>) {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
@@ -159,7 +159,7 @@ impl HeartbeatPlugin {
         self.parent.clone()
     }
 
-    /// 锚点读出（`None` = 本进程里没见过这个会话）。
+    /// 锚点读出（`None` = 本进程里没见过这个智能体）。
     pub(crate) async fn anchor_of(&self, id: &str) -> Option<i64> {
         self.anchors.read().await.get(id).copied()
     }
@@ -211,7 +211,7 @@ impl Plugin for HeartbeatPlugin {
     /// （智能体选项栏那一格）。
     ///
     /// 命中哪条广播就注册哪一行，两次广播各走各自的收集器（工具族
-    /// [`CAPABILITY_VISITOR`] / 选项族 [`OPTION_VISITOR`]），与会话的其他贡献方
+    /// [`CAPABILITY_VISITOR`] / 选项族 [`OPTION_VISITOR`]），与智能体的其他贡献方
     /// （agent → 智能体、model → Model）同构。**没有第三行**：本插件不暴露 VDFS
     /// 挂载点，它对世界说的三句话都是从**别人**的地址面读写的。
     async fn traverse(

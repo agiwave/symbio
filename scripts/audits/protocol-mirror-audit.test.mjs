@@ -562,7 +562,7 @@ test('后端改了转写列表的场景语义、前端没跟 → 变红', () => 
   assert.match(r.stdout, /取值不一致/)
 })
 
-test('后端改了会话 ext、前端没跟 → 变红', () => {
+test('后端改了智能体 ext、前端没跟 → 变红', () => {
   const r = mirror({
     'crates/symbio-platform/src/kernel/vdfs/words.rs': [
       'pub const VDFS_SEG_VALUE_MESSAGES: &str = "messages";',
@@ -618,7 +618,7 @@ test('前端常量源文件被删 → 变红（不是静默跳过）', () => {
 
 // ==================== B 组：缺席检查 ====================
 
-test('把会话挂载段常量写回前端生产代码 → 变红', () => {
+test('把智能体挂载段常量写回前端生产代码 → 变红', () => {
   const r = mirror({
     'packages/ui/src/services/agent.ts': "export const VDFS_AGENT_DIR = 'agent'\n",
   })

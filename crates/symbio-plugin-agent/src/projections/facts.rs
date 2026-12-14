@@ -1,4 +1,4 @@
-//! 会话的纯事实记录与汇报构造。
+//! 智能体的纯事实记录与汇报构造。
 //!
 //! `ReportDraft` 由本插件写侧与重建侧共用，构造出的 ChatNode 经
 //! [`super::node_build::dialog_node`] 保持同一形状。任务声明类型归 loop owner，
@@ -31,7 +31,7 @@ pub struct ReportDraft {
 // 驱动器切成独立插件后，这些记录在 agent 与 loop 两侧都要命名。它们只承载
 // **值**（存储读出的快照、进展投影、抽干结果），不含任何存储实现或宿主状态。
 
-/// 一次部署级扫描交回的**值**：这份事实源是不是调用方自己的会话。
+/// 一次部署级扫描交回的**值**：这份事实源是不是调用方自己的智能体。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FleetSnapshot {
     pub own: bool,

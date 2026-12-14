@@ -1,4 +1,4 @@
-//! 通讯录：把会话清单渲染成模型能读的一段名单。
+//! 通讯录：把智能体清单渲染成模型能读的一段名单。
 //!
 //! ## 为什么是一段文本，而不是一个新工具
 //!
@@ -18,10 +18,10 @@
 //! 归属由存储位置与 `metadata.parent_agent_adr` 各自表达一次——前者决定**能读到谁**，
 //! 后者决定**谁能被谁续谈**，两者不是同一件事（见 `subagent::validate_subagent_exists`）。
 //!
-//! ## 描述只取显式声明，不取会话摘要
+//! ## 描述只取显式声明，不取智能体摘要
 //!
 //! `summary` 是对话历史里的一句话答复。把它当「职责描述」塞进工具描述，等于把
-//! 别的会话正文搬进本会话的请求包（跨主体泄漏）。要介绍自己，智能体写
+//! 别的智能体正文搬进本智能体的请求包（跨主体泄漏）。要介绍自己，智能体写
 //! `metadata.description`——那是身份声明，不是转写。
 
 use crate::store::AgentStore;
@@ -64,7 +64,7 @@ pub(crate) async fn entries(store: &AgentStore, me_id: &str) -> Vec<RosterEntry>
     out
 }
 
-/// 一条顶层记录是否进我的通讯录：不是我自己、没有归档、且没有父会话。
+/// 一条顶层记录是否进我的通讯录：不是我自己、没有归档、且没有父智能体。
 ///
 /// 三条都是**否**才进——别人的子智能体不出现，这是「子智能体私有」在发现面上的
 /// 唯一表达（可达性另算：知道地址的人仍能调用它，见 `subagent`）。
@@ -72,7 +72,7 @@ fn is_peer(summary: &AgentSummary, me_id: &str) -> bool {
     summary.id != me_id && !is_packed(&summary.metadata) && !has_parent(summary)
 }
 
-/// 别人的子智能体不在我的通讯录里：它们的归属是父会话，不是公共资源。
+/// 别人的子智能体不在我的通讯录里：它们的归属是父智能体，不是公共资源。
 fn has_parent(summary: &AgentSummary) -> bool {
     summary
         .metadata
@@ -107,7 +107,7 @@ pub(crate) fn render(entries: &[RosterEntry]) -> String {
     let peers: Vec<&RosterEntry> = entries.iter().filter(|entry| !entry.child).collect();
     if !peers.is_empty() {
         lines.push(
-            "可对话的智能体（`child_agent_adr` 填地址即向它投递；`persona_id` 填它的 id 以它的人格新开私有子会话）："
+            "可对话的智能体（`child_agent_adr` 填地址即向它投递；`persona_id` 填它的 id 以它的人格新开私有子智能体）："
                 .to_string(),
         );
         for entry in peers {
@@ -116,7 +116,7 @@ pub(crate) fn render(entries: &[RosterEntry]) -> String {
     }
     let children: Vec<&RosterEntry> = entries.iter().filter(|entry| entry.child).collect();
     if !children.is_empty() {
-        lines.push("你自己的子智能体（只有你能调用，随本会话归档）：".to_string());
+        lines.push("你自己的子智能体（只有你能调用，随本智能体归档）：".to_string());
         for entry in children {
             lines.push(line(entry));
         }

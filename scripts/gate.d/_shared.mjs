@@ -50,7 +50,7 @@ const REPO_ROOT = path.resolve(SHARED_DIR, '..', '..')
  * 894：S24 收口——转写流帧收成一条 `ChatNode`：删除 `NodeOp` / `NodeChange`，
  *      `delta`（增量，与 `content` 互斥）与 `status = removed`（删除状态迁移）落到
  *      `ChatNode` 上，告警下沉为 `TranscriptWriter::warn`；转写核心日志的「纯增量」
- *      折行（`DeltaLogCoalescer`）与请求级会话快照的回退判据一并落地。相应新增/重排了
+ *      折行（`DeltaLogCoalescer`）与请求级智能体快照的回退判据一并落地。相应新增/重排了
  *      消息合并、删除帧、压缩终态、转写往返、折行边界（`seq`/图不受影响）、快照回退
  *      判据等用例（含一处 `llm_state_frame` → `llm_message_frame` 回归修复的锁定用例）。
  * 881：v1→v2 迁移 + 节点状态流 S20~S23 + 压缩消息流化 + 中止收口终态化 + 协议
@@ -818,7 +818,7 @@ export const oldCrate = (name) => `crates/symbio-${name}/`
  * crate 根）；文件级别名带尾斜杠，由 `canonicalPath` 的整段相等分支认。
  */
 export const LEGACY_TREES = Object.freeze([
-  // 会话插件改名为智能体插件：历史基线里的旧 crate 路径指同一格。
+  // 智能体插件改名为智能体插件：历史基线里的旧 crate 路径指同一格。
   [oldCrate('plugin-session'), `crates/symbio-plugin-agent/`],
   // 平台四模块：`crates/symbio-<分支>/src/<x>` → `crates/symbio-platform/src/<分支>/<x>`
   ...['kernel', 'sdk', 'contract', 'deploy'].flatMap((part) => [
@@ -835,7 +835,7 @@ export const LEGACY_TREES = Object.freeze([
   // 部署驱动入口：从装配方 `symbio` 搬进 host
   ['crates/symbio/src/drive.rs/', 'crates/symbio-runtime/src/host/entry.rs/'],
   ['crates/symbio/src/drive.test.rs/', 'crates/symbio-runtime/src/host/entry.test.rs/'],
-  // 会话投影实现：平台 → agent（）。逐文件别名，不能把仍留在 SDK 的
+  // 智能体投影实现：平台 → agent（）。逐文件别名，不能把仍留在 SDK 的
   // `vocab` 一起折算走；无尾斜杠表示整文件相等匹配。
   ...['branch', 'elision', 'mutations', 'prompt_fidelity', 'transcript'].flatMap((name) => [
     [`crates/symbio-platform/src/sdk/projection/${name}.rs`, `crates/symbio-plugin-agent/src/projections/${name}.rs`],

@@ -283,7 +283,7 @@ fn final_builds_scope_root_with_reasoning_and_text_children() {
     );
 }
 
-/// 终答载荷的 `context` 复刻到 Round 骨架的 `meta.context`——会话读数扫的就是这一格。
+/// 终答载荷的 `context` 复刻到 Round 骨架的 `meta.context`——智能体读数扫的就是这一格。
 #[test]
 fn final_payload_context_folds_into_the_turn_skeleton_meta() {
     let events = vec![
@@ -736,7 +736,7 @@ fn tool_requested(calls: &[&str]) -> Event {
 ///
 /// 判据是**位置**而不是存在：这些思考本来就记在收束格的 `rounds[]` 里，一个字段都不少。
 /// 但重建的顺序锚是格的发射顺序，收束格排在全轮末尾 ⇒ 历史面上十几个思考块连排在
-/// **所有工具卡片之后**（实测会话 fixverify01：实时面是「思考→卡片→思考→卡片」，
+/// **所有工具卡片之后**（实测智能体 fixverify01：实时面是「思考→卡片→思考→卡片」，
 /// 重开一次就变成用户报的「大模型连续的思考过程」）。同 id 只认首次出现的那一份 ⇒
 /// 产物格先建，收束格 `rounds[]` 里的那份副本不再建第二张卡。
 #[test]
@@ -1515,7 +1515,7 @@ fn rebuild_with_mutations_is_deterministic() {
 
 /// 坏载荷（不是合法 `ChatNode`）**跳过**，不让整次重建失败。
 ///
-/// 读侧必须对任意历史事件容错：手工改过的 WAL / 未来版本写的载荷都不该让会话打不开。
+/// 读侧必须对任意历史事件容错：手工改过的 WAL / 未来版本写的载荷都不该让智能体打不开。
 #[test]
 fn a_malformed_edit_payload_is_skipped() {
     let events = vec![

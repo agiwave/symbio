@@ -413,7 +413,7 @@ fn recovery_finishes_an_interrupted_receipt_publication() {
 /// 列目录之后、读之前被移走的记录是**正常推进**，不是故障。
 ///
 /// 这个窗口真实存在：`recover()` 列表时消息还在 `pending`，读之前 worker 已把
-/// 它认领走了（`rename` 到 `claimed`）。硬失败会让新建会话的第一条消息以
+/// 它认领走了（`rename` 到 `claimed`）。硬失败会让新建智能体的第一条消息以
 /// `worker 读取 失败（…pending…）` 收场——而这一轮其实已经跑起来了。
 #[test]
 fn vanished_pending_record_is_skipped_not_an_error() {
@@ -570,11 +570,11 @@ fn supervisor_routes_only_existing_agent_scope() {
     let temp = tempfile::tempdir().expect("tempdir");
     let root = symbio_platform::sdk::vdfs::declared_addr_root().expect("declared root");
     let addr_of = |name: &str| symbio_plugin_api::join_addr(root, &format!("agent/{name}"));
-    let session = "agent-1";
-    fs::create_dir_all(temp.path().join("agent").join(session)).expect("agent dir");
+    let agent_id = "agent-1";
+    fs::create_dir_all(temp.path().join("agent").join(agent_id)).expect("agent dir");
     fs::write(
-        temp.path().join("agent").join(session).join("agent.json"),
-        json!({ "id": session, "agent_adr": addr_of(session), "metadata": {} }).to_string(),
+        temp.path().join("agent").join(agent_id).join("agent.json"),
+        json!({ "id": agent_id, "agent_adr": addr_of(agent_id), "metadata": {} }).to_string(),
     )
     .expect("agent metadata");
     let supervisor = WorkerSupervisor::new(
@@ -585,29 +585,29 @@ fn supervisor_routes_only_existing_agent_scope() {
 
     // agent 动作按声明地址归属
     let agent_call = PluginMessageWire {
-        metadata: json!({ "path": "agent/consume", "agent_adr": addr_of(session) }),
+        metadata: json!({ "path": "agent/consume", "agent_adr": addr_of(agent_id) }),
         payload: json!({}),
     };
     assert_eq!(
         supervisor.agent_for(&agent_call).expect("route"),
-        Some(addr_of(session))
+        Some(addr_of(agent_id))
     );
 
     // vdfs 调用的资源地址就是 route，动作标识在 metadata 上
     let action_call = PluginMessageWire {
         metadata: json!({
-            "path": symbio_plugin_api::join_addr(&addr_of(session), "inbox"),
+            "path": symbio_plugin_api::join_addr(&addr_of(agent_id), "inbox"),
             "action": symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
         }),
         payload: json!({ "content": { "text": "hello" } }),
     };
     assert_eq!(
         supervisor.agent_for(&action_call).expect("route"),
-        Some(addr_of(session))
+        Some(addr_of(agent_id))
     );
 
     let control_call = PluginMessageWire {
-        metadata: json!({ "path": "home/reload", "agent_adr": addr_of(session) }),
+        metadata: json!({ "path": "home/reload", "agent_adr": addr_of(agent_id) }),
         payload: json!({}),
     };
     assert_eq!(supervisor.agent_for(&control_call).expect("route"), None);
@@ -695,7 +695,7 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
         "type": "bus_event",
         "data": {
             "kind": "vdfs",
-            "session": "agent-2",
+            "agent": "agent-2",
             "data": { "path": "agent/agent-2" }
         }
     }));

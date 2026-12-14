@@ -26,7 +26,7 @@ use super::tool_accumulator::RoundToolCallAccumulator;
 const PARTIAL_LINE_MIN_BYTES: usize = 256;
 
 /// 单次响应内工具调用数上限。
-/// 为什么必须存在：`6cf9520d` 号会话里，模型在**一条响应**内流式输出了 56 个工具
+/// 为什么必须存在：`6cf9520d` 号智能体里，模型在**一条响应**内流式输出了 56 个工具
 /// 调用（同一次复读里 9 个调用原样重复 6 遍），而批执行器要等流结束才开工 → 60 余秒
 /// 零结果，用户视角即「工具永远不闭合的死循环」，只能手动终止。空闲超时防不了它
 /// （复读也是字节）。
@@ -61,9 +61,9 @@ fn mark_overflow_dropped(tool_calls: &mut [RoundToolCallInfo]) {
 //
 // `http.rs` 的请求级重试只管「响应头之前」（429 / 5xx / 网络层），流一旦建立就
 // 再也没有任何重试：网关在流中途回一个错误体、或 TCP 被对端关掉（实测 AMD 网关
-// 一次 `{"code":"streaming_error",…UND_ERR_SOCKET…}`（会话 `c2a87a21`），整轮
+// 一次 `{"code":"streaming_error",…UND_ERR_SOCKET…}`（智能体 `c2a87a21`），整轮
 // 直接失败。同一种瞬时故障，发生在响应头之前会被重试 4 次、发生在 1ms 之后则
-// 必死——这个不对称就是「会话莫名卡住、只能手动重发」的成因。
+// 必死——这个不对称就是「智能体莫名卡住、只能手动重发」的成因。
 //
 // 于是分两件事做：把失败**分类**（瞬时 / 非瞬时，供调用方决定是否原样重发），
 // 并把措辞**收敛**（与 `http.rs` 221 行同一条纪律：不回显原始 API JSON）。
@@ -355,7 +355,7 @@ where
             Ok(n) => n,
             Err(_) => {
                 let msg = format!(
-                    "SSE 流空闲超时（{}s 内无任何数据）。模型服务可能已挂起，本轮终止以避免会话卡死（已收到 {} chunks / {} bytes，流持续 {:?}）",
+                    "SSE 流空闲超时（{}s 内无任何数据）。模型服务可能已挂起，本轮终止以避免智能体卡死（已收到 {} chunks / {} bytes，流持续 {:?}）",
                     STREAM_IDLE_TIMEOUT.as_secs(),
                     chunk_count,
                     total_bytes,
@@ -723,7 +723,7 @@ async fn dispatch_protocol_event(
                         id: out.response_text_child_id.clone(),
                         parent_id: Some(root_id.into()),
                         // 身份不在这里：模型只产出正文，主体由落库点 `attributed`
-                        // / 重建面按会话主体补。流式帧无 `role`，前端折叠
+                        // / 重建面按智能体主体补。流式帧无 `role`，前端折叠
                         // 缺省即助手——这正是本帧的语义。
                         msg_type: Some(NodeKind::Body),
                         content: Some(MessageContent::Text(out.text.clone())),
@@ -765,9 +765,9 @@ async fn dispatch_protocol_event(
             let (tc_id, wire_id, full_args, full_name, snapshot_required) =
                 tool_acc.process_delta(idx, id.as_deref(), name.as_deref(), args.as_deref());
 
-            // ── 单响应工具调用数上限（`6cf9520d` 号会话的死循环守卫）──────────
+            // ── 单响应工具调用数上限（`6cf9520d` 号智能体的死循环守卫）──────────
             //
-            // 那次会话模型在**一次响应**内流式输出了 56 个工具调用（同一次复读里 9 个
+            // 那次智能体模型在**一次响应**内流式输出了 56 个工具调用（同一次复读里 9 个
             // 调用原样重复 6 遍，`tool_call_id` 全部唯一），批执行器要等流结束才
             // 开工 → 60 余秒零结果，用户视角即「工具永远不闭合」，只能手动终止。
             // 空闲超时防不了它——复读也是字节，`STREAM_IDLE_TIMEOUT` 永远不触发。

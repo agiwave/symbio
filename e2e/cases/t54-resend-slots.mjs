@@ -5,7 +5,7 @@ import './_selfrun.mjs';
 //
 // ## 背景：修复三件套的第三件此前只有白盒判据
 //
-// 「LLM 单响应工具数超限 → 会话卡住」那组修复有三件套，前两件已有 e2e 锚：
+// 「LLM 单响应工具数超限 → 智能体卡住」那组修复有三件套，前两件已有 e2e 锚：
 // 超限丢弃 + 反馈 = [t48](t48-megabatch-feedback.mjs)，断流可见失败 = [t49](t49-stream-drop.mjs)。
 // 第三件——**断流后原样重发的槽位处置**（`tool_accumulator` 的 `touched` 过滤 +
 // `reuse_node_ids` 播种复用，见 `crates/symbio-plugin-model/src/tool_accumulator.rs` 与
@@ -141,8 +141,8 @@ export default defineCase(
       // ① 订阅实时面（**发消息之前**，不漏首批节点帧）
       rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
-      // ② 会话先建出来（收件箱是智能体内部的集合），再经 HTTP 边界发起对话：
-      //    收件箱地址面（会话目标挂在 metadata.agent_adr）
+      // ② 智能体先建出来（收件箱是智能体内部的集合），再经 HTTP 边界发起对话：
+      //    收件箱地址面（智能体目标挂在 metadata.agent_adr）
       await createAgent(cli, AID, { workdir: hd.workdir });
       const send = await postMessage(cli, AID, '断流重发测试', { workdir: hd.workdir });
       assert(send.status === 200, `写收件箱应受理（${send.status}: ${JSON.stringify(send.body)?.slice(0, 150)}）`);

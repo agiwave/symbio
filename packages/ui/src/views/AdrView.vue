@@ -21,7 +21,7 @@
   本页是全 App **唯一**的资源页：VDFS 按**路径与访问位**组织资源，
   导航来自 `<根>` 的子目录清单，能力来自 r/w/l/t。新增一类资源只需后端
   实现动作分发并挂载（`<根>/<插件名>/…` 是唯一地址），前端零开发。
-  规范：docs/003-design/009-VDFS规范.md。
+  规范：docs/003-design/009-资源树规范.md。
 
   ## S11 UI 约定
 
@@ -128,7 +128,7 @@ const workbenchRef = ref<InstanceType<typeof AdrWorkbench> | null>(null)
  * 弹出式专注详情（后端 effect 的 `detail` 声明）。
  *
  * 地址形态与地址页相同（父目录 + `?select=`），但不写浏览器地址：底层页面保持
- * 挂载，所以关闭弹层后选中态、列表位置与正在进行的会话都不受影响。这正是
+ * 挂载，所以关闭弹层后选中态、列表位置与正在进行的智能体都不受影响。这正是
  * 「进入子页再返回」丢选中的反面——返回只是收起弹层。
  */
 const detailPopup = ref<{ addr: string; select: string | null } | null>(null)
@@ -209,7 +209,7 @@ async function closeDetailPopup() {
  * 没有来源页可返，并不是用户「进入子页面」；此时左上角必须空着。
  * `history.state.back` 非空才是 push 进来的证据。
  *
- * 另一个条件是**地址深过一级类别页**：左栏切类别（会话 → 模型）走的是 push，
+ * 另一个条件是**地址深过一级类别页**：左栏切类别（智能体 → 模型）走的是 push，
  * 天然有来源，但那是平级切换，不是钻入；`/<挂载名>` 一律不显示返回键。
  * 判据本体在 `schemas/adrAddress.shouldShowBack`，这里只喂路由与历史状态。
  *

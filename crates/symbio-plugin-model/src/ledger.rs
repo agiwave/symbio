@@ -1,6 +1,6 @@
 //! 本插件写的那两本账：`response{port=model}` 自带的 `usage` / `spend`。
 //!
-//! ## 为什么这两本账住 model 而不是读它的会话
+//! ## 为什么这两本账住 model 而不是读它的智能体
 //!
 //! 数据的**折叠跟着它的写方走**，出口跟着 `slot` 收。这条不是偏好，
 //! 是义务环判据的推论：一个元素若「读 A 写的载荷、在自己的插件里折成读数」，
@@ -10,8 +10,8 @@
 //! （`usage` / `spend` 不是任何 `FactDecl` 的字段，`reads` 查不出来）。
 //!
 //! 搬迁前：`model` 写载荷、`model` 的债行声明「进台账」（`accounts_usage` /
-//! `accounts_spend` 两枚章）、**会话**折账、会话的 `stats` 出列。一件事两个插件分持。
-//! 搬迁后四段全在本插件；会话的出口按 `slot` 收，本文件改动与它无关。
+//! `accounts_spend` 两枚章）、**智能体**折账、智能体的 `stats` 出列。一件事两个插件分持。
+//! 搬迁后四段全在本插件；智能体的出口按 `slot` 收，本文件改动与它无关。
 //!
 //! ## 为什么是视图而不是新事实
 //!
@@ -23,7 +23,7 @@
 //!
 //! `usage` 缺席（provider 没给）与 `usage: { input: 0 }`（真测到 0）是两件事。
 //! 本视图只累计**带 `usage` 键**的应答，`measured` 数的是它们——于是
-//! 「本会话没有任何一次实测」读成 `measured: 0` + 三个零，与「每次都是零 token」
+//! 「本智能体没有任何一次实测」读成 `measured: 0` + 三个零，与「每次都是零 token」
 //! 由 `measured` 分辨。补 0 会把前者读成后者。
 //!
 //! ## 钱与 token 为什么两列
@@ -244,7 +244,7 @@ pub(crate) const VIEWS: &[ViewDecl] = &[
     },
 ];
 
-// 会话读数的两列：`usage` 与 `spend`。空形状住在 owner（本文件），读方不替它猜。
+// 智能体读数的两列：`usage` 与 `spend`。空形状住在 owner（本文件），读方不替它猜。
 symbio_plugin_api::submit_reports!([
     ReportDecl {
         owner: "model",

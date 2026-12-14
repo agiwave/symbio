@@ -1,6 +1,6 @@
 //! `StdioProvider` —— `kind = stdio` 模型 provider 的进程内直调（DE-066）。
 //!
-//! 翻译契约：会话消息拍平成 prompt → 按家族旗标拉起 CLI → stdout 逐行即增量 →
+//! 翻译契约：智能体消息拍平成 prompt → 按家族旗标拉起 CLI → stdout 逐行即增量 →
 //! 合成 OpenAI Chat 形状的 SSE 帧 → 经与 `http` 型**同一条** [`parse_sse_chunks`]
 //! 管道落帧与累积（终答事实、流式帧、中止与空闲超时语义全部同源）。
 //!
@@ -12,10 +12,10 @@
 //! - **流式**（[`round_trip`]）：spawn → 逐行合成帧 → 退出码落账。纪律与 MCP
 //!   stdio 同族：`kill_on_drop(true)`、超时即杀、中止即杀、Windows 不弹控制台窗口。
 //!
-//! 会话续谈**不落文件**：执行体从 `model.cli_session` 事实读回上一轮会话 id
-//! （经 [`RoundRuntime::cli_session`] 传入），成功轮把本轮会话 id 写回
+//! CLI 会话续谈**不落文件**：执行体从 `model.cli_session` 事实读回上一轮 CLI 会话 id
+//! （经 [`RoundRuntime::cli_session`] 传入），成功轮把本轮 CLI 会话 id 写回
 //! [`RoundOutput::cli_session`] 由执行体落事实（DE-066 §3.1）。工作目录同属
-//! 会话事实（`agent.config` 的 `workdir`），不在 provider 配置里。
+//! 智能体事实（`agent.config` 的 `workdir`），不在 provider 配置里。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ pub(crate) const CLI_FAMILY_QODER: &str = "qoder";
 /// CLI 家族：CodeBuddy。无系统提示词旗标（并入 prompt）。
 pub(crate) const CLI_FAMILY_CODEBUDDY: &str = "codebuddy";
 /// CLI 家族：通用命令行——可执行文件 + 附加参数原样执行，stdout 即应答，
-/// 不塞任何家族旗标（含会话旗标）。
+/// 不塞任何家族旗标（含智能体旗标）。
 pub(crate) const CLI_FAMILY_GENERIC: &str = "generic";
 
 /// prompt 走位置参数的长度上限；超过改走 stdin。
@@ -55,7 +55,7 @@ const STDERR_TAIL_LIMIT: usize = 4096;
 /// 帧通道容量：CLI 逐行产出快于解析消费时在此缓冲，满则背压到子进程写侧。
 const FRAME_CHANNEL_CAPACITY: usize = 64;
 
-/// 会话计划：首轮自选 id（`--session-id`），后续轮续谈（`-r`）。
+/// CLI 会话计划：首轮自选 id（`--session-id`），后续轮续谈（`-r`）。
 #[derive(Debug, Clone)]
 enum SessionPlan {
     New(String),
@@ -199,7 +199,7 @@ fn build_argv(
         }
         _ => {}
     }
-    // 会话旗标只属于认识它们的家族：generic 是「可执行文件 + 附加参数原样执行」，
+    // 智能体旗标只属于认识它们的家族：generic 是「可执行文件 + 附加参数原样执行」，
     // 塞一个 `--session-id` 进去只会被陌生 CLI 当成非法选项。
     if cfg.cli_family.trim() != CLI_FAMILY_GENERIC {
         match plan {
@@ -462,7 +462,7 @@ impl ModelProvider for StdioProvider {
         // 拍平器不读它们。
         let body = protocol.prepare_request(&self.cfg, system_prompt, messages, tools, aliases);
         let flat = flatten_request(&body);
-        // ③ 会话计划：有上一轮会话 id ⇒ 续谈；没有 ⇒ 首轮自选（uuid v4）。
+        // ③ 智能体计划：有上一轮智能体 id ⇒ 续谈；没有 ⇒ 首轮自选（uuid v4）。
         // 失效标记（执行体落的空 `session_id`）在装配侧已折成 `None`。
         let plan = match runtime.cli_session.as_deref().map(str::trim) {
             Some(id) if !id.is_empty() => SessionPlan::Resume(id.to_string()),
@@ -501,7 +501,7 @@ impl ModelProvider for StdioProvider {
         let argv = build_argv(&self.cfg, &plan, &flat, prompt_in_argv);
         let mut command = tokio::process::Command::new(&executable);
         command.args(&argv);
-        // 工作目录属于会话（`agent.config` 的 `workdir`），不属于模型配置；
+        // 工作目录属于智能体（`agent.config` 的 `workdir`），不属于模型配置；
         // 缺席 ⇒ 不设置（继承宿主 cwd）。
         if let Some(workdir) = runtime
             .workdir
@@ -515,7 +515,7 @@ impl ModelProvider for StdioProvider {
         }
         command.kill_on_drop(true);
         // 桌面代理运行时会给进程环境注入 QODER_AGENT_SDK_ENTRYPOINT；qoderclicn
-        // 见到它就按 SDK worker 会话入口校验旗标并拒绝 text 模式调用（2026-12 实测）。
+        // 见到它就按 SDK worker 智能体入口校验旗标并拒绝 text 模式调用（2026-12 实测）。
         // 子进程不需要那个语义，剥掉。
         command.env_remove("QODER_AGENT_SDK_ENTRYPOINT");
         command.stdin(if prompt_in_argv {

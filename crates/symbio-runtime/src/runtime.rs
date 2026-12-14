@@ -89,7 +89,7 @@ fn worker_reply_to_payload(reply: PluginMessageWire) -> Result<PluginPayload, St
         .map_err(|error| error.to_string())?
     {
         PluginPayloadWire::Data(value) => Ok(PluginPayload::new(&value)),
-        PluginPayloadWire::Connection(_) => Err("worker 不应返回跨进程会话通道".to_string()),
+        PluginPayloadWire::Connection(_) => Err("worker 不应返回跨进程智能体通道".to_string()),
     }
 }
 
@@ -108,7 +108,7 @@ impl InvokeDispatcher for RuntimeDispatcher {
             .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
-        // 外部 Model 只走两条路：带地址段的资源调用，或 worker 会话路由。
+        // 外部 Model 只走两条路：带地址段的资源调用，或 worker 智能体路由。
         if caller == VdfsCaller::Model
             && !is_resource_addr_call(path)
             && !is_worker_agent_route(path)
@@ -122,7 +122,7 @@ impl InvokeDispatcher for RuntimeDispatcher {
 impl RuntimeHost {
     pub async fn create(root_factory: Arc<dyn RootFactory>) -> Result<Arc<Self>, String> {
         // gateway 入站在插件树构造期就会异步监听；分发桥必须先占位，否则窗口期进来的
-        // 会话写请求会落到还没有 worker 语义的控制面树上。
+        // 智能体写请求会落到还没有 worker 语义的控制面树上。
         let dispatcher = Arc::new(RuntimeDispatcher {
             host: OnceLock::new(),
         });
@@ -208,7 +208,7 @@ impl RuntimeHost {
             message.metadata.as_object(),
         ));
         // 入站身份：线路 metadata 只声明智能体地址（`agent_adr`），kernel 不再
-        // 认识会话键与部署身份（见 V-003）。
+        // 认识智能体键与部署身份（见 V-003）。
         symbio_providers::adopt_inbound_agent(context.as_ref());
         attach_vdfs_protected_roots(context.as_ref(), &self.homedir.read().await);
         context.set(VDFS_CALLER, caller);
@@ -268,7 +268,7 @@ impl RuntimeHost {
             .map_err(|e| e.to_string())?
         {
             PluginPayload::Agent(channel) => Ok(channel),
-            _ => Err("event_bus/subscribe 返回了非会话载荷".to_string()),
+            _ => Err("event_bus/subscribe 返回了非智能体载荷".to_string()),
         }
     }
 

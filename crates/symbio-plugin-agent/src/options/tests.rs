@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（`options/mod.rs` + 同级 `tests.rs`，见 `CONTRIBUTING.md`）：
 //! `mod.rs` 只保留生产代码，测试全部放本文件。
 //!
-//! 这里锁的是「会话自有 1 项（工作目录）」这份**声明**：字段 key（= 会话解析链读取
+//! 这里锁的是「智能体自有 1 项（工作目录）」这份**声明**：字段 key（= 智能体解析链读取
 //! 的 metadata 键）、号段顺序（= UI 顺序）、以及字段的 widget 与锁定/缺省语义。
 //! 安全选项（原 risk_level / mode）已随裁决 B 纳入沙箱档案，由 sandbox 插件贡献。
 
@@ -38,12 +38,12 @@ fn agent_option_fields_declare_the_option_bar_in_order() {
     );
 }
 
-/// 字段 key 就是**契约**：会话解析链（orchestrator / tool_executor）按这几个键
+/// 字段 key 就是**契约**：智能体解析链（orchestrator / tool_executor）按这几个键
 /// 从 `agent.metadata` 回退取值。改 key = 静默失效（选项能选、能存，但没人读），
 /// 故在这里钉死。
 ///
 /// 心跳字段不在这张表里：它随调度搬进了独立的心跳调度插件，那个键的**读方**是
-/// 心跳插件（设置工具与调度器）而不是会话解析链，因此本插件不再声明它。
+/// 心跳插件（设置工具与调度器）而不是智能体解析链，因此本插件不再声明它。
 #[test]
 fn field_keys_are_the_metadata_keys_the_parsers_read() {
     let keys: BTreeSet<String> = plugin()
@@ -60,11 +60,11 @@ fn field_keys_are_the_metadata_keys_the_parsers_read() {
 
 /// 工作目录的锁定条件是**声明**（不是 Rust 算出来的布尔）：
 /// 已绑定目录**且**已有对话历史 ⇒ 禁用。两个条件缺一不可——
-/// 只看「有历史」会把「有历史但从未绑定目录」的会话也锁上。
+/// 只看「有历史」会把「有历史但从未绑定目录」的智能体也锁上。
 ///
 /// 「有历史」用 `truthy` 而不是 `not_equals: 0`：草稿节点没有 `message_count`
 /// 这个键，`truthy` 对缺席键求值为 false（可自由选择），`not_equals: 0` 求值为
-/// true——那会让新建会话一上来就锁死工作目录。
+/// true——那会让新建智能体一上来就锁死工作目录。
 #[test]
 fn workdir_locks_only_when_bound_and_has_history() {
     let f = workdir_field();
@@ -88,8 +88,8 @@ fn workdir_locks_only_when_bound_and_has_history() {
     );
 }
 
-/// 定义与会话无关：同一份声明算两次逐字节相同（`default` 表示后端缺省回落，
-/// 而不是「当前值」——这正是新形态能同时服务草稿态与已落盘会话的原因）。
+/// 定义与智能体无关：同一份声明算两次逐字节相同（`default` 表示后端缺省回落，
+/// 而不是「当前值」——这正是新形态能同时服务草稿态与已落盘智能体的原因）。
 #[tokio::test]
 async fn option_definition_is_agent_independent() {
     let p = plugin();
@@ -99,7 +99,7 @@ async fn option_definition_is_agent_independent() {
     assert_eq!(a["binding"], json!("option"));
 }
 
-/// 未装配容器 ⇒ 收集不到任何贡献方（会话自己也走同一次广播），定义退化为
+/// 未装配容器 ⇒ 收集不到任何贡献方（智能体自己也走同一次广播），定义退化为
 /// **空字段表**——但定义本身不缺席：缺席会让前端把「草稿态」误当成「没有选项」。
 #[tokio::test]
 async fn option_definition_without_container_degrades_to_empty() {
@@ -110,9 +110,9 @@ async fn option_definition_without_container_degrades_to_empty() {
     assert!(def.sections[0].fields.is_empty());
 }
 
-/// 会话作为**贡献方**：命中 `available_options` 时把字段注册进收集器。
+/// 智能体作为**贡献方**：命中 `available_options` 时把字段注册进收集器。
 ///
-/// 这是「会话自有工作目录」在生产路径上的唯一注册点——漏注册的表现是选项栏少了
+/// 这是「智能体自有工作目录」在生产路径上的唯一注册点——漏注册的表现是选项栏少了
 /// 一项，而不会有任何编译错误。安全选项（沙箱）由 sandbox 插件走同一广播贡献。
 #[tokio::test]
 async fn agent_contributes_option_fields_to_the_visitor() {

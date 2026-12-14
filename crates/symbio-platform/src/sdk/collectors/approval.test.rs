@@ -160,18 +160,23 @@ fn explicit_sandbox_selection_without_a_handle_fails_closed() {
     assert!(!tool.executed.load(Ordering::SeqCst));
 }
 
-fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, session: &str) {
+fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, agent_id: &str) {
     ctx.set(TOOL_CALL_ID, call_id.to_string());
     // 智能体地址按部署形态拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
     // 「只有地址、无视图」的绑定。段名由夹具自带，不借用生产常量——借用会制造
     // 「那个 crate 恰好被链接」的隐形前提。
-    let addr =
-        crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, &format!("agent/{session}"));
+    let addr = crate::sdk::vdfs::join_addr(
+        crate::kernel::vdfs::VAP_SCHEME,
+        &format!("agent/{agent_id}"),
+    );
     ctx.set(AGENT_KEY, AgentHome::with_work(addr, None, None));
     // 主体地址同一处给：绑定比较读的是主体格（`AGENT_PRINCIPAL`），不是地址段。
     ctx.set(
         crate::sdk::keys::AGENT_PRINCIPAL,
-        crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, &format!("agent/{session}")),
+        crate::sdk::vdfs::join_addr(
+            crate::kernel::vdfs::VAP_SCHEME,
+            &format!("agent/{agent_id}"),
+        ),
     );
 }
 
@@ -418,7 +423,7 @@ fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
             PolicyBinding::new(crate::vap_addr!("sandbox/default"), 6),
         ),
     ];
-    for (call_id, granted_tool, args, session, binding) in cases {
+    for (call_id, granted_tool, args, agent_id, binding) in cases {
         let (c, _) = ctx_with_sandbox(SandboxDecision {
             permitted: true,
             profile_version: 7,
@@ -429,7 +434,7 @@ fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
             call_id,
             granted_tool,
             &original,
-            Some(session.into()),
+            Some(agent_id.into()),
             Some(binding.clone()),
             Duration::from_secs(60),
         )
@@ -442,7 +447,7 @@ fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
                 &args,
             )
             .is_some(),
-            "grant 绑定变化必须失效: call={call_id}, tool={granted_tool}, agent={session}, binding={binding:?}"
+            "grant 绑定变化必须失效: call={call_id}, tool={granted_tool}, agent={agent_id}, binding={binding:?}"
         );
     }
 }
@@ -573,7 +578,7 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
     assert_eq!(sandbox.decide_calls.load(Ordering::SeqCst), 1);
 }
 
-/// 会话阈值 `high` 抬高 ⇒ High 风险也放行（`>` 是严格大于）。
+/// 智能体阈值 `high` 抬高 ⇒ High 风险也放行（`>` 是严格大于）。
 #[test]
 fn agent_threshold_high_allows_high_risk_tool() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
@@ -588,7 +593,7 @@ fn agent_threshold_high_allows_high_risk_tool() {
     .is_none());
 }
 
-/// 会话阈值 `low` 降低 ⇒ Medium 风险也要审批（新阈值生效即改变行为——本 ADR 覆盖点）。
+/// 智能体阈值 `low` 降低 ⇒ Medium 风险也要审批（新阈值生效即改变行为——本 ADR 覆盖点）。
 #[test]
 fn agent_threshold_low_gates_medium_risk_tool() {
     let tool = StubTool::new("write_file", CapabilityRiskLevel::Medium);
@@ -654,7 +659,7 @@ fn dynamic_risk_from_risk_fn_is_what_gate_uses() {
 
 /// **第三档「永久放行」**：该工具的授权上限放行，且只对该工具生效。
 ///
-/// 与会话阈值两格对照：阈值是全局的，授权是逐工具的——一个把授权当成
+/// 与智能体阈值两格对照：阈值是全局的，授权是逐工具的——一个把授权当成
 /// 第二个全局阈值的实现能过前半格，却会让另一个工具同档调用也放行。
 #[test]
 fn per_tool_grant_ceiling_allows_only_that_tool() {
@@ -955,7 +960,7 @@ async fn auto_agent_denies_instead_of_producing_a_card_for_interactive_policy() 
     assert_eq!(
         result_of(&out)["failure_kind"].as_str(),
         Some(failure_kind::PERMISSION_DENIED),
-        "无人值守会话不得产出无人可批的确认卡"
+        "无人值守智能体不得产出无人可批的确认卡"
     );
     assert!(result_of(&out)["prompt"].is_null());
     assert!(!tool.executed.load(std::sync::atomic::Ordering::SeqCst));

@@ -1,7 +1,7 @@
-//! 会话的**磁盘布局**：目录寻址 + 两种落盘形状 + 同步读件（实现段之三）。
+//! 智能体的**磁盘布局**：目录寻址 + 两种落盘形状 + 同步读件（实现段之三）。
 //!
 //! 分在这里的判据是「这一段错了谁会红」：本文件出错，红的是**目录与文件本身**——
-//! 会话读不出来、整份写坏（并发交错）、清单少一项、子智能体寻不到址。
+//! 智能体读不出来、整份写坏（并发交错）、清单少一项、子智能体寻不到址。
 //! 全是自由函数、不需要 `&self`：「哪一段依赖实例状态」因此在名字上一眼可辨
 //! （`AgentStore::agent_dir` 需要，`dir_for` 不需要）。
 //!
@@ -12,31 +12,31 @@
 //! ## 形状
 //!
 //! ```text
-//! 顶层会话：`<根>/<safe_id>/agent.json`     ← 元数据 + 清单投影（小）
+//! 顶层智能体：`<根>/<safe_id>/agent.json`     ← 元数据 + 清单投影（小）
 //!           `<根>/<safe_id>/v2-events.wal`    ← 消息事实源
 //! 消息压缩存档：`<根>/<safe_id>/messages/msg_*.txt`
 //! ```
 //!
 //! ## 为什么元数据与消息要分两个文件
 //!
-//! 清单只读 `agent.json`，其大小与会话聊了多久**无关**；消息正文只在真要取转写时
+//! 清单只读 `agent.json`，其大小与智能体聊了多久**无关**；消息正文只在真要取转写时
 //! 从 WAL 重建。代价是清单字段（标题 / 条数 / 摘要 / 标签）不能现算，必须在 `save`
 //! 时算好落盘——它们是**投影**（[`super::types::AgentSummary`]），可重算，不是第二份
 //! 真相。性能取舍见 `../docs/106-perf.md`。
 
-//! ## 子智能体嵌套存储（机制约定，见 ../../../../../docs/003-design/009-VDFS规范.md）
+//! ## 子智能体嵌套存储（机制约定，见 ../../../../../docs/003-design/009-资源树规范.md）
 //!
-//! 会话可派生子智能体：子智能体不是顶层平级条目，而是存放在父会话目录内的
+//! 智能体可派生子智能体：子智能体不是顶层平级条目，而是存放在父智能体目录内的
 //! `agents/` 子目录——`<根>/<safe(父)>/agents/<safe(子)>/`。
 //!
 //! 归属声明与路由规则（调用方无感知）：
 //! - **归属声明**：`metadata.parent_agent_adr`（父智能体地址）。save 时据此
-//!   路由到嵌套目录（无该元数据 = 顶层会话）；
-//! - **load / delete / agent_dir**：先查顶层，未命中则扫描各会话目录的
+//!   路由到嵌套目录（无该元数据 = 顶层智能体）；
+//! - **load / delete / agent_dir**：先查顶层，未命中则扫描各智能体目录的
 //!   `agents/<id>/`（子智能体可凭自身 id 直接寻址）；
 //! - **list_agents_window**：只列顶层（子智能体不出现在顶层清单）；
 //!   子智能体清单走 [`AgentStore::list_sub_agents`]；
-//! - **级联删除**：删除父会话 = `remove_dir_all(父目录)`，子智能体随之删除。
+//! - **级联删除**：删除父智能体 = `remove_dir_all(父目录)`，子智能体随之删除。
 //!
 //! 子智能体 id 由系统生成，与顶层 id 同一格式约束。
 
@@ -91,7 +91,7 @@ pub(super) struct AgentMetaFile {
     context: Option<serde_json::Value>,
     #[serde(default)]
     has_first_exchange: bool,
-    /// 会话**地址**（`<方案>://agent/<名>`）：部署域（worker / supervisor）经它把
+    /// 智能体**地址**（`<方案>://agent/<名>`）：部署域（worker / supervisor）经它把
     /// 目录定位与智能体身份对上——架构层不解析地址，这里由本插件写一次、部署侧只读。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent_adr: Option<String>,
@@ -165,14 +165,14 @@ pub(super) async fn atomic_write<T: Serialize>(
     value: &T,
 ) -> Result<(), PluginError> {
     let json = serde_json::to_string(value)
-        .map_err(|e| PluginError::InternalError(format!("序列化会话文件失败: {e}")))?;
+        .map_err(|e| PluginError::InternalError(format!("序列化智能体文件失败: {e}")))?;
     let tmp = tmp_path_for(target);
     tokio::fs::write(&tmp, json)
         .await
-        .map_err(|e| PluginError::InternalError(format!("写入会话临时文件失败: {e}")))?;
+        .map_err(|e| PluginError::InternalError(format!("写入智能体临时文件失败: {e}")))?;
     tokio::fs::rename(&tmp, target)
         .await
-        .map_err(|e| PluginError::InternalError(format!("替换会话文件失败: {e}")))
+        .map_err(|e| PluginError::InternalError(format!("替换智能体文件失败: {e}")))
 }
 
 /// 解析 agent.json 内容；存在尾部残留时截取首个完整 JSON 自愈
@@ -192,12 +192,12 @@ pub(super) fn parse_or_self_heal<T: serde::de::DeserializeOwned>(content: &str) 
     }
 }
 
-/// 读消息——**唯一来源是 `v2-events.wal`**（没有 WAL = 空会话）。
+/// 读消息——**唯一来源是 `v2-events.wal`**（没有 WAL = 空智能体）。
 pub(super) fn load_messages(dir: &Path) -> Vec<ChatNode> {
     rebuild_from_wal_dir(dir).unwrap_or_default()
 }
 
-/// 从 `<会话目录>/v2-events.wal` 重建消息列表。
+/// 从 `<智能体目录>/v2-events.wal` 重建消息列表。
 ///
 /// WAL 不在 / 打不开 ⇒ `None`。只读打开：读路径无写副作用。
 pub(super) fn rebuild_from_wal_dir(dir: &Path) -> Option<Vec<ChatNode>> {
@@ -224,7 +224,7 @@ pub(super) fn read_meta(dir: &Path) -> Option<AgentMetaFile> {
     parse_meta_content(&content)
 }
 
-/// 会话运行参数解析后的**结果值**。
+/// 智能体运行参数解析后的**结果值**。
 ///
 /// `sandbox_adr` 是前端选项栏呈现的唯一安全选项；`mode` / `risk_level` 是
 /// 内部/心跳路径与无沙箱装配的审批回退值，sandbox owner 投影的策略优先。
@@ -289,7 +289,7 @@ pub(crate) fn resolve_agent_params(
     }
 }
 
-/// 从会话目录解析运行参数（`req` 档为空：地址写入面不承载运行选项，metadata 是来源）。
+/// 从智能体目录解析运行参数（`req` 档为空：地址写入面不承载运行选项，metadata 是来源）。
 ///
 /// 与 [`read_workdir`] / [`read_principal_adr`] 同一读法：只读 `agent.json`。
 pub(super) fn read_agent_params(dir: &Path) -> AgentParams {
@@ -297,9 +297,9 @@ pub(super) fn read_agent_params(dir: &Path) -> AgentParams {
     resolve_agent_params(&agent_chat::Request::default(), &metadata)
 }
 
-/// 会话 metadata 里的工作目录（**只读 `agent.json`**，不碰消息）。
+/// 智能体 metadata 里的工作目录（**只读 `agent.json`**，不碰消息）。
 ///
-/// 驱动收口要把它带进工具上下文：`append` 本身不携带运行选项，而会话 metadata
+/// 驱动收口要把它带进工具上下文：`append` 本身不携带运行选项，而智能体 metadata
 /// 是 `workdir` 的唯一 owner。
 pub(super) fn read_workdir(dir: &Path) -> Option<String> {
     let meta = read_meta(dir)?;
@@ -309,7 +309,7 @@ pub(super) fn read_workdir(dir: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-/// 会话 metadata 里的 `principal_adr`——**会话主体地址的唯一来源**。
+/// 智能体 metadata 里的 `principal_adr`——**智能体主体地址的唯一来源**。
 ///
 /// 空值（未绑定主体）在这里就折成 `agent/main`：主体格的值必须是完整地址，
 /// 下游（驱动 ctx / 事实归属）只读不派生。`None` = metadata 读不到（调用方必须
@@ -327,18 +327,18 @@ pub(super) fn read_principal_adr(dir: &Path) -> Option<String> {
     )
 }
 
-/// 读整个会话目录 = 元数据 + 消息（同步；嵌套查找的 miss 路径用）。
+/// 读整个智能体目录 = 元数据 + 消息（同步；嵌套查找的 miss 路径用）。
 ///
 /// 消息同样以 WAL 为准（与 [`load_messages`] 同一条真源纪律），遗留读法是回落。
 pub(super) fn read_agent_dir(dir: &Path) -> Option<Agent> {
     let meta = read_meta(dir)?;
-    // 没有消息 = 空会话（不是「不存在」），别把「没有消息」当成「不存在」
+    // 没有消息 = 空智能体（不是「不存在」），别把「没有消息」当成「不存在」
     let messages = rebuild_from_wal_dir(dir).unwrap_or_default();
     Some(meta.into_agent(messages))
 }
 
 /// 嵌套查找：在任意深度父目录的 `agents/<safe_id>/` 中定位子智能体。
-/// 返回前核对元数据身份，避免安全段名碰撞把另一个会话当成目标。
+/// 返回前核对元数据身份，避免安全段名碰撞把另一个智能体当成目标。
 pub(super) fn find_nested_dir(base: &Path, agent_id: &str) -> Option<PathBuf> {
     fn walk(dir: &Path, agent_id: &str) -> Option<PathBuf> {
         let nested = dir.join(SUB_AGENTS_DIR);

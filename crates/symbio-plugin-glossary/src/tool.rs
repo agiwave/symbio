@@ -23,7 +23,7 @@ impl GlossaryTool {
     pub fn meta(&self) -> CapabilityMeta {
         CapabilityMeta {
             name: GLOSSARY_TOOL.to_string(),
-            description: "定义一个项目术语（term + definition）；定义落进本会话的事实源，后续轮次的上下文会带上当前的术语表。同一个术语再次定义会覆盖旧释义。".to_string(),
+            description: "定义一个项目术语（term + definition）；定义落进本智能体的事实源，后续轮次的上下文会带上当前的术语表。同一个术语再次定义会覆盖旧释义。".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {

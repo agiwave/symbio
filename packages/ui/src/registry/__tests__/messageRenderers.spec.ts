@@ -10,7 +10,7 @@
  * 全部删除——渲染器标识与五值一一对应（`typing` 占位走 `fallback`）。
  *
  * 反过来也断言兜底链：未登记形态必须落到 `fallback` 且**确实有组件**，
- * 保证「后端先行上线新 type、前端还是旧版」时会话流不空白。
+ * 保证「后端先行上线新 type、前端还是旧版」时智能体流不空白。
  */
 
 import { describe, expect, it } from 'vitest'

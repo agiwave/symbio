@@ -62,7 +62,7 @@ fn removed_msg(id: &str) -> cm::ChatNode {
     }
 }
 
-/// 一份会话转写（agent id 固定为 `s1`）。
+/// 一份智能体转写（agent id 固定为 `s1`）。
 ///
 /// 投递经 `EventBus::try_publish` 直投总线，本测试进程没有声明 event_bus 插件 ⇒
 /// 静默。因此**不观测投递出去的帧**，只断言内存图 / 帧号 / 在途号等不依赖投递的判据；
@@ -490,7 +490,7 @@ fn agent_state_change_lands_on_the_agent_leaf() {
     tr.apply(text_msg("a", NodeStatus::Completed, "你好"));
     let node = symbio_platform::kernel::vdfs::VdfsNode::file(
         "s1",
-        "会话",
+        "智能体",
         symbio_platform::kernel::vdfs::VdfsAccess::READ_WRITE,
     );
     tr.emit_agent_state(Some(node));
@@ -535,7 +535,7 @@ fn bind_progress_tracked(tr: &mut Transcript) -> std::sync::Arc<std::sync::atomi
     calls
 }
 
-/// **节流**：同一会话在 `PROGRESS_MIN_INTERVAL_MS` 内的多次消息帧只发一帧进度。
+/// **节流**：同一智能体在 `PROGRESS_MIN_INTERVAL_MS` 内的多次消息帧只发一帧进度。
 ///
 /// 这是流式进度帧的核心判据——没有它，流式每一帧都会给侧栏投一次「在动」，
 /// 几百帧的回复就是几百次白投。节流后整个流式窗口至多几帧。
@@ -575,7 +575,7 @@ fn progress_frames_are_throttled_within_the_interval() {
     );
 }
 
-/// **工作态是闸**：会话空闲时消息帧不再触发进度帧。
+/// **工作态是闸**：智能体空闲时消息帧不再触发进度帧。
 ///
 /// 空闲意味着本轮已收束，终态帧已把结局交代清楚，再投「在动」只会与终态打架。
 #[test]
@@ -743,7 +743,7 @@ fn inflight_seq_occupies_only_its_own_segment() {
     );
     assert!(InflightSeq::occupies(InflightSeq::BASE + 1));
 
-    // 存量会话被泄漏抬高的水位（旧号段 `1 << 40`）必须仍被判为**权威号**：
+    // 存量智能体被泄漏抬高的水位（旧号段 `1 << 40`）必须仍被判为**权威号**：
     // 它已经躺在存储里，边界再把它当在途号摘掉就等于改写既有消息的顺序锚点。
     // 这也是 `InflightSeq::BASE` 必须抬到 `1 << 50` 的原因。
     assert!(

@@ -145,7 +145,7 @@ struct Work {
     orphaned: Vec<DebtKey>,
 }
 
-/// 驱动本会话到没有可还的债、只剩在飞或只剩等外部事实（或明确告诉调用方跑不完）。
+/// 驱动本智能体到没有可还的债、只剩在飞或只剩等外部事实（或明确告诉调用方跑不完）。
 pub(crate) async fn drive(ctx: &dyn DriveCtx) -> RunReport {
     let mut dispatched = 0usize;
     let mut steps = 0usize;
@@ -339,7 +339,7 @@ fn plan(view: &FactView<'_>, source: &dyn DebtSource, rows: &[DebtRow], now_ms: 
         //
         // 切点由声明表回答（`Frozen::scan_bound`，装载期已钉住 `cost` 一致），不再由
         // 调用方手抄常数。取**尾部** `b` 条：事实账只追加，视图是「最近这段」的折叠，
-        // 窗口的语义就是最近的 `b` 条；反过来取头部会把窗口钉在会话开端，越跑越看不见
+        // 窗口的语义就是最近的 `b` 条；反过来取头部会把窗口钉在智能体开端，越跑越看不见
         // 新事实——同样是静默漏账，只是换了个方向。
         let events = match input.frozen.scan_bound() {
             Some(bound) if input.events.len() > bound => {
@@ -925,7 +925,7 @@ fn failure_payload(facts: &[Value], row: &DebtRow, class: PortErrorClass, why: &
     let mut payload = stamp_row(body, row);
     if let Some(map) = payload.as_object_mut() {
         map.insert("class".to_string(), json!(class_name(class)));
-        // 环侧读原因用 `reason`（notes 的 `reply_of` 与会话收束都读它）；执行体
+        // 环侧读原因用 `reason`（notes 的 `reply_of` 与智能体收束都读它）；执行体
         // 自带的 `why` 不覆盖，两个键同义并存。
         map.insert("reason".to_string(), json!(why));
         // 行归属：失败的诊断位——哪一行的动作没跑成。

@@ -64,7 +64,7 @@ impl AgentPlugin {
                 ))),
             },
             VdfsOp::Stat => match mid {
-                // 列表本身是个目录（`l` 位：可列，不参与树遍历——会话整体是叶子）。
+                // 列表本身是个目录（`l` 位：可列，不参与树遍历——智能体整体是叶子）。
                 // 只需存在性校验，不必取全量转写。
                 None => {
                     self.agent_of(id).await?;
@@ -89,7 +89,7 @@ impl AgentPlugin {
             VdfsOp::Write { content } => {
                 if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
                     return Err(VdfsError::Forbidden(
-                        "只有管理界面可以编辑会话转写".to_string(),
+                        "只有管理界面可以编辑智能体转写".to_string(),
                     ));
                 }
                 match mid {
@@ -403,7 +403,7 @@ impl AgentPlugin {
                         let msgs = self.transcript_of(id).await?;
                         let wire_id = wire_call_id_of(&msgs, mid)?;
                         // worker 重启后来源主体与 Agent 权限槽均为空；在答复落格前
-                        // 按本次可信请求和会话绑定重新准备，缺作用域时 fail closed。
+                        // 按本次可信请求和智能体绑定重新准备，缺作用域时 fail closed。
                         let source_principal = ctx
                             .get(symbio_platform::sdk::keys::SOURCE_PRINCIPAL)
                             .filter(|source| !source.trim().is_empty());

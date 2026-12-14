@@ -16,7 +16,7 @@
   - **只读房间**（访问位不含 `w`）只留纯导航动作：写类动作本会被后端拒绝，
     摆出来只是给用户一个必然失败的按钮。
 
-  与 `AdrAgentDetail` 是同一分工、同一判据——群聊与单人会话在这一层没有区别，
+  与 `AdrAgentDetail` 是同一分工、同一判据——群聊与单人智能体在这一层没有区别，
   差别只在渲染器背后那张面板（成员 / 消息来源不同）。
 -->
 <template>
@@ -56,7 +56,7 @@ const projected = computed(() => {
     (props.node.schema as DetailDefinition | undefined)?.actions,
     mechanismDetailValueOf(!isAdrDraft(props.node)),
   )
-  // 只读 ⇒ 只留纯导航动作（规则唯一实现在 `projectReadOnlyActions`，与会话渲染器
+  // 只读 ⇒ 只留纯导航动作（规则唯一实现在 `projectReadOnlyActions`，与智能体渲染器
   // 共用；各写一遍的后果是同一个只读节点在两种详情里给出两种能力）
   return adrAccessOf(props.node).write ? p : projectReadOnlyActions(p)
 })

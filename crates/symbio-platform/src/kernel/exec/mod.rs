@@ -16,7 +16,7 @@
 //!
 //! - [`ExecEventSink`]（出）：生产者只做两件事——`emit(ChatNode)`（消息图变更，
 //!   帧**就是一条消息**：`delta` 追加 / `content` 整条替换 / `status` 状态迁移）
-//!   与 `warn(Option<String>)`（会话级告警，落在智能体节点状态，不是消息帧）。
+//!   与 `warn(Option<String>)`（智能体级告警，落在智能体节点状态，不是消息帧）。
 //!   去哪由实现决定：进程内直连**转写唯一写入点**（零 serde），内部请求走
 //!   [`ExecEventSink::Null`]。
 //! - [`ExecAbortSignal`]（入）：把历史上三条并存的中止感知路径（显式 Abort 帧 /
@@ -30,8 +30,8 @@
 //!
 //! - 转写仍然只有**一个写入点**（[`ExecTranscriptWriter::apply`] 的实现体是
 //!   `Transcript::apply`），事件只是换了条路抵达它；
-//! - 告警仍是**会话级状态**（VDFS watch 域），走出口的 [`ExecEventSink::warn`]
-//!   通道分派到智能体节点、不进转写——消息帧与会话状态两个域不混流；
+//! - 告警仍是**智能体级状态**（VDFS watch 域），走出口的 [`ExecEventSink::warn`]
+//!   通道分派到智能体节点、不进转写——消息帧与智能体状态两个域不混流；
 //! - 中止只有一个置位入口 [`ExecAbortSignal::abort`]，读侧只有 [`ExecAbortSignal::is_aborted`]
 //!   与 [`ExecAbortSignal::cancelled`]——不再有第二条「标志位之外的中止来源」。
 
@@ -47,17 +47,17 @@ use tokio_util::sync::CancellationToken;
 ///
 /// 内核不认识 `Transcript`（它在 agent 插件里），因此只约定这个最小面；
 /// 生产实现是 agent 插件的 `TranscriptSink`——`apply` 内部调用
-/// `Transcript::apply`，`warn` 路由到会话状态出口。
+/// `Transcript::apply`，`warn` 路由到智能体状态出口。
 #[async_trait]
 pub trait ExecTranscriptWriter: Send + Sync + 'static {
-    /// 消费一条消息帧。实现体必须保证：同一会话内按调用顺序生效。
+    /// 消费一条消息帧。实现体必须保证：同一智能体内按调用顺序生效。
     async fn apply(&self, message: ChatNode);
 
-    /// 会话级告警（可恢复）：`Some(text)` 设置 / `None` 清除。
+    /// 智能体级告警（可恢复）：`Some(text)` 设置 / `None` 清除。
     ///
     /// 告警是**智能体节点状态**（VDFS watch 域），不是消息流上的帧——它与消息
     /// 分属两个域，所以不在 [`ExecTranscriptWriter::apply`] 的载荷里。默认实现忽略：
-    /// 不感知会话状态的出口（测试 / 转播桥）没有可落的去处。
+    /// 不感知智能体状态的出口（测试 / 转播桥）没有可落的去处。
     async fn warn(&self, _warning: Option<String>) {}
 }
 
@@ -152,7 +152,7 @@ impl ExecEventSink {
     /// 从请求上下文取出口；**缺席 ⇒ 静默**。
     ///
     /// 「有没有出口」由 `ctx` 承载（键 [`EVENT_SINK`]），不由调用形态决定：
-    /// 会话编排层在发起工具调用前写入，工具侧只读。于是同一个能力
+    /// 智能体编排层在发起工具调用前写入，工具侧只读。于是同一个能力
     /// 被 `route()` 直接调用时自然静默，**不需要为它造第二条代码路径**。
     pub fn of(ctx: &dyn PluginInvokeRequest) -> Self {
         ctx.get(EVENT_SINK).unwrap_or(ExecEventSink::Null)
@@ -194,13 +194,13 @@ impl ExecEventSink {
         }
     }
 
-    /// 会话级告警：**不是** `emit(…)` —— 告警是智能体节点状态，
+    /// 智能体级告警：**不是** `emit(…)` —— 告警是智能体节点状态，
     /// 与消息分属两个域。生产实现（`TranscriptSink`）路由到
     /// `emit_agent_state(Warning)`；静默出口忽略。
     pub async fn warn(&self, warning: Option<String>) {
         match self {
             ExecEventSink::Direct(writer, _) => writer.warn(warning).await,
-            // 桥面向「只发增量帧」的窄用途：不做会话级告警分派（与 `Null` 同义）。
+            // 桥面向「只发增量帧」的窄用途：不做智能体级告警分派（与 `Null` 同义）。
             // 需要告警的执行期走 `Direct`，不走桥。
             ExecEventSink::Filtered(..) => {}
             ExecEventSink::Null => {}
@@ -224,7 +224,7 @@ impl std::fmt::Debug for ExecEventSink {
 ///
 /// 收口前，执行期输入散在**两处、三种形态**：
 /// - `ModelProvider::round_trip` 写成**显式参数**（`sink` / `abort`）；
-/// - 工具执行体读**请求信封**（`ctx`）——出口、中止、参数、会话上下文
+/// - 工具执行体读**请求信封**（`ctx`）——出口、中止、参数、智能体上下文
 ///   （`WORKDIR` / `MODE` / `RISK_LEVEL`…）与路由键（`PLUGIN_PARENT` / `trace_id`）
 ///   混在同一个键值袋里，于是每个工具都得自己记住「我该读哪些键」。
 ///
@@ -295,7 +295,7 @@ impl std::fmt::Debug for ExecEnv {
 /// 2. **共享标志位轮询**：`Arc<AtomicBool>` 被外部置位——历史上这是**内部请求
 ///    （上下文压缩）唯一的中止感知路径**（压缩请求挂在静默哑通道上，rx 永无帧，
 ///    只有共享标志位会变）；
-/// 3. **通道取消**：`cancel_token` 被强制取消（消费循环超时兜底 / 会话销毁）。
+/// 3. **通道取消**：`cancel_token` 被强制取消（消费循环超时兜底 / 智能体销毁）。
 ///
 /// 三条路径的存在本身就是「一个通道承担两种职责」的产物。现在合并为一条：
 /// [`Self::abort`] 同时置位与唤醒，等待方只需 [`Self::cancelled`]，**无需轮询**
@@ -379,8 +379,8 @@ impl std::fmt::Debug for ExecAbortSignal {
 /// ## 为什么走 `ctx` 而不是给工具执行体加参数
 ///
 /// 工具执行体的入参是**请求信封**（`trace_id` / `payload`
-/// / 会话上下文），不是执行期上下文。出口与中止信号是**执行期**的，与「这次调用
-/// 从哪条路径来」无关：同一个 `shell` 能力既可能被会话编排层调用（有出口），
+/// / 智能体上下文），不是执行期上下文。出口与中止信号是**执行期**的，与「这次调用
+/// 从哪条路径来」无关：同一个 `shell` 能力既可能被智能体编排层调用（有出口），
 /// 也可能被 `route()` 直接调用（无出口 ⇒ 静默）。用 `ctx` 承载，缺席即静默，
 /// **不必为「有没有出口」造第二条调用路径**。
 ///

@@ -34,7 +34,7 @@
   向下递归的唯一入口仍是 `message/MessageChildren.vue`：它统一施加 `depth + 1`
   与「有渲染父」，因此「层级缩进」「工具返回识别」「正文直排」只有一个来源。
 
-  - `depth`：0 = 主会话根级；≥2 才施加缩进与引导竖线（depth=1 与根级头部左缘齐平）；
+  - `depth`：0 = 主智能体根级；≥2 才施加缩进与引导竖线（depth=1 与根级头部左缘齐平）；
   - `hasParent`：只用于算 `facets`（`toolResult` / `responseText`），是**结构事实**
     （作为子节点被渲染），不是父的形态——任何形态都可能当容器；
   - `parentFailed`：父节点已失败时，子节点不再重复渲染错误框。
@@ -96,7 +96,7 @@ import MessageChildren from './message/MessageChildren.vue'
 
 const props = defineProps<{
   node: ChatNode
-  /** 嵌套深度：0 = 主会话根级；>0 = 工具 / 子 agent 内部的子智能体流层级 */
+  /** 嵌套深度：0 = 主智能体根级；>0 = 工具 / 子 agent 内部的子智能体流层级 */
   depth?: number
   /** 是否作为子节点被渲染：参与 `facets` 推导（工具返回 / 正文直排）的结构事实 */
   hasParent?: boolean

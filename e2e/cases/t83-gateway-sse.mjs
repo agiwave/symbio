@@ -9,15 +9,15 @@ import './_selfrun.mjs';
 //
 // 1. 首条事件是 `event_bus` 的 `connected` 信封（订阅真的建立了）；
 // 2. 订阅期间 `event_bus/ping` 的订阅者数 +1（端点的清理责任因此有对照基线）；
-// 3. 订阅建立后创建会话，SSE 流上收到 `kind = "vdfs"` 且 `path` 落在该会话子树内
-//    （信封原样过，可以当会话实时面用）；
+// 3. 订阅建立后创建智能体，SSE 流上收到 `kind = "vdfs"` 且 `path` 落在该智能体子树内
+//    （信封原样过，可以当智能体实时面用）；
 // 4. 客户端断开后订阅者数回到基线（**不留下幽灵订阅**——这一条是本轮顺带修的缺口，
 //    没有它，调试连接每断一次就漏一个订阅者）。
 //
 // ## 边界：订阅即投递，不过滤 kind
 //
 // 与 WS 完全同构：`?agent_adr=` 既是可见范围声明，也是投递过滤口径。总线按
-// 作用域前缀投帧，**收不收得到会话流只取决于订阅地址**。因此本用例不需要任何
+// 作用域前缀投帧，**收不收得到智能体流只取决于订阅地址**。因此本用例不需要任何
 // 前置登记动作，也不按 `kind` 过滤。
 import {
   agentAdr, MockLlm,
@@ -161,14 +161,14 @@ export default defineCase(
         'SSE 订阅期间订阅者数应比基线多一',
       );
 
-      // ── ③ 创建会话：SSE 上应收到该子树的 vdfs 变更（订阅即投递，无需登记） ──
+      // ── ③ 创建智能体：SSE 上应收到该子树的 vdfs 变更（订阅即投递，无需登记） ──
       const created = await cli.actionInvoke(
         mount,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({ metadata: { risk_level: 'low' } }) } });
-      assertEq(created.status, 200, `创建会话的 vdfs/write 应成功（${created.status}）`);
+      assertEq(created.status, 200, `创建智能体的 vdfs/write 应成功（${created.status}）`);
       const aid = created.body?.data?.name;
-      assert(typeof aid === 'string' && aid.length > 0, '创建会话应回执会话名');
+      assert(typeof aid === 'string' && aid.length > 0, '创建智能体应回执智能体名');
 
       const change = await waitForEvent(
         (e) =>
@@ -176,13 +176,13 @@ export default defineCase(
           e?.data?.kind === 'vdfs' &&
           typeof e?.data?.data?.path === 'string' &&
           e.data.data.path.startsWith(vdfsAddr(mount, aid)),
-        `会话 ${aid} 的 vdfs 变更`,
+        `智能体 ${aid} 的 vdfs 变更`,
       );
       // 无载荷变更（`path` only）是合法形状：它表示「这个地址变了，回读」。
       // 因此这里只钉住信封与归属地址，不假设每条变更都带节点快照。
       assert(
         change.data.data.path.startsWith(vdfsAddr(mount, aid)),
-        `变更必须落在该会话子树内（实得 ${change.data.data.path}）`,
+        `变更必须落在该智能体子树内（实得 ${change.data.data.path}）`,
       );
 
       // ── ④ 断开：订阅者回落到基线（不留幽灵订阅） ──
@@ -200,7 +200,7 @@ export default defineCase(
 
       // 心跳注释行不是事件：它不得被当成 data 下发（空闲期只在测试里可能观察不到，
       // 这里只断言已收事件全部可解析——解析失败会在 parser 里抛出）。
-      assert(events.length >= 2, `应至少收到 connected 与会话变更两条事件（实得 ${events.length}）`);
+      assert(events.length >= 2, `应至少收到 connected 与智能体变更两条事件（实得 ${events.length}）`);
     } finally {
       cli.stop();
       llm.stop();

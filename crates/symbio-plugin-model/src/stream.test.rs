@@ -1,7 +1,7 @@
 //! [`parse_sse_stream`] 的流级守卫判据。
 //!
 //! 主判据：**单响应工具调用数上限**（`MAX_TOOL_CALLS_PER_RESPONSE`）。
-//! `6cf9520d` 号会话里模型在一条响应内流式输出了 56 个工具调用（同一次复读里 9 个调用
+//! `6cf9520d` 号智能体里模型在一条响应内流式输出了 56 个工具调用（同一次复读里 9 个调用
 //! 原样复读 6 遍），批执行器要等流结束才开工 ⇒ 60 余秒零结果，用户只能手动终止。
 //!
 //! 这组用例钉住**反馈语义**（整轮 `Err` 的旧方案已否决——模型必须能读到发生了
@@ -164,12 +164,12 @@ async fn a_healthy_multi_call_response_passes() {
 
 // ==================== 流中途断线的分类与重发判据 ====================
 //
-// 主判据：`c2a87a21` 号会话的形态——5 个工具跑完后，**后续**请求在流已建立之后被
+// 主判据：`c2a87a21` 号智能体的形态——5 个工具跑完后，**后续**请求在流已建立之后被
 // 上游网关掐断（`UND_ERR_SOCKET` / 502）。请求级重试（`http.rs`）只覆盖「响应头
-// 之前」，因此这一层必须自己给出「值得原样重发」的结论，否则整轮失败、会话停在
+// 之前」，因此这一层必须自己给出「值得原样重发」的结论，否则整轮失败、智能体停在
 // 错误态，用户只能手动重发。
 
-/// 会话 `c2a87a21` 里用户实际看到的错误体（原样）。
+/// 智能体 `c2a87a21` 里用户实际看到的错误体（原样）。
 const GATEWAY_STREAM_ERROR: &str = r#"{"code":"streaming_error","details":{"cause":"SocketError: other side closed (code: UND_ERR_SOCKET)","errorCode":"UND_ERR_SOCKET","errorName":"TypeError","statusCode":502,"statusText":"Upstream Stream Terminated"},"message":"Upstream stream terminated unexpectedly before completion","param":null,"responseText":"\n\n","type":"gateway_error"}"#;
 
 /// 网关的流中途断线必须判为**瞬时**（调用方据此原样重发），而不是整轮失败。
@@ -178,7 +178,7 @@ fn gateway_stream_termination_is_classified_transient() {
     let f = classify_stream_error(GATEWAY_STREAM_ERROR);
     assert!(
         f.transient,
-        "上游流中途终止必须判为瞬时——否则会话停在错误态，用户只能手动重发"
+        "上游流中途终止必须判为瞬时——否则智能体停在错误态，用户只能手动重发"
     );
 }
 

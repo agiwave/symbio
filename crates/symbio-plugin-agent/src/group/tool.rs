@@ -5,7 +5,7 @@
 //! 字段），本工具只是「智能体这一种发言者」的适配层。
 //!
 //! **目标地址是中性参数 `target_adr`**，不由参数名暗示容器：容器本来就由地址形状
-//! 决定（[DE-063-消息投递](../../../../docs/003-design/063-消息投递.md) §2）。作者身份来自会话归属，不从模型参数读取——模型
+//! 决定（[DE-063-消息投递](../../../../docs/003-design/063-消息投递.md) §2）。作者身份来自智能体归属，不从模型参数读取——模型
 //! 不能自报成别人。
 
 use super::round::CHAT_ROOM_ADR;
@@ -81,7 +81,7 @@ impl PostMessageTool {
                 "required": ["text"]
             }),
             category: Some(CapabilityCategory::Chat),
-            // 发言是普通会话行为；默认 Medium 会让每次自动回复都停在审批闸门前。
+            // 发言是普通智能体行为；默认 Medium 会让每次自动回复都停在审批闸门前。
             risk: Some(CapabilityRiskLevel::Low),
             behaviors: &[END_TURN_AFTER_SUCCESS],
             ..Default::default()
@@ -160,10 +160,10 @@ impl PostMessageTool {
             }));
         }
         let (mentions, quote) = room_fields(&args)?;
-        // 发言者只能来自会话归属：模型参数里没有这一项。群聊轮取本轮成员地址，
-        // 其它轮取本会话的智能体地址——两者同值（`member_adr(id)` 就是
+        // 发言者只能来自智能体归属：模型参数里没有这一项。群聊轮取本轮成员地址，
+        // 其它轮取本智能体的智能体地址——两者同值（`member_adr(id)` 就是
         // `agent_adr(id)`，与房间无关），所以这不是放宽信任面。
-        let author = session_author(&ctx);
+        let author = agent_author(&ctx);
         if author.is_empty() {
             return Err(PluginError::ValidationError(
                 "缺少调用者身份，无法确定发言者".to_string(),
@@ -229,11 +229,11 @@ fn room_fields(args: &Value) -> Result<(Vec<String>, Option<String>), PluginErro
     Ok((mentions, quote))
 }
 
-/// 作者地址：会话归属优先，群聊轮的本轮成员地址兜底。
-fn session_author(ctx: &Arc<dyn PluginInvokeRequest>) -> String {
-    let from_session = crate::identity::agent_adr_of_ctx(ctx.as_ref());
-    if !from_session.is_empty() {
-        return from_session;
+/// 作者地址：智能体归属优先，群聊轮的本轮成员地址兜底。
+fn agent_author(ctx: &Arc<dyn PluginInvokeRequest>) -> String {
+    let from_agent = crate::identity::agent_adr_of_ctx(ctx.as_ref());
+    if !from_agent.is_empty() {
+        return from_agent;
     }
     ctx.get(super::round::CHAT_MEMBER_ADR).unwrap_or_default()
 }

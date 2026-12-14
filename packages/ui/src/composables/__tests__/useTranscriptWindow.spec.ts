@@ -1,7 +1,7 @@
 /**
- * useTranscriptWindow — 会话流渲染窗口单测
+ * useTranscriptWindow — 智能体流渲染窗口单测
  *
- * 这个模块存在的唯一理由是「打开一个几千条历史的会话时，别一次性铺几千棵子树」。
+ * 这个模块存在的唯一理由是「打开一个几千条历史的智能体时，别一次性铺几千棵子树」。
  * 它不碰数据（转写仍在 store），只决定一帧交出哪些根节点，所以判据全是**形状**判据：
  *
  * 1. **锚定发生在数据到位那一刻**。面板挂载时转写常常还是空的；如果按「此刻 0 条 ⇒
@@ -49,7 +49,7 @@ describe('useTranscriptWindow — 首屏锚定', () => {
   })
 
   it('★ K 是条下限而不是上限：一条都没铺出来时也要铺 1 条（窗口不能空转）', () => {
-    // initialRendered 来自按会话的记忆，被写坏成 0 也要有一个可读的首屏
+    // initialRendered 来自按智能体的记忆，被写坏成 0 也要有一个可读的首屏
     const win = useTranscriptWindow(ref(roots(10)), 0)
     expect(win.renderedRoots.value).toHaveLength(1)
   })
@@ -118,7 +118,7 @@ describe('useTranscriptWindow — 显示更早', () => {
   })
 })
 
-describe('useTranscriptWindow — 按会话还原窗口', () => {
+describe('useTranscriptWindow — 按智能体还原窗口', () => {
   it('传回上次铺出来的条数 ⇒ 首屏就按那个量铺（配得上记下的离底距离）', () => {
     const win = useTranscriptWindow(ref(roots(300)), 120)
     expect(win.renderedRoots.value).toHaveLength(120)

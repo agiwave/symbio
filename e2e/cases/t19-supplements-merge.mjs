@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T19 补充整合（G-A）：会话运行中连发的多条补充被**抽干并合并成一条**用户消息，
+// T19 补充整合（G-A）：智能体运行中连发的多条补充被**抽干并合并成一条**用户消息，
 // 作为**同一轮**的输入被整体处理——而不是"一条消息 = 一轮"。
 //
 // ## 钉的是哪条不变量
@@ -72,9 +72,9 @@ const JOINER = '\n\n';
 const userTexts = (msgs) => msgs.filter((m) => msgRoleOf(m) === 'user').map(textOf);
 
 /**
- * 起一个长驻 CLI + 会话，并给出"往收件箱写一条"的入口。
+ * 起一个长驻 CLI + 智能体，并给出"往收件箱写一条"的入口。
  *
- * 会话必须先建出来：收件箱是**智能体内部的集合**，会话不在就没有它可写
+ * 智能体必须先建出来：收件箱是**智能体内部的集合**，智能体不在就没有它可写
  * （与 T15 / T16 同一手法）。
  */
 async function openAgent(cli, { aid, workdir }) {
@@ -89,7 +89,7 @@ async function openAgent(cli, { aid, workdir }) {
     { content: { create: true, text: JSON.stringify({
       metadata: { workdir, mode: 'auto', risk_level: 'medium' },
     }) } });
-  assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+  assertEq(created.status, 200, `创建智能体（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
   /** 写一条补充进收件箱，返回它的**条目名**（= 消息 id：地址末段即身份） */
   const write = async (text) => {
@@ -195,7 +195,7 @@ export default defineCase(
       });
       // 等合并后的那一轮**真的跑完**——判据必须是**请求数**，不能是节点总数。
       //
-      // 一轮在会话消息集合里是 **3 个节点**（user + turn 容器 + 正文子节点，
+      // 一轮在智能体消息集合里是 **3 个节点**（user + turn 容器 + 正文子节点，
       // 对话面关掉时没有根级首响），所以 `length >= 4` 会在"第二轮刚起头、请求还没
       // 发出"时成立；紧接着数请求就会读到 `baseA + 1`。**等一个确定的量，别等节点数**：
       // 请求在到达 mock 时即记录，`reqCount` 是这里唯一"收尾即成立"的判据。

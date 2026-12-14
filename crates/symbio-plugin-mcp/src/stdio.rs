@@ -14,7 +14,7 @@
 //!    自然跑新配置，不需要失效协议；复用则要回答「什么时候重启、谁负责」。
 //! 3. **故障隔离**：server 崩溃、卡死或写出半行 JSON 只影响本次调用（超时 +
 //!    强制回收）；长连接要额外承担重连、心跳、僵尸进程与半开管道。
-//! 4. **调用间无状态**：MCP over stdio 的会话就是一对 stdin/stdout；
+//! 4. **调用间无状态**：MCP over stdio 的一次通信就是一对 stdin/stdout；
 //!    `initialize → notifications/initialized → tools/call` 一次性完成，
 //!    没有必须跨调用保留的协议状态。
 //!

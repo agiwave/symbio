@@ -12,17 +12,17 @@ import './_selfrun.mjs';
 // | 领域事实 | `submit_declarations!`（`Domain × Opened`） | 工具轮结束后 `glossary.defined` 真的落格 |
 // | 效果 | `submit_behavior!` + `CapabilityMeta.behaviors` | 下一轮上下文里出现那条术语 |
 // | 前置判断 | `ToolBehavior::before` | 同键同释义再定义一次，工具结果带回 `Refused: …` |
-// | 上下文 | `submit_context_provider!` | 下一轮 prompt 里出现 `项目术语表（本会话已定义）` 段，同一个词只渲染最新释义 |
+// | 上下文 | `submit_context_provider!` | 下一轮 prompt 里出现 `项目术语表（本智能体已定义）` 段，同一个词只渲染最新释义 |
 //
 // 判据取模型请求里的**原文**（与用户看到的是同一条链路），不读 WAL 或内部投影。
-// `项目术语表（本会话已定义）` 是 provider 自己的开场白，历史里不存在；用它当判据，
+// `项目术语表（本智能体已定义）` 是 provider 自己的开场白，历史里不存在；用它当判据，
 // 才能把「glossary provider 贡献了这一段」与「历史里恰好有用户说过这个术语」分开。
 //
 // ## 停用侧取什么
 //
 // 与 T89 同一口径：同一套夹具、同一类消息，只翻 `glossary` 的装配位。运行期停用拿掉
 // 的是插件实例与它注册的工具；声明 / 行为 / provider 是链接期贡献，因此这里断言的
-// 是「工具面消失 + 会话照常跑完 + 事实源没有新格」。
+// 是「工具面消失 + 智能体照常跑完 + 事实源没有新格」。
 import {
   agentAdr, modelAdr, MockLlm,
   makeHomedir,
@@ -43,7 +43,7 @@ const TERM = '债';
 const OLD_DEF = '义务环里尚未闭合的一笔义务';
 const NEW_DEF = '必须由一条外部事实来清的一笔义务';
 /** provider 的开场白（`glossary_context` 段的首行）——历史里不会出现这串字 */
-const CONTEXT_HEAD = '项目术语表（本会话已定义）';
+const CONTEXT_HEAD = '项目术语表（本智能体已定义）';
 
 /**
  * mock 场景表：五轮共用一份。
@@ -262,7 +262,7 @@ export default defineCase(
       });
     }
 
-    // ── 停用侧：装配位翻掉后工具面没有它，会话照常跑完 ─────────────────
+    // ── 停用侧：装配位翻掉后工具面没有它，智能体照常跑完 ─────────────────
     const offLlm = await new MockLlm([{ id: 'final', content: '收到。' }]).start();
     const offHd = homedirFor(offLlm.port, { glossaryEnabled: false });
     try {
@@ -276,7 +276,7 @@ export default defineCase(
       assertEq(r.code, 0, `停用 glossary 后 CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(
         r.stdout.includes('收到。'),
-        `停用 glossary 不该让会话装载失败（实际: ${JSON.stringify(r.stdout)}）`,
+        `停用 glossary 不该让智能体装载失败（实际: ${JSON.stringify(r.stdout)}）`,
       );
 
       const reqs = await offLlm.requests();

@@ -422,13 +422,13 @@ impl Plugin for ScopeDirVdfs {
 /// 智能体地址段的保留字：工作区挂在智能体地址下的这一段（值归 `sdk::agent`）。
 pub use symbio_platform::sdk::agent::AGENT_WORK_SEGMENT as WORK_SEGMENT;
 
-/// 智能体地址树：`<scheme>://<会话插件段>/<id>` 下的两个根。
+/// 智能体地址树：`<scheme>://<智能体插件段>/<id>` 下的两个根。
 ///
-/// - 根：会话自己的数据目录（记忆 / 存档 / 插件私有数据）；
-/// - `work/`：本会话选中的工作区（用户目录，`WORKDIR` 的物理根）。
+/// - 根：智能体自己的数据目录（记忆 / 存档 / 插件私有数据）；
+/// - `work/`：本智能体选中的工作区（用户目录，`WORKDIR` 的物理根）。
 ///
 /// 两者同属一个智能体地址，按**首段**分流；工作区缺席（没选工作区）时 `work` 段
-/// 报 `NotFound`，其余照常——这与会话数据是否存在无关。
+/// 报 `NotFound`，其余照常——这与智能体数据是否存在无关。
 pub struct AgentHomeVdfs {
     home: Arc<ScopeDirVdfs>,
     work: Option<Arc<dyn Plugin>>,
@@ -443,7 +443,7 @@ impl AgentHomeVdfs {
 #[async_trait]
 impl Plugin for AgentHomeVdfs {
     fn meta(&self) -> PluginMeta {
-        PluginMeta::new("会话作用域", "会话作用域")
+        PluginMeta::new("智能体作用域", "智能体作用域")
     }
 
     async fn route(
@@ -458,7 +458,7 @@ impl Plugin for AgentHomeVdfs {
         };
         if seg == WORK_SEGMENT {
             let Some(work) = &self.work else {
-                return Err(PluginError::NotFound("本会话没有工作区".into()));
+                return Err(PluginError::NotFound("本智能体没有工作区".into()));
             };
             return work.clone().route(rest.to_string(), ctx).await;
         }
@@ -486,7 +486,7 @@ impl Plugin for AgentHomeVdfs {
 
 /// 智能体作用域：地址 + 存储视图（`AGENT_KEY` 的值）。
 ///
-/// 地址是身份（`<scheme>://agent/<名>`），存储视图是该地址上的可寻址面——会话数据在根，
+/// 地址是身份（`<scheme>://agent/<名>`），存储视图是该地址上的可寻址面——智能体数据在根，
 /// 工作区在 `work/` 段。两者都没有时视图为空（无智能体作用域）；地址仍然成立，
 /// 调用方据此报「没有这一层」。
 pub fn agent_home_from_addr(
@@ -499,7 +499,7 @@ pub fn agent_home_from_addr(
 }
 
 /// 同 [`agent_home_from_addr`]，但工作区给的是**已建好的视图**——子智能体切身份时复用它，
-/// 不必知道工作区的物理路径（工作区属于外层会话，数据目录属于子智能体）。
+/// 不必知道工作区的物理路径（工作区属于外层智能体，数据目录属于子智能体）。
 pub fn agent_home_with_work_addr(
     addr: &str,
     agent_dir: Option<&Path>,
@@ -519,9 +519,9 @@ pub fn agent_home_with_work_addr(
 
 /// 把作用域存储挂进请求 ctx（统一注入口）。
 ///
-/// 智能体作用域只挂一个键（`AGENT_KEY`）：值里既有地址又有存储视图（会话数据 + `work/`
+/// 智能体作用域只挂一个键（`AGENT_KEY`）：值里既有地址又有存储视图（智能体数据 + `work/`
 /// 工作区），调用方不再分别取「目录」「provider」「工作区视图」。`None` 表示该作用域
-/// 不存在（没选会话）——插件读到 `None` 即降级，语义等同 `MemoryFile::absent`。
+/// 不存在（没选智能体）——插件读到 `None` 即降级，语义等同 `MemoryFile::absent`。
 ///
 /// 所有注入点（宿主 drive / gather、agent 开轮收集）都走这一个函数，
 /// 避免各自拼存储形态而漂移。
@@ -562,7 +562,7 @@ pub fn attach_agent_identity(
 /// 入站身份展开：线路 `metadata` 声明的智能体地址经 [`AGENT_ADR`] 格落到宿主，
 /// 地址由**装配侧**展开成作用域。
 ///
-/// 从前这一步写在 `PluginSimpleRequest::from_parts` 里（kernel 认识 sdk 的会话键、
+/// 从前这一步写在 `PluginSimpleRequest::from_parts` 里（kernel 认识 sdk 的智能体键、
 /// 还得认识部署身份，`V-003` 两条都占）。入站上下文只有宿主会造，展开因此归宿主
 /// 一侧：已有绑定就什么都不做（子树 ctx 的地址优先），没有才补地址 + 空视图。
 pub fn adopt_inbound_agent(ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest) {
@@ -579,15 +579,15 @@ pub fn adopt_inbound_agent(ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeR
     attach_agent_identity(ctx, &agent_addr);
 }
 
-/// 会话开轮时的作用域注入：**保留 `AGENT_KEY` 的既有绑定**。
+/// 智能体开轮时的作用域注入：**保留 `AGENT_KEY` 的既有绑定**。
 ///
 /// 为什么不能直接覆盖智能体作用域：开轮 ctx 可能已经是**子树 ctx**——子智能体的
 /// 收件箱是经 `agent/<id>/agent/<aid>/inbox` 下钻写入的，owner 插件在下钻 / 子智能体
 /// 转发时已把该子树的 `AGENT_KEY` 重挂到 `<scheme>://agent/<子 id>`（人格 / 记忆属于那个
-/// 子智能体）。若再用本会话的地址覆盖，系统树人格就会顶掉子智能体人格：T15 现场是
+/// 子智能体）。若再用本智能体的地址覆盖，系统树人格就会顶掉子智能体人格：T15 现场是
 /// 子空间开出的轮次注入了顶层 `AGENTS.md`，而不是「评审子智能体」的。
 ///
-/// 顶层会话（ctx 由宿主注入，未下钻）的 `AGENT_KEY` 本来就是本智能体地址，保留它
+/// 顶层智能体（ctx 由宿主注入，未下钻）的 `AGENT_KEY` 本来就是本智能体地址，保留它
 /// 同样正确。因此这里只在**没有绑定**时补一份，把主动权留给上层插件。
 pub fn attach_round_providers(
     ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
@@ -618,7 +618,7 @@ pub fn attach_round_providers(
 /// 系统树的 `memory` 实例经 `AGENT_KEY` 读写 `{homedir}/AGENTS.md`（系统智能体
 /// 自身记忆）。**不是** 选中子智能体那一层的目录：那一层由子树的地址决定，
 /// owner 插件在转发时按子树地址重挂 `AGENT_KEY`（子树 ctx 指向自己的地址树）。
-/// 宿主与会话开轮的注入点与「选了哪个智能体」无关——把选中那一层当根会让系统树
+/// 宿主与智能体开轮的注入点与「选了哪个智能体」无关——把选中那一层当根会让系统树
 /// 去读子智能体的记忆（T39 回归）。
 /// `homedir` 取 `SYMBIO_HOMEDIR`，缺省 `~/.symbio`。
 pub fn agent_home_root() -> Option<PathBuf> {

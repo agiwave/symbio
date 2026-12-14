@@ -29,7 +29,7 @@ pub const TERMINATION_FAMILY: CapabilityFamily = CapabilityFamily::multi("termin
 /// 也不自行判「有没有未还债」——那是宿主的结论（`NoDebt`）。
 #[derive(Debug, Clone, Copy)]
 pub struct TerminationView<'a> {
-    /// 本会话全量投影（世界事实 + 环协议事实），按入库顺序升序。
+    /// 本智能体全量投影（世界事实 + 环协议事实），按入库顺序升序。
     pub facts: &'a [DriveFact],
     /// 宿主本次驱动已穷尽（`NoDebt`）。驱动前观察时恒为 `false`。
     pub exhausted: bool,

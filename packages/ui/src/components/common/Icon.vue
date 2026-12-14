@@ -7,7 +7,7 @@
   原样传进来。
 
   ```vue
-  <Icon :value="node.plugin_icon" class="card-icon" />
+  <Icon :value="node.icon" class="card-icon" />
   <Icon value="folder" />
   ```
 

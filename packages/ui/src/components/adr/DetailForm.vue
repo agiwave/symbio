@@ -27,7 +27,7 @@
 
   解析顺序（详情页分发）：按 ext 命中的专属渲染器 → 本渲染器（ext = form）
   → 通用兜底（registry/adrRenderers 登记）。
-  会话聊天工作区 / appearance 即时生效 / about 信息展示等复杂详情
+  智能体聊天工作区 / appearance 即时生效 / about 信息展示等复杂详情
   不适用本渲染器，各自登记专属组件。
 -->
 <template>

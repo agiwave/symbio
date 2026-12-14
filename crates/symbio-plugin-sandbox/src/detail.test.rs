@@ -7,7 +7,7 @@ fn detail_declares_approval_fields_instead_of_agent_options() {
     let d = sandbox_detail_definition();
     // 标题从 name 派生（选中已有沙箱时不再是「新建沙箱」）。
     assert_eq!(d.title_from, vec!["name".to_string()]);
-    // mode / risk_level 已下沉为沙箱内部字段，会话层不再单独选择。
+    // mode / risk_level 已下沉为沙箱内部字段，智能体层不再单独选择。
     let keys: Vec<&str> = d
         .sections
         .iter()

@@ -1,5 +1,5 @@
 /**
- * 提示音设置 store — 会话结束提示音的开关与持久化
+ * 提示音设置 store — 智能体结束提示音的开关与持久化
  *
  * 设计要点：
  * - 仅前端本地设置（与 appearance 同类）：localStorage 持久化，不经后端
@@ -9,7 +9,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-// 结束类型 = 会话结局的三个取值（别名而非另写一份，见 schemas/adr.ts 的说明）
+// 结束类型 = 智能体结局的三个取值（别名而非另写一份，见 schemas/adr.ts 的说明）
 import type { CompletionKind } from '@/schemas/adr'
 import { DEFAULT_CHIME_VOLUME } from '@/services/completionChime'
 

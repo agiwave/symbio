@@ -64,7 +64,7 @@ export async function getHomedirInfo(): Promise<home_get_homedir.Response> {
  * 4. 异步恢复 workdir
  *
  * **前端责任**（调用本函数前/后）：
- * 1. 关闭所有活跃 chat 会话（disconnectPlugin）
+ * 1. 关闭所有活跃 chat 智能体（disconnectPlugin）
  * 2. 调用成功后重新拉取数据（refreshData）
  *
  * @param homedir 目标 homedir（绝对路径或 `~` 前缀）
@@ -101,7 +101,7 @@ export async function restoreHomedirAtStartup(): Promise<void> {
 /**
  * 后端**还没配过 workdir** 时返回的占位值——它不代表真实目录。
  *
- * 前端据此**不把它记成最近使用目录**，否则新建会话会默认落到一个不存在的路径。
+ * 前端据此**不把它记成最近使用目录**，否则新建智能体会默认落到一个不存在的路径。
  */
 const DEFAULT_WORKSPACE = '~/projects'
 
@@ -109,7 +109,7 @@ const DEFAULT_WORKSPACE = '~/projects'
  * 获取当前工作区路径详情
  *
  * 调用 `home/get_workspace` 路由。返回 workdir、expanded_path、recent_workspaces 等。
- * 副作用：记录为最近使用目录（`setLastWorkdir`，仅作新建会话默认）。
+ * 副作用：记录为最近使用目录（`setLastWorkdir`，仅作新建智能体默认）。
  */
 export async function getWorkspacePath(): Promise<home_get_workspace.Response> {
   const result = await callPlugin<home_get_workspace.Response>(ROUTE_HOME_GET_WORKSPACE, {})

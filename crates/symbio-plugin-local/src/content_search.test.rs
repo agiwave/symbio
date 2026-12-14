@@ -361,7 +361,7 @@ async fn result_carries_the_llm_visible_text_in_output() {
     req.set(
         AGENT_KEY,
         agent_home_with_work_addr(
-            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/session"),
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/a1"),
             None,
             Some(provider_in(dir.path())),
         ),

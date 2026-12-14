@@ -264,7 +264,7 @@ const ARTIFACT_READ_SITES = [
  * 容错档：**今天没有任何写方**、读方却要兼容的键。
  *
  * 只有一条：`round` 是中途产出的旧位置（现在的写侧把中途产出记在收束格），恢复路与
- * 老会话里仍是它。写方一出现，这条必须删——判据的第三条盯的就是这个。
+ * 老智能体里仍是它。写方一出现，这条必须删——判据的第三条盯的就是这个。
  */
 const ARTIFACT_LEGACY_KEYS = new Set(['round'])
 
@@ -277,7 +277,7 @@ const CALLS_WRITER_REL = path.join('crates', 'symbio-plugin-model', 'src', 'port
  *   `tool_calls` 的补写段（`backfill_node_ids`）**不登记**：那是另一个事实的载荷、
  *   另一套元素键（`wire_id` / `parse_error`），把两个键宇宙并进一份账正是 ``
  *   否掉的「同形异义」病。
- * ② `partners` / `remember_request`——会话实时投影的配对反查与索引收编；两者体内
+ * ② `partners` / `remember_request`——智能体实时投影的配对反查与索引收编；两者体内
  *   的 `payload.get("tool_call_id")` / `payload.get("calls")` 是载荷层取键，不进
  *   元素账（`tool_call_id` 是产物格的键，归 `` 那份账管）。
  * ③ `read_requested`——工具执行体，五格全读（含条件格 `node_id` /

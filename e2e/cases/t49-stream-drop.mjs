@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T49 流中断（黑盒）：LLM 在一次回答完成前把连接断掉（真实服务挂掉 / 网络中断的形态）。
 // 用户视角判据：这一轮要么得到完整回复、要么得到**可见的失败**并当场收敛——
-// 不允许「会话悬挂在永远运行中」，也不允许把半截回复静默当成完整答案。
+// 不允许「智能体悬挂在永远运行中」，也不允许把半截回复静默当成完整答案。
 // 随后的正常轮必须照常工作（真实用户被断流坑过后要能继续用）。
 // 断言只走用户可见出口：CLI 成败 / stderr 错误信息 / 生产读出口的转写不变量。
 import {
@@ -68,8 +68,8 @@ export default defineCase('T49 流中断：断流轮用户可见地失败并收�
       `断流后不得有停在非终态的节点（实际: ${JSON.stringify(nonTerminal.map((m) => ({ id: m.id, status: m.status })))}）`,
     );
 
-    // ③ 恢复轮：同一会话照常工作（用户被坑过后能继续用）。
-    // 单写者语义下，读回进程不能与写进程同时持有会话；先退掉读回，写完再重开。
+    // ③ 恢复轮：同一智能体照常工作（用户被坑过后能继续用）。
+    // 单写者语义下，读回进程不能与写进程同时持有智能体；先退掉读回，写完再重开。
     api.stop();
     api = null;
     const r2 = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '正常回答', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t49'), timeoutMs: 90_000 });

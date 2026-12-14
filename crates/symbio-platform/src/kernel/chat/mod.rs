@@ -1,4 +1,4 @@
-//! `chat` —— 会话线格式的**类型面**（节点与主体）。
+//! `chat` —— 智能体线格式的**类型面**（节点与主体）。
 
 pub mod chat_node;
 pub mod principal;

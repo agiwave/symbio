@@ -31,7 +31,7 @@ async fn rate_gate_waits_between_turns() {
     );
 }
 
-/// 等待被中止应立即收口，不能把会话挂到间隔结束。
+/// 等待被中止应立即收口，不能把智能体挂到间隔结束。
 #[tokio::test]
 async fn rate_gate_aborts_while_waiting() {
     let gate = RateGate::new(Duration::from_secs(1));

@@ -175,7 +175,7 @@ impl HomePlugin {
     /// 注意：本方法**不**异步恢复 workdir（需要 `Arc<Self>` 才能 spawn task），
     /// 由 route handler 在 reload 完成后自行 spawn。
     ///
-    /// 调用方应**先**关闭所有活跃 chat 会话（`RouteConnectionManager::remove_all`），
+    /// 调用方应**先**关闭所有活跃 chat 智能体（`RouteConnectionManager::remove_all`），
     /// 否则旧 agent 上的 PluginChannel 持有的旧 AgentPlugin 引用会变成"幽灵"。
     pub async fn reload(
         &self,

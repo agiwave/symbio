@@ -6,9 +6,11 @@ use serde_json::Value;
 use super::access::VdfsAccess;
 use super::words::{VDFS_KIND_DIR, VDFS_KIND_FILE, VDFS_STATUS_ACTIVE};
 
-/// 节点自述上的图标键：与 `PluginMeta.icon` 投影到挂载点的 `plugin_icon` 同名，
-/// 前端 `iconForNode` 只读这一处（见 `packages/ui/src/registry/adrIcons.ts`）。
-pub const NODE_KEY_ICON: &str = "plugin_icon";
+/// 节点自述上的图标键（保留名）：**一个节点只有一个图标键**，值就是图标字符串。
+///
+/// 清单里的 `plugin_icon` 是 `PLUGIN.yml` 的字段名，不是节点键；`PluginMeta.icon`
+/// 投影到挂载点节点时落在这里（见 `packages/ui/src/registry/adrCards.ts::cardIconOf`）。
+pub const NODE_KEY_ICON: &str = "icon";
 
 /// 场景语义键：节点在 [`VdfsNode::kind`] 之外**自报的那一类东西**。
 ///
@@ -38,7 +40,7 @@ pub const NODE_KEY_SEG: &str = "seg";
 ///
 /// ## 为什么是「一种」而不是一张清单
 ///
-/// 一个目录接受的是**一类**东西：`agent` 目录只收会话、`model` 目录只收模型。
+/// 一个目录接受的是**一类**东西：`agent` 目录只收智能体、`model` 目录只收模型。
 /// `skill` / `mcp` 各登记两项，但那是**同一个
 /// 资源类型的两种入口形态**（表单新建 / 整包导入），不是两种类型：落成后它们
 /// 是同一形状的节点、走同一个渲染器。把「入口形态」混进「类型清单」的代价是
@@ -57,7 +59,7 @@ pub const NODE_KEY_SEG: &str = "seg";
 /// `ext = form`，呈现扩展名只留在地址里。
 ///
 /// `node_ext` 才是**新元素落成后的 [`VdfsNode::ext`]**（详情渲染器键）。
-/// 缺省 = 用 `ext`——会话这类「呈现扩展名就是渲染器键」的资源不必声明。
+/// 缺省 = 用 `ext`——智能体这类「呈现扩展名就是渲染器键」的资源不必声明。
 ///
 /// 两个键分开声明，是为了让使用方在**还没创建**时就能渲染出该类型的详情页
 /// （草稿节点：无 id、无名字，但渲染器与 `schema` 与落成后完全一致）。
@@ -72,7 +74,7 @@ pub const NODE_KEY_SEG: &str = "seg";
 pub struct AdrNewType {
     /// 新元素**呈现扩展名**（地址末段后缀，`id_of` 按它剥 id；**不是**渲染器键）
     pub ext: String,
-    /// 展示标题（如「会话」「模型」）
+    /// 展示标题（如「智能体」「模型」）
     pub title: String,
     /// 语义说明（缺省不显示）
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,7 +99,7 @@ pub struct AdrNewType {
     ///
     /// ⚠️ 与 [`Self::schema`] 是**两件事**，不能互相推断：
     /// - 有 `schema` 但 `direct` ⇒ 落成后详情按该定义渲染，只是新建时不问；
-    /// - 没有 `schema` 且不 `direct` ⇒ 草稿页由工作区渲染器自己铺（会话是这一类：
+    /// - 没有 `schema` 且不 `direct` ⇒ 草稿页由工作区渲染器自己铺（智能体是这一类：
     ///   它的草稿就是一张空的对话面）。
     ///
     /// 前端据此分派：`direct` ⇒ 直接建；否则进入草稿态。同时它也是「空目录自动
@@ -438,7 +440,7 @@ pub struct VdfsNode {
     pub access: VdfsAccess,
     /// 扩展名 —— **宿主选择详情呈现方式的键**。
     /// 缺省由 `name` 的字面扩展名推导（`config.json` → `json`）；
-    /// provider 可显式覆盖（如设置分区的 `form`、会话工作区的 `agent`）。
+    /// provider 可显式覆盖（如设置分区的 `form`、智能体工作区的 `agent`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ext: Option<String>,
     /// 字节数（文件）
@@ -446,7 +448,7 @@ pub struct VdfsNode {
     pub size: Option<u64>,
     /// 最后更新时间（**Unix 时间戳，秒或毫秒都可**）
     ///
-    /// 机制不规定精度：物理层用秒（文件系统 `mtime`），会话层用毫秒
+    /// 机制不规定精度：物理层用秒（文件系统 `mtime`），智能体层用毫秒
     /// （`agent/update` 的时间戳口径）。消费者按量级判别
     /// （`ts < 1e12` 视为秒），前端 `relativeTime()` 即此规则。
     /// 这里不做归一——归一需要精度信息，而字段只有一个整数。
@@ -537,7 +539,7 @@ pub struct VdfsNode {
     /// - 本字段是**机制契约**（给消费者看，含模型）——它回答「能往里放什么、
     ///   写进去该长什么样」，因此参与 `list` / `read` / `write` 的语义说明。
     ///
-    /// 两者不互相推断：一个资源可以有表单而没有数据契约（会话选项定义就是），
+    /// 两者不互相推断：一个资源可以有表单而没有数据契约（智能体选项定义就是），
     /// 也可以有数据契约而没有表单（任务清单目录）。
     ///
     /// `Box` 的理由同 [`Self::new_type`]：本字段只有目录节点才有，而 `VdfsNode`

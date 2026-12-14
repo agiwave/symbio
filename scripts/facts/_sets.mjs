@@ -189,7 +189,7 @@ const NO_MEMBER_SET = [
       '其中唯一像名单的工具面与「LLM 可见工具」同源（代码），再立一份成员表即为复述',
   },
   {
-    owner: 'docs/003-design/009-VDFS规范.md',
+    owner: 'docs/003-design/009-资源树规范.md',
     why:
       '§5 自己声明动作契约（`crates/symbio-platform/src/contract/vdfs_*.rs`）是唯一操作清单——' +
       '操作族与「VDFS 操作」集合同源同成员，不新增第二份',

@@ -344,7 +344,7 @@ pub fn cases() -> Vec<Case> {
     pool.push(stale_relevant(
         "timezone-cron",
         "时区导致定时任务跑错时间",
-        "时区导致定时任务跑错时间：调度统一用 UTC 存、按会话时区展示，别在 cron 里写本地时间",
+        "时区导致定时任务跑错时间：调度统一用 UTC 存、按智能体时区展示，别在 cron 里写本地时间",
         &["把壁纸换成纯色背景", "给风扇清了一下灰尘"],
     ));
     pool.push(stale_relevant(

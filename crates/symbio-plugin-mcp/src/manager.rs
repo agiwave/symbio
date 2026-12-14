@@ -11,7 +11,7 @@
 //! - **stdio** transport 每次调用都 **spawn 新的子进程**，完成后立即 kill
 //!   - 通过 per-server `Mutex` 序列化同一 server 的并发调用，避免 stdout/stdin 串话
 //! - **http** transport 通过**共享 `reqwest::Client`**（连接池）发起请求
-//!   - 复用 `Mcp-Agent-Id`（`McpAgentCache`）减少 handshake 开销
+//!   - 复用 `Mcp-Session-Id`（`McpSessionCache`）减少 handshake 开销
 //! - **不**持有长连接 / 进程
 //!
 //! ## 缓存策略
@@ -93,13 +93,13 @@ pub type McpServerLock = Arc<Mutex<()>>;
 
 /// mcp_session_id 缓存（HTTP transport）
 ///
-/// key: server name, value: `Mcp-Agent-Id`
+/// key: server name, value: `Mcp-Session-Id`（MCP 协议会话 id）
 #[derive(Default, Clone)]
-pub struct McpAgentCache {
+pub struct McpSessionCache {
     inner: Arc<Mutex<std::collections::HashMap<String, String>>>,
 }
 
-impl McpAgentCache {
+impl McpSessionCache {
     pub fn new() -> Self {
         Self::default()
     }
@@ -158,7 +158,7 @@ pub struct McpManager {
     /// 共享 HTTP client（连接池复用）
     pub(super) http_client: reqwest::Client,
     /// HTTP agent 缓存
-    pub(super) agent_cache: McpAgentCache,
+    pub(super) session_cache: McpSessionCache,
     /// per-server 并发锁：key = server name
     server_locks: Arc<Mutex<std::collections::HashMap<String, McpServerLock>>>,
     /// discover 结果缓存
@@ -176,7 +176,7 @@ impl McpManager {
             http_client: reqwest::Client::builder()
                 .build()
                 .expect("failed to build reqwest client"),
-            agent_cache: McpAgentCache::new(),
+            session_cache: McpSessionCache::new(),
             server_locks: Arc::new(Mutex::new(std::collections::HashMap::new())),
             tools_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             negotiated_protocols: McpNegotiatedProtocols::new(),
@@ -294,7 +294,7 @@ impl McpManager {
     /// server_locks 累积孤儿条目。
     pub async fn forget_server(&self, name: &str) {
         self.invalidate_discover_cache(name).await;
-        self.agent_cache.remove(name).await;
+        self.session_cache.remove(name).await;
         self.negotiated_protocols.remove(name).await;
         let mut locks = self.server_locks.lock().await;
         locks.remove(name);

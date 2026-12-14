@@ -49,7 +49,7 @@ impl PluginError {
 | `RATE_LIMITED` | 429 | 请求频率受限 | 触发限流策略 |
 | `PARSE_ERROR` | 400 | 解析错误 | JSON 反序列化失败 |
 | `ABORTED` | 499 | 操作中止 | 客户端取消、流被中断 |
-| `RETRY_WITHOUT_CONTEXT_ID` | 409 | 上下文丢失，需要重试 | 会话上下文过期 |
+| `RETRY_WITHOUT_CONTEXT_ID` | 409 | 上下文丢失，需要重试 | 智能体上下文过期 |
 | `STREAM_ERROR` | 502 | 流解析错误 | 流式响应格式异常 |
 | `COMPRESSION_FAILED` | 500 | 压缩失败 | 历史消息压缩失败 |
 

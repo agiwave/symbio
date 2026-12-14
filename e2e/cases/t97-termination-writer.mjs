@@ -41,7 +41,7 @@ import {
 } from '../helpers.mjs';
 import { join } from 'node:path';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t97';
 
 export default defineCase(

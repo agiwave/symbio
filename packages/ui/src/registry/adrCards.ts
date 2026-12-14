@@ -11,7 +11,7 @@
  *
  * - **数据/能力**（存在、访问位、顺序、类型清单）一律来自后端，**不在本模块**；
  * - **机制映射**（`ext` → 渲染器）在 `adrTypes.ts`，**不在本模块**；
- * - **图标**不是映射：节点自报的 `plugin_icon` 是**图标字符串**，本模块只做
+ * - **图标**不是映射：节点自报的 `icon` 是**图标字符串**，本模块只做
  *   「这是不是一个图标」的校验（`icons.iconValueOf`），图形怎么解析归 `icons/`；
  * - 本模块只做最后一跳：**节点 → 卡片上那几个可见元素取什么值**。
  *
@@ -25,7 +25,7 @@
  * 3. **不渲染机制级字段**：访问位（`w` = 可写）是能力判据，决定「能不能保存 /
  *    删除 / 新建」，不是给用户看的标签；`ext` / `path` / `kind` 同理。
  *
- * 规范：../../../../docs/003-design/010-ADR前端页面规范.md · ../../../../docs/003-design/009-VDFS规范.md
+ * 规范：../../../../docs/003-design/010-ADR前端页面规范.md · ../../../../docs/003-design/009-资源树规范.md
  */
 
 import { isAdrDir, type AdrNode } from '@/schemas/adr'
@@ -51,7 +51,7 @@ export interface CardTag {
  * 后者由 `showStatus`（节点 `status` 为空串）单独表达。
  *
  * `failed` 与 `error` **同一个颜色**是刻意的：点只表达「出问题了」这一档，
- * 而「哪一种问题」（会话的一轮以错误结束 / 插件装配失败）由文案与节点描述承担——
+ * 而「哪一种问题」（智能体的一轮以错误结束 / 插件装配失败）由文案与节点描述承担——
  * 把它们挤进颜色里，就等于把两种互不相干的判据绑在一个只有六档的视觉通道上。
  */
 const STATUS_OF: Record<string, CardStatus> = {
@@ -99,7 +99,7 @@ export function cardBadgeOf(n: AdrNode): string | undefined {
 /**
  * 标签：后端声明的类型特有标签（`meta_tags`，VDFS 只透传）+ 相对时间。
  *
- * `meta_tags` 是后端决定的语义（会话的工作目录名 / 消息数之类），前端原样渲染、
+ * `meta_tags` 是后端决定的语义（智能体的工作目录名 / 消息数之类），前端原样渲染、
  * 不加解释；非字符串与空串一律丢弃（脏数据不该变成空白小方块）。
  */
 export function cardTagsOf(n: AdrNode, now = Date.now()): CardTag[] {
@@ -116,7 +116,7 @@ export function cardTagsOf(n: AdrNode, now = Date.now()): CardTag[] {
 }
 
 /**
- * 图标：读节点自报的 `plugin_icon`，只校验不解析。
+ * 图标：读节点自报的 `icon`，只校验不解析。
  *
  * 返回的是**图标字符串**（SVG 片段 / `vap` 地址），交给 `<Icon>` 去画。
  * 卡片与左栏取同一个来源、同一个校验，因此同一种资源在两处不会长出不同的图
@@ -125,5 +125,5 @@ export function cardTagsOf(n: AdrNode, now = Date.now()): CardTag[] {
  * 非法 / 未声明 → `undefined`，由 `AdrCard` 决定此时不画图标。
  */
 export function cardIconOf(n: AdrNode): string | undefined {
-  return iconValueOf(n.plugin_icon)
+  return iconValueOf(n.icon)
 }

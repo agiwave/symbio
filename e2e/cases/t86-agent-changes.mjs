@@ -42,10 +42,10 @@ import {
   PROVIDER_ID,
 } from '../helpers.mjs';
 
-/** 本用例的会话 id */
+/** 本用例的智能体 id */
 const AID = 'e2e-t86';
 
-/** 从未跑过的会话 id：用来分辨「有源但不给看」与「没有源」 */
+/** 从未跑过的智能体 id：用来分辨「有源但不给看」与「没有源」 */
 const NEVER_SID = 'e2e-t86-never';
 
 export default defineCase(
@@ -134,7 +134,7 @@ export default defineCase(
         assertEq(inv.status, 200, `agent/changes 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const got = inv.body?.data;
         assert(got, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
-        assertEq(got.agent_adr, agentAdr(AID), '出口应回带会话地址');
+        assertEq(got.agent_adr, agentAdr(AID), '出口应回带智能体地址');
         assertEq(got.has_wal, true, '跑过一轮 ⇒ 事实源在');
         assertEq(got.readable, true, '未声明读方 = 本机默认 ⇒ 可读');
 
@@ -142,7 +142,7 @@ export default defineCase(
         assertEq(got.rows.length, 2, `两行（实际: ${JSON.stringify(got.rows)}）`);
         const [first, second] = got.rows;
         assertEq(first.path, 'src/lib.rs', '后写的在前');
-        assertEq(first.address, 'workdir/src/lib.rs', '地址相对会话容器，可直接与地址拼合');
+        assertEq(first.address, 'workdir/src/lib.rs', '地址相对智能体容器，可直接与地址拼合');
         assertEq(first.op, 'write', 'no-op 编辑不计 ⇒ 最后一次有效动作仍是写入');
         assertEq(first.label, '写入', '展示文案由出口给，前端不认 op');
         assertEq(first.changes, 1, 'no-op 不算一次变更');
@@ -169,7 +169,7 @@ export default defineCase(
         const missing = (
           await api.actionInvoke(agentAdr(NEVER_SID), 'agent.changes', {}, { agent_adr: agentAdr(NEVER_SID) })
         ).body.data;
-        assertEq(missing.has_wal, false, '从未跑过的会话没有事实源');
+        assertEq(missing.has_wal, false, '从未跑过的智能体没有事实源');
         assertEq(missing.readable, true, '没有源 ⇒ 谈不上「不给看」');
         assertEq(missing.rows.length, 0);
       } finally {

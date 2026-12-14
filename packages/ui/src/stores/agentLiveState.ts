@@ -1,7 +1,7 @@
 /**
- * 会话实时状态的落地层（从 `stores/agents.ts` 按职责拆出）。
+ * 智能体实时状态的落地层（从 `stores/agents.ts` 按职责拆出）。
  *
- * 它只管两张按 `agentAdr` 索引的表——运行态 / 会话级错误——以及
+ * 它只管两张按 `agentAdr` 索引的表——运行态 / 智能体级错误——以及
  * 读写它们的**唯一变更通道**。消息转写、空间寻址、清单刷新等都留在 store 里；
  * store 组合本 composable，把同名符号解构进自己的作用域，因此调用点零改动。
  *
@@ -15,20 +15,20 @@ import type { AgentLiveStatus } from './agentLive'
 export function useAgentLiveState() {
   const agentStatuses = shallowRef<Record<string, AgentLiveStatus>>({})
 
-  // 会话级错误状态（"错误是状态，不是节点"原则的前端落地）：
-  // 仅用于"没有任何失败消息节点、但会话整体因错误中止"的兜底场景（如 transport 级失败、
-  // send 在首帧到达前就失败），此时没有"造成中止的节点"可挂错误，错误只能作为会话级状态存在。
+  // 智能体级错误状态（"错误是状态，不是节点"原则的前端落地）：
+  // 仅用于"没有任何失败消息节点、但智能体整体因错误中止"的兜底场景（如 transport 级失败、
+  // send 在首帧到达前就失败），此时没有"造成中止的节点"可挂错误，错误只能作为智能体级状态存在。
   // 与消息树中的失败根级骨架（后端权威失败终态，前端只在根级骨架渲染重试）互斥：
   // 只要存在失败根级骨架，错误就由该节点承载，agentErrors 保持 null。
   const agentErrors = shallowRef<Record<string, string | null>>({})
 
-  /** 会话是否运行中（运行态的唯一读法：节点 `status == working`） */
+  /** 智能体是否运行中（运行态的唯一读法：节点 `status == working`） */
   function isAgentWorking(id: string): boolean {
     return isWorkingStatus(agentStatuses.value[id]?.status)
   }
 
   /**
-   * 会话上一轮是否以错误结束（唯一读法：节点 `status == 'failed'`）。
+   * 智能体上一轮是否以错误结束（唯一读法：节点 `status == 'failed'`）。
    *
    * 取代原先「`active` + `last_failed` 布尔」的写法：那是"状态 + 平行标志位"，
    * 要求读状态的人同时读两个字段，漏读一处就静默错。
@@ -87,7 +87,7 @@ export function useAgentLiveState() {
   }
 
   /**
-   * 对某个会话的实时状态做一次变更并提交 —— **唯一的变更通道**
+   * 对某个智能体的实时状态做一次变更并提交 —— **唯一的变更通道**
    * （与消息侧的 `updateMessages` 对位）。
    *
    * 调用方只写「这一步要改什么」；展开 / 合并 / 整体替换三步不必各自重写——
@@ -95,7 +95,7 @@ export function useAgentLiveState() {
    * （`shallowRef` 原地改不触发更新），漏一次就是界面**悄悄**不刷新。
    *
    * `mutate` 返回 `undefined` 表示**不提交**（没有要改的）。缺省状态由
-   * `newLiveStatus()` 给，因此「第一次写某个会话」与「更新已有条目」是同一条路径。
+   * `newLiveStatus()` 给，因此「第一次写某个智能体」与「更新已有条目」是同一条路径。
    */
   function updateStatus(
     agentAdr: string,
@@ -133,13 +133,13 @@ export function useAgentLiveState() {
     updateStatus(agentAdr, (cur) => ({ ...cur, ...rest, last_event_at: Date.now() }))
   }
 
-  /** 读取会话级错误状态（无失败根级骨架时的兜底错误；null = 无会话级错误） */
+  /** 读取智能体级错误状态（无失败根级骨架时的兜底错误；null = 无智能体级错误） */
   function getAgentError(agentAdr: string): string | null {
     return agentErrors.value[agentAdr] ?? null
   }
 
   /**
-   * 设置/清除会话级错误状态。
+   * 设置/清除智能体级错误状态。
    *
    * 两个来源，后者覆盖前者（服务端权威）：
    * - **节点属性**：`applyAgentState` 取智能体节点的 `attributes.error`

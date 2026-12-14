@@ -21,7 +21,7 @@
 //! ```
 //!
 //! 订阅方拿到帧后按 `kind` 分派；`principal` 只是 `system` 握手帧的关联信息，
-//! **业务身份一律在载荷自己的地址里**（VDFS 变更的 `path`）——会话域的
+//! **业务身份一律在载荷自己的地址里**（VDFS 变更的 `path`）——智能体域的
 //! `kind = "agent"` 频道已废除，见 `docs/003-design/005-协议规范.md` §事件总线频道。
 //!
 //! ## `subscribe` 路由的请求契约
@@ -79,7 +79,7 @@ impl EventBusPlugin {
         // 容量 4096。
         //
         // 这条频道承载**全部**实时面：消息正文的逐帧增量（`VdfsChange.delta`，热路径）
-        // 与会话 / 资源变更（低频）共用它。原先的 2048 是「只有资源变更」时的取值，
+        // 与智能体 / 资源变更（低频）共用它。原先的 2048 是「只有资源变更」时的取值，
         // 承接消息增量后偏小——满了虽不会丢（投递端会补 resync 指令，
         // 消费端重读作用域后自愈），但每次 resync 都换来一次整份重读，代价远大于
         // 多留 2048 个槽位。
@@ -146,7 +146,7 @@ impl Plugin for EventBusPlugin {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         match path {
-            // 建立进程内帧订阅连接（前端实时面与 CLI 都走它收会话帧）。
+            // 建立进程内帧订阅连接（前端实时面与 CLI 都走它收智能体帧）。
             // 订阅是无动作纯路由：契约（空对象，一切字段忽略）见本文件头
             // 「subscribe 路由的请求契约」，订阅本来就不读 body。
             "subscribe" => EventBusPlugin::handle_subscribe(ctx).await,

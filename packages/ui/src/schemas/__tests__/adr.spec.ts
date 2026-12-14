@@ -294,7 +294,7 @@ describe('节点状态词：VDFS 侧是 chat_node 的别名', () => {
     expect([...viaAdr].sort()).toEqual([...NODE_STATUSES].sort())
   })
 
-  it('会话类状态与未知词不属于消息词表（isNodeStatus 拦住它们）', () => {
+  it('智能体类状态与未知词不属于消息词表（isNodeStatus 拦住它们）', () => {
     expect(isNodeStatus(VDFS_STATUS_WORKING)).toBe(false)
     expect(isNodeStatus(VDFS_STATUS_ACTIVE)).toBe(false)
     expect(isNodeStatus('paused')).toBe(false)

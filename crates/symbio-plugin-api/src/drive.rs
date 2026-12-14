@@ -35,7 +35,7 @@ pub const DRIVE_FAMILY: CapabilityFamily = CapabilityFamily::multi("drive");
 /// 内容（能力束）是参数；注册面只有 [`DRIVE_FAMILY`] 的那一行。
 #[async_trait::async_trait]
 pub trait DriveRunner: Send + Sync {
-    /// 驱动本会话；报告原样交回宿主。
+    /// 驱动本智能体；报告原样交回宿主。
     async fn drive(&self, support: Arc<dyn DriveSupport>) -> Result<DriveReport, String>;
 }
 
@@ -114,9 +114,9 @@ impl DriveFact {
 /// **债表永不读载荷**：需要按内容分叉时，由写方把结论写成一条具体事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unless {
-    /// 种类级：本会话里有一条这个种类的事实。
+    /// 种类级：本智能体里有一条这个种类的事实。
     Kind(String),
-    /// 身份级：本会话里有一条这个种类、这个身份的事实。
+    /// 身份级：本智能体里有一条这个种类、这个身份的事实。
     Id {
         /// 事实种类（申报方给的字符串）。
         kind: String,
@@ -213,18 +213,18 @@ pub struct DriveReport {
     pub outcome: DriveOutcome,
 }
 
-/// 宿主交给环的**全部中性能力**：按字符串派发执行体、按本会话读写事实、
+/// 宿主交给环的**全部中性能力**：按字符串派发执行体、按本智能体读写事实、
 /// 按「种类」查存在性，以及时钟与并发上限。
 ///
 /// 实现归宿主（唯一实现方）；环只调用，不解释端口名与事实种类。
 pub trait DriveSupport: Send + Sync {
-    /// 本会话的事实快照（只读投影）。
+    /// 本智能体的事实快照（只读投影）。
     fn facts(&self) -> Vec<DriveFact>;
 
     /// 落一条事实；重复投递的去重规则归宿主。
     fn append(&self, fact: DriveFact);
 
-    /// 本会话可还的债（行数据由申报方决定）。
+    /// 本智能体可还的债（行数据由申报方决定）。
     fn rows(&self) -> Vec<DriveRow>;
 
     /// 按端口名解析执行体——清单发现归宿主。

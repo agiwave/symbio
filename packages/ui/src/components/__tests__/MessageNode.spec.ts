@@ -421,7 +421,7 @@ describe('MessageNode：正文格（body）与兜底', () => {
     expect(w.find('.user-bubble').text()).toContain('你好')
   })
 
-  it('未登记的 wire 类型折叠到 body：内容照常显示，会话流不空白', () => {
+  it('未登记的 wire 类型折叠到 body：内容照常显示，智能体流不空白', () => {
     const w = mountNode(
       msg({ id: 'new1', type: 'brand_new_type', content: '未来类型的内容' }),
     )
@@ -478,7 +478,7 @@ describe('MessageNode：压缩后的历史记忆（折叠叶，不是「你说�
     expect(w.findAll('.node-act')).toHaveLength(0)
   })
 
-  it('旧会话（后端没给读数行）⇒ 事实行不出现，不编数字', () => {
+  it('旧智能体（后端没给读数行）⇒ 事实行不出现，不编数字', () => {
     const w = mountNode(memory({ stats: undefined }))
     expect(w.find('.notice-facts').exists()).toBe(false)
   })
@@ -757,7 +757,7 @@ describe('MessageNode：已折叠释放的骨架（[] 惰性重取 · 判据 4�
 /**
  * 工具确认卡的授权范围 —— once 始终可用，agent / permanent 由服务端明确列出。
  *
- * 三档写的是**三笔不同的事实**：批准只批这一次（`authz.granted`）；会话放行改会话
+ * 三档写的是**三笔不同的事实**：批准只批这一次（`authz.granted`）；智能体放行改智能体
  * 执行阈值；永久放行改当前审批卡绑定沙箱档案里的工具授权上限。这里不仅钉按钮可见性，
  * 也钉「先改策略、再批准本次」的顺序，以及永久授权的档案绑定缺失时不写、不批准。
  */
@@ -891,7 +891,7 @@ describe('MessageNode：工具确认的授权范围', () => {
     expect(legacy.find('button.up-allow-agent').exists()).toBe(false)
     expect(legacy.find('button.up-allow-forever').exists()).toBe(false)
     expect(legacy.find('.up-scope-hint').text()).toContain('仅批准只对这一次调用生效')
-    expect(legacy.find('.up-scope-hint').text()).not.toContain('本会话')
+    expect(legacy.find('.up-scope-hint').text()).not.toContain('本智能体')
     expect(legacy.find('.up-scope-hint').text()).not.toContain('永久放行')
   })
 
@@ -900,7 +900,7 @@ describe('MessageNode：工具确认的授权范围', () => {
       confirmTree('high', ['once', 'agent', 'permanent'], { sandbox_adr: '@vfs/sandbox/strict', revision: 0 }),
     ).w
     expect(w.find('button.up-approve').text()).toBe('仅本次批准')
-    expect(w.find('button.up-allow-agent').text()).toBe('本会话同档免问')
+    expect(w.find('button.up-allow-agent').text()).toBe('本智能体同档免问')
     expect(w.find('button.up-allow-forever').text()).toBe('此工具永久免问同档')
     expect(w.find('button.up-allow-forever').attributes('disabled')).toBeUndefined()
     expect(w.find('button.up-reject').exists()).toBe(true)
@@ -944,7 +944,7 @@ describe('MessageNode：工具确认的授权范围', () => {
     expect(malformed.find('.up-approval-reason').exists()).toBe(false)
   })
 
-  it('「本会话放行」= 先抬到这一档，再批准本次', async () => {
+  it('「本智能体放行」= 先抬到这一档，再批准本次', async () => {
     const { w, calls, resumed, allowed } = mountWithPorts(confirmTree('high', ['agent']))
 
     await w.find('button.up-allow-agent').trigger('click')
@@ -971,7 +971,7 @@ describe('MessageNode：工具确认的授权范围', () => {
     expect(resumed[0].targetId).toBe('tc1')
   })
 
-  it('永久放行只使用卡内档案：前端当前会话选择不能替代或改写 sandbox_adr', async () => {
+  it('永久放行只使用卡内档案：前端当前智能体选择不能替代或改写 sandbox_adr', async () => {
     const { w, granted } = mountWithPorts(
       confirmTree('high', ['permanent'], { sandbox_adr: '@vfs/sandbox/custom', revision: 7 }),
     )
@@ -1077,7 +1077,7 @@ describe('MessageNode：工具确认的授权范围', () => {
  * 审批卡的「管多久」与提问的「选没选」——两张卡此前都缺一句必要的话。
  */
 describe('MessageNode：交互卡的后果说明与作答校验', () => {
-  it('确认卡写明可见范围各自的作用域（永久放行按沙箱档案跨会话）', () => {
+  it('确认卡写明可见范围各自的作用域（永久放行按沙箱档案跨智能体）', () => {
     const w = mountNode(
       msg({
         id: 'up1',
@@ -1098,9 +1098,9 @@ describe('MessageNode：交互卡的后果说明与作答校验', () => {
     )
     const hint = w.find('.up-scope-hint')
     expect(hint.exists()).toBe(true)
-    expect(hint.text()).toContain('本会话')
+    expect(hint.text()).toContain('本智能体')
     expect(hint.text()).toContain('沙箱档案')
-    expect(hint.text()).toContain('跨会话')
+    expect(hint.text()).toContain('跨智能体')
   })
 
   it('没有风险档时仍说明「只对这一次生效」，但不提两档放行', () => {

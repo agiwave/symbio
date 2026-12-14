@@ -66,4 +66,4 @@ node scripts/audits/plugin-surface-audit.mjs
 node scripts/audits/arch-shape-audit.mjs
 ```
 
-模块边界与归属规范见 [DE-018-模块架构](../../docs/003-design/018-模块架构.md)，VDFS 地址规范见 [DE-009-VDFS规范](../../docs/003-design/009-VDFS规范.md)。
+模块边界与归属规范见 [DE-018-模块架构](../../docs/003-design/018-模块架构.md)，VDFS 地址规范见 [DE-009-资源树规范](../../docs/003-design/009-资源树规范.md)。

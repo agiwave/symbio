@@ -6,8 +6,8 @@
  *
  * 1. **影响判定**：变更路径落在当前目录自身 / **直接子项** / 祖先才重拉——收窄
  *    错了表现为「本页的东西变了却不更新」；放宽错了表现为「邻目录改一下，本页
- *    刷一次」，而「任意后代都算命中」更糟：会话转写逐帧变更在 `<aid>/message/<mid>`
- *    这一层，会让每一帧都挂一次防抖刷新，一次会话几十次白拉的 `vdfs.read`。
+ *    刷一次」，而「任意后代都算命中」更糟：智能体转写逐帧变更在 `<aid>/message/<mid>`
+ *    这一层，会让每一帧都挂一次防抖刷新，一次智能体几十次白拉的 `vdfs.read`。
  * 2. **带正文的载荷就地落地、不重拉**：`delta` 追加、`content` 整条替换——两者
  *    都只改一个节点的**内容**，不改变任何节点的存在与顺序，列表也不内联正文。
  *    载荷自给自足（收口：`path` 恒为被变更节点自身的地址），落到通用重拉上
@@ -180,7 +180,7 @@ describe('useAdr 地址代数（挂载层 / 选中项 / 深链）', () => {
 
   it('挂载层不拼上一页残留的选中名（回退到挂载页时 cwd = 挂载目录本身）', async () => {
     const addrRef = ref('@vfs/agent/abc')
-    // 会话页：左栏有 `subagent`，刷新时被自动选中 ⇒ 当前目录是 `<会话>/subagent`
+    // 智能体页：左栏有 `subagent`，刷新时被自动选中 ⇒ 当前目录是 `<智能体>/subagent`
     mocks.listAdr.mockResolvedValue({
       path: '@vfs/agent/abc',
       node: { ...msgNode('__dir'), access: 'l', ext: undefined },
@@ -192,7 +192,7 @@ describe('useAdr 地址代数（挂载层 / 选中项 / 深链）', () => {
 
     // 回退到挂载页：同一控件实例只换绑定地址，`selectedName` 会留着上一页的值。
     // 挂载层的左栏是**类别清单**，那个名字不是本目录的子项——拼上就是
-    // `@vfs/agent/subagent` 这个不存在的地址（后端只能回「会话不存在」）。
+    // `@vfs/agent/subagent` 这个不存在的地址（后端只能回「智能体不存在」）。
     addrRef.value = '@vfs/agent'
     await settle()
     expect(api.cwd.value).toBe('@vfs/agent')
@@ -385,7 +385,7 @@ describe('useAdr 消费 VDFS 变更（信封没有操作枚举、非 delta 载�
       await settle()
       const listCalls = mocks.listAdr.mock.calls.length
 
-      // 同一会话的**兄弟目录**：既不是 MSG_DIR 自身，也不在其子树内
+      // 同一智能体的**兄弟目录**：既不是 MSG_DIR 自身，也不在其子树内
       emitChange({ path: `@vfs/agent/abc/其它/m1` })
       await vi.advanceTimersByTimeAsync(500)
 
@@ -466,7 +466,7 @@ describe('useAdr 消费 VDFS 变更（信封没有操作枚举、非 delta 载�
   })
 
   it('新子项进入列表后，它的后续帧不再重拉（代价是「每新增一条一次」，不是「每帧一次」）', async () => {
-    // 上一条若退化成「带正文的子项帧都重拉」，一次流式会话就是几十次白拉。这里钉住
+    // 上一条若退化成「带正文的子项帧都重拉」，一次流式智能体就是几十次白拉。这里钉住
     // 收敛：一旦该项出现在列表里，后续增量帧立刻回到零重拉。
     vi.useFakeTimers()
     try {
@@ -486,9 +486,9 @@ describe('useAdr 消费 VDFS 变更（信封没有操作枚举、非 delta 载�
   })
 
   it('孙辈的变更**不**重拉当前目录（affects 只认自身 / 直接子项 / 祖先）', async () => {
-    // 会话转写是在 `<aid>/message/<mid>` 这一层逐帧变更的，而浏览器常停在
+    // 智能体转写是在 `<aid>/message/<mid>` 这一层逐帧变更的，而浏览器常停在
     // `<根>/agent` 或 `<根>`——「任意后代都算命中」会让每一条消息帧都挂一次
-    // 防抖刷新，一次会话下来就是几十次白跑的 `vdfs.read`。
+    // 防抖刷新，一次智能体下来就是几十次白跑的 `vdfs.read`。
     vi.useFakeTimers()
     try {
       // 绑到智能体清单目录，当前目录 = 它自身（mock 的 list 无子目录）
@@ -1346,7 +1346,7 @@ describe('useAdr 后续动作 select：请求地址与回执地址不同族', ()
   })
 
   it('地址落进 `id` 槽位时按地址定位（不得拿当前目录去拼一个地址）', async () => {
-    // 新建会话的回执给的是**完整地址**（`vdfs.write` 的 `adr`）。调用方把它塞进
+    // 新建智能体的回执给的是**完整地址**（`vdfs.write` 的 `adr`）。调用方把它塞进
     // `id`（契约上是「相对当前目录的名字」）时，旧实现会拼出
     // `<cwd>/<完整地址>` 这种永远对不上的路径，于是新建完停在
     // 「已执行，但未能在列表中定位目标」——列表里明明已经有那一项。
@@ -1413,13 +1413,13 @@ describe('useAdr 后续动作 reveal：文件详情落在父目录 + 选中项',
 
     await api.applyEffects([{ kind: 'reveal', id: 'definition' }])
 
-    // 文件没有独立地址页：宿主拿到的是会话目录 + `?select=definition`。
+    // 文件没有独立地址页：宿主拿到的是智能体目录 + `?select=definition`。
     expect(onOpen).toHaveBeenCalledWith('@vfs/agent/s1', 'definition', false)
     wrapper.unmount()
   })
 })
 
-describe('useAdr 节点视图就地收敛（会话运行态）', () => {
+describe('useAdr 节点视图就地收敛（智能体运行态）', () => {
   const AGENT_DIR = '@vfs/agent'
 
   function agentItem(status: string): AdrItem {
@@ -1492,9 +1492,9 @@ describe('useAdr 节点视图就地收敛（会话运行态）', () => {
  *
  * 前端不再按 kind / name / config_type 猜图：六个挂载点的 `kind` 都是 `dir`，
  * 过去靠前端字典兜底，新增挂载点时漏改前端就静默退化成整排同款文件夹。
- * 现在图标只能来自后端投影到节点的 `plugin_icon`。
+ * 现在图标只能来自后端投影到节点的 `icon`。
  */
-describe('useAdr 左栏导航图标（只读 plugin_icon）', () => {
+describe('useAdr 左栏导航图标（只读 icon）', () => {
   const ROOT_DIR = '@vfs'
 
   function mountPoint(name: string, title: string, icon: string): AdrNode {
@@ -1505,20 +1505,20 @@ describe('useAdr 左栏导航图标（只读 plugin_icon）', () => {
       kind: 'dir',
       status: '',
       access: 'l',
-      plugin_icon: icon,
+      icon: icon,
     }
   }
 
-  // 夹具用**合成**的挂载名与图标，不照抄真实类别清单（会话 / 模型 / 子智能体…）：
+  // 夹具用**合成**的挂载名与图标，不照抄真实类别清单（智能体 / 模型 / 子智能体…）：
   // 那样写等于在前端留一份「名字 → 图标」的真相，而图标只该由后端注册、前端只读
-  // 节点上的 `plugin_icon`。拿合成数据测，才能证明这条链路与类别无关。
+  // 节点上的 `icon`。拿合成数据测，才能证明这条链路与类别无关。
   const MOUNTS: Array<[string, string, string]> = [
     ['alpha', '类目一', '<path d="M1 1L2 2"/>'],
     ['beta', '类目二', '<circle cx="12" cy="12" r="10"/>'],
     ['gamma', '类目三', '<rect x="1" y="1" width="8" height="8"/>'],
   ]
 
-  it('后端声明的 plugin_icon 流到 navItems，且互不相同', async () => {
+  it('后端声明的 icon 流到 navItems，且互不相同', async () => {
     mocks.listAdr.mockResolvedValue({
       path: ROOT_DIR,
       node: { path: ROOT_DIR, name: '', title: '系统', kind: 'dir', status: '', access: 'l' },
@@ -1581,7 +1581,7 @@ describe('useAdr 左栏导航图标（只读 plugin_icon）', () => {
  *
  * ## 坏掉的是什么
  *
- * 冷启动落点是**会话目录** `<根>/agent`（见 `router/coldStart.spec.ts`）。而会话
+ * 冷启动落点是**智能体目录** `<根>/agent`（见 `router/coldStart.spec.ts`）。而智能体
  * 是**叶子**节点（`AdrNode::file(..., READ_WRITE)`，没有 `l` 位，`isAdrDir` 为假），
  * 于是「左栏 = 绑定地址的子目录」直译出来的结果是**空**的：用户打开应用看不到任何
  * 类别（模型 / 技能 / MCP…），也没有入口去别处——只能靠左上角那个语义含糊的「返回」。
@@ -1624,7 +1624,7 @@ describe('useAdr 挂载层左栏（类别清单）', () => {
         return {
           path: ROOT,
           node: { path: ROOT, name: '', title: '系统', kind: 'dir', status: '', access: 'l' },
-          items: [mountPoint('agent', '会话'), mountPoint('model', '模型')],
+          items: [mountPoint('agent', '智能体'), mountPoint('model', '模型')],
         }
       }
       if (dir === AGENT) {
@@ -1633,11 +1633,11 @@ describe('useAdr 挂载层左栏（类别清单）', () => {
           node: {
             path: AGENT,
             name: 'agent',
-            title: '会话',
+            title: '智能体',
             kind: 'dir',
             status: '',
             access: 'l',
-            new_type: { ext: 'agent', title: '会话' },
+            new_type: { ext: 'agent', title: '智能体' },
           },
           items: [agentNode('s1', '第一段对话')],
         }
@@ -1675,7 +1675,7 @@ describe('useAdr 挂载层左栏（类别清单）', () => {
       '当前挂载必须高亮',
     ).toBe(true)
 
-    // 中栏 = 该挂载自身的内容（会话列表），不是根的内容
+    // 中栏 = 该挂载自身的内容（智能体列表），不是根的内容
     expect(api.cwd.value).toBe(AGENT)
     expect(api.items.value.map((it) => it.name)).toEqual(['s1'])
     wrapper.unmount()
@@ -1787,7 +1787,7 @@ describe('useAdr 列表检索入口（服务端声明 `search`）', () => {
  *    文件所在的那一层根本不在中栏里；
  * 2. **只应用一次**——刷新收敛（重同步 / 轮末）不得把用户随后自己选的目录抢回深链
  *    目标；
- * 3. **不在有界列表里也要能选中**——打开旧会话里一个很早之前的文件时，那一项
+ * 3. **不在有界列表里也要能选中**——打开旧智能体里一个很早之前的文件时，那一项
  *    可能落在更早的页里；按地址 `stat` 一次比「先加载到它」便宜得多。
  */
 describe('useAdr 深链选中（`?select=`：父目录 + 选中项）', () => {
@@ -1918,7 +1918,7 @@ describe('useAdr 深链选中（`?select=`：父目录 + 选中项）', () => {
 /**
  * 进入下一级再返回的选中恢复：选中态属于工作台，不属于 URL。
  *
- * 之前把会话名写进 `?select=` 看似能恢复，实际改写了当前历史条目，返回键的来源
+ * 之前把智能体名写进 `?select=` 看似能恢复，实际改写了当前历史条目，返回键的来源
  * 与焦点落位一起漂移（左栏类别高亮丢失、中栏落到资源根）。这里用工作台自己的
  * 记忆恢复，URL 保持不动。
  */
@@ -1946,7 +1946,7 @@ describe('useAdr 返回选中记忆（进入下一级 → 返回）', () => {
     })
   }
 
-  it('离开地址页再回来 ⇒ 恢复原会话，不靠 URL 的 ?select=', async () => {
+  it('离开地址页再回来 ⇒ 恢复原智能体，不靠 URL 的 ?select=', async () => {
     serves({ [AGENT_DIR]: [agentItem], [INNER]: [] })
     const { api, wrapper, addrRef } = mountHost(ref(AGENT_DIR))
     await settle()
@@ -1960,19 +1960,19 @@ describe('useAdr 返回选中记忆（进入下一级 → 返回）', () => {
     addrRef.value = AGENT_DIR
     await settle()
     await settle()
-    expect(api.selectedNode.value?.path, '返回 ⇒ 原会话必须重新选中').toBe(agentItem.path)
+    expect(api.selectedNode.value?.path, '返回 ⇒ 原智能体必须重新选中').toBe(agentItem.path)
     expect(mocks.statAdr, '记忆里的项在当前列表里 ⇒ 不必再 stat').not.toHaveBeenCalled()
 
     wrapper.unmount()
   })
 
   /**
-   * 打开会话自己的详情页再返回：地址是 `<会话>/?select=<子项>`，选中项已经是
-   * **新目录**本身（`<会话>`），而右栏随后换成了子项（definition）。返回上一层时
-   * 清理“已不在本页”的选中项**不能**把这一层记住的会话一起删掉——那正是用户
+   * 打开智能体自己的详情页再返回：地址是 `<智能体>/?select=<子项>`，选中项已经是
+   * **新目录**本身（`<智能体>`），而右栏随后换成了子项（definition）。返回上一层时
+   * 清理“已不在本页”的选中项**不能**把这一层记住的智能体一起删掉——那正是用户
    * 看到的「从编辑/状态返回后右边变回‘从左侧选择一项’」。
    */
-  it('从会话自己的详情页返回 ⇒ 仍恢复原会话（清理失效选中不牵连本层记忆）', async () => {
+  it('从智能体自己的详情页返回 ⇒ 仍恢复原智能体（清理失效选中不牵连本层记忆）', async () => {
     const definitionItem: AdrItem = {
       path: `${agentItem.path}/definition`,
       name: 'definition',
@@ -1988,19 +1988,19 @@ describe('useAdr 返回选中记忆（进入下一级 → 返回）', () => {
     await settle()
     await api.select(agentItem)
 
-    // 进入会话自己的详情页：地址是会话本身 + 选中子项
+    // 进入智能体自己的详情页：地址是智能体本身 + 选中子项
     addrRef.value = agentItem.path
     selectRef.value = 'definition'
     await settle()
     await settle()
     expect(api.selectedNode.value?.path, '详情页里右栏是子项').toBe(definitionItem.path)
 
-    // 返回：子项不属于上一层目录，但它清理失败不能把会话的记忆一并忘掉
+    // 返回：子项不属于上一层目录，但它清理失败不能把智能体的记忆一并忘掉
     addrRef.value = AGENT_DIR
     selectRef.value = null
     await settle()
     await settle()
-    expect(api.selectedNode.value?.path, '返回 ⇒ 原会话必须重新选中').toBe(agentItem.path)
+    expect(api.selectedNode.value?.path, '返回 ⇒ 原智能体必须重新选中').toBe(agentItem.path)
 
     wrapper.unmount()
   })
@@ -2336,10 +2336,10 @@ describe('useAdr 工作区树按需加载', () => {
 /**
  * `cwdAddr` —— 当前目录自述**对应哪个地址**。
  *
- * 「能不能新建 / 是不是会话空间 / 树形态」全都按目录自述判，而换目录时 `cwd`
+ * 「能不能新建 / 是不是智能体空间 / 树形态」全都按目录自述判，而换目录时 `cwd`
  * 立刻变、旧自述立即清空，新自述要等 `refresh()` 回来。两者错位的那一拍若无人记录，
- * 消费方就会把上一栏的自述套到这一栏（真实事故：进入会话后点开 `message`，工作台拿智能体节点的
- * `new_type.ext = agent` 把 `<aid>/message` 声明成了「当前会话空间」）。
+ * 消费方就会把上一栏的自述套到这一栏（真实事故：进入智能体后点开 `message`，工作台拿智能体节点的
+ * `new_type.ext = agent` 把 `<aid>/message` 声明成了「当前智能体空间」）。
  *
  * 这里只钉住**登记**这一半：`cwdAddr` 必须等于本次 list 回执的 `path`，而不是
  * 请求发起时的 `cwd`（回执才是自述的来源）。「拿它拒绝套用」那一半在
@@ -2480,7 +2480,7 @@ describe('useAdr 新建落点与失效地址（表单族同类问题）', () => 
     }
     mocks.listAdr.mockImplementation(
       async (_reason: unknown, path: string, _opts: unknown, onError?: (e: Error) => void) => {
-        onError?.(new Error('会话不存在'))
+        onError?.(new Error('智能体不存在'))
         return { ...dir, path }
       },
     )
@@ -2490,7 +2490,7 @@ describe('useAdr 新建落点与失效地址（表单族同类问题）', () => 
 
     mocks.listAdr.mockImplementation(
       async (_reason: unknown, path: string, _opts: unknown, onError?: (e: Error) => void) => {
-        onError?.(new Error('会话不存在'))
+        onError?.(new Error('智能体不存在'))
         return { ...dir, path, items: [] }
       },
     )

@@ -2,7 +2,7 @@ import './_selfrun.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 // T36 自主层接线（`AutonomousInitiator` + `IntentGate`）：
-// 会话空闲到点 ⇒ 心跳触发一轮 ⇒ 「欲」过闸门 ⇒ 过了才真的发出那一轮。
+// 智能体空闲到点 ⇒ 心跳触发一轮 ⇒ 「欲」过闸门 ⇒ 过了才真的发出那一轮。
 //
 // ## 本用例钉的是什么
 //
@@ -27,7 +27,7 @@ import { join } from 'node:path';
 // 2. **闸门真的在链上**：`IntentGate::approve` 的调用点在
 //    `record_autonomous_trigger` 里，紧跟在「欲入格」之后——单测可以自己拿令牌
 //    调 `approve`，但证不了**生产路径**有没有绕过它。本用例用「同一条链路、
-//    只换闸门的判决」来钉：两个会话走完全相同的代码，只有提示词长度不同，
+//    只换闸门的判决」来钉：两个智能体走完全相同的代码，只有提示词长度不同，
 //    一个真的跑出心跳轮、一个什么都没有。
 //
 // ## 闸门的两个判决怎么在一条用例里都跑到
@@ -37,22 +37,22 @@ import { join } from 'node:path';
 // - `goal.len() > max_goal_len`（默认 **200 字节**）⇒ 拒「目标过宽」；
 // - 否则 ⇒ 放行。
 //
-// 本用例把 `conation_enabled` 打开（走第三条路，验「能放行」），再用**两个会话**
+// 本用例把 `conation_enabled` 打开（走第三条路，验「能放行」），再用**两个智能体**
 // 分别喂一条短提示词与一条 >200 字节的提示词：前者放行、后者被「目标过宽」拒。
-// 两个会话的心跳都到点（`HEARTBEAT_MAX_PER_TICK = 2`，一趟扫描正好各触发一次），
+// 两个智能体的心跳都到点（`HEARTBEAT_MAX_PER_TICK = 2`，一趟扫描正好各触发一次），
 // 于是**同一个 tick、同一条链路**同时给出闸门的两侧判决——「行为可见地不同」的
 // 唯一变量就是闸门，不是别的。
 //
 // ## 心跳怎么装：经 **heartbeat 工具**（用户可见入口），不碰内部存储
 //
-// 装心跳的正路是模型在会话里调 `heartbeat` 工具（`action=set`，agent 插件内聚的
+// 装心跳的正路是模型在智能体里调 `heartbeat` 工具（`action=set`，agent 插件内聚的
 // 设置入口）——它与触发、调度走同一条生产机制。`interval_seconds` 取下限 10s
 // （调度器 15s 一 tick + 0–30s 抖动），触发轮以心跳提示词作为用户发言落进转写，
 // 于是「有没有过闸」在**转写读出口**上直接可读（`vdfs.read` 智能体叶子，前端加载
 // 历史同一出口）。
 //
-// 长驻 CLI 用**中立会话 id**：REPL 启动时会把自己那个会话的 `updated_at` 推到 now，
-// 拿被测会话当 REPL 会话就会把被测会话的空闲基线抹掉（SID_OK 于是比 SID_BROAD
+// 长驻 CLI 用**中立智能体 id**：REPL 启动时会把自己那个智能体的 `updated_at` 推到 now，
+// 拿被测智能体当 REPL 智能体就会把被测智能体的空闲基线抹掉（SID_OK 于是比 SID_BROAD
 // 晚触发）。
 import {
   modelAdr, agentAdr,
@@ -73,13 +73,13 @@ import {
 } from '../helpers.mjs';
 
 /**
- * 两个会话：同一份代码、同一条链路，只有心跳提示词长度不同 ⇒ 闸门判决不同。
+ * 两个智能体：同一份代码、同一条链路，只有心跳提示词长度不同 ⇒ 闸门判决不同。
  *
  * ## 名字是**按相位挑过**的，不是随手起的
  *
  * `heartbeat/scheduler.rs` 的到点时刻 = `interval_seconds` + `phase_ms(id)` 第一次被
  * 15s tick 扫到的那个格点，而 `phase_ms` 是 id 的**确定性哈希**（0–30s）。用例的判据
- * 是「两个会话在**同一个 tick** 里各触发一次」（`HEARTBEAT_MAX_PER_TICK = 2`），所以
+ * 是「两个智能体在**同一个 tick** 里各触发一次」（`HEARTBEAT_MAX_PER_TICK = 2`），所以
  * 两条 id 的相位都必须小到让首个 tick 就成立：实测 `e2e-t36-gate-pass` = 1s、
  * `e2e-t36-deny` = 4s（旧名 `e2e-t36-ok` 是 21s ⇒ 要等第二个 tick，整例白白多 15s）。
  *
@@ -88,7 +88,7 @@ import {
  *
  * ## 为什么最后还要**主动等第二个 tick**
  *
- * 「同一条长目标只开一次」的去重判据归能力包 `conation`（ 站位表），会话的单测二进制
+ * 「同一条长目标只开一次」的去重判据归能力包 `conation`（ 站位表），智能体的单测二进制
  * 里没有 owner ⇒ 那一条在原处**不可能**成立（详见用例里那段的注释）。判据挪到这里：
  * 第一次表达与第二次表达之间隔着一次调度，只有真跑两轮才看得见「没重开」。
  * 它给本用例加约 15s（一个 tick），这是判据搬家的价格，不是可以省的余量。
@@ -97,11 +97,11 @@ const SID_OK = 'e2e-t36-gate-pass';
 const SID_BROAD = 'e2e-t36-deny';
 
 /**
- * 装心跳那一轮的用户发言：**两会话各一条、互不为子串**。
+ * 装心跳那一轮的用户发言：**两智能体各一条、互不为子串**。
  *
  * 曾经的写法是两条同文（`MSG`），靠 `once` + 场景数组顺序「各自消耗各自那条」——
- * 那把判据绑在了 **mock 场景的消耗顺序**上，而消耗顺序由「哪个会话的轮先到 LLM」决定，
- * 后者取自会话目录的 `read_dir` 顺序（`crates/symbio-plugin-agent/src/store/mod.rs::agent_dirs_under`
+ * 那把判据绑在了 **mock 场景的消耗顺序**上，而消耗顺序由「哪个智能体的轮先到 LLM」决定，
+ * 后者取自智能体目录的 `read_dir` 顺序（`crates/symbio-plugin-agent/src/store/mod.rs::agent_dirs_under`
  * 未钉排序）：NTFS 上恰是名字序、ext4 上是哈希序。于是同一份用例在 CI（Linux）上
  * 让 `e2e-t36-broad` 拿到短提示词场景、`e2e-t36-ok` 拿到长提示词场景，两条判据双双
  * 落空。**判据不能住在平台顺序里**：这里改成按内容配对，
@@ -130,7 +130,7 @@ const PROMPT_BROAD =
 const INTERVAL = 10;
 
 export default defineCase(
-  'T36 自主层接线：心跳到点成轮，闸门放行的会话真的跑出来 / 拒收的什么都没有',
+  'T36 自主层接线：心跳到点成轮，闸门放行的智能体真的跑出来 / 拒收的什么都没有',
   async () => {
     // 上界是字节：先把这个前置条件本身钉住（否则「拒收」可能只是提示词太短没触发）。
     assert(
@@ -143,8 +143,8 @@ export default defineCase(
     );
 
     const llm = await new MockLlm([
-      // 装心跳：两条场景各由**自己会话那条发言**命中（`match` 按内容配对），
-      // 与两个会话谁先跑轮无关——顺序进判据就是平台相关（见 `MSG_OK` 的注记）。
+      // 装心跳：两条场景各由**自己智能体那条发言**命中（`match` 按内容配对），
+      // 与两个智能体谁先跑轮无关——顺序进判据就是平台相关（见 `MSG_OK` 的注记）。
       {
         id: 'hb-ok',
         match: MSG_OK,
@@ -201,9 +201,9 @@ export default defineCase(
       },
     });
 
-    // 长驻进程：调度器随插件树构建启动，第一个 tick 在 15s 后。用**中立会话 id**
-    // （不是被测的两个）：REPL 启动时会把自己会话的 updated_at 推到 now，拿被测
-    // 会话当 REPL 会话会把回拨的空闲基线抹掉。
+    // 长驻进程：调度器随插件树构建启动，第一个 tick 在 15s 后。用**中立智能体 id**
+    // （不是被测的两个）：REPL 启动时会把自己智能体的 updated_at 推到 now，拿被测
+    // 智能体当 REPL 智能体会把回拨的空闲基线抹掉。
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
@@ -212,20 +212,20 @@ export default defineCase(
       gatewayPort: GATEWAY_PORT,
     });
 
-    /** 建会话并把一条消息写进收件箱（唯一输入入口：与 T16/T20 同一手法） */
+    /** 建智能体并把一条消息写进收件箱（唯一输入入口：与 T16/T20 同一手法） */
     const send = async (aid, text) => {
       const root = (await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] })).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${aid}`;
-      // 每个会话各占一个工作区：清单即工作区清单（一个工作区只列一个活跃会话），
-      // 两个会话若共用同一目录，第二个会在清单里被折叠掉——本用例需要同时看到两者。
+      // 每个智能体各占一个工作区：清单即工作区清单（一个工作区只列一个活跃智能体），
+      // 两个智能体若共用同一目录，第二个会在清单里被折叠掉——本用例需要同时看到两者。
       const workdir = join(hd.workdir, aid);
       mkdirSync(workdir, { recursive: true });
       const created = await cli.actionInvoke(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({ metadata: { workdir, mode: 'auto', risk_level: 'medium' } }) } });
-      assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建智能体 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
       const w = await cli.actionInvoke(agentAddr, 'message.post', { text });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
@@ -235,11 +235,11 @@ export default defineCase(
       const root = (await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] })).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const listed = await cli.actionInvoke(`${root}/agent`, 'vdfs.read', { parts: ['children'] });
-      assertEq(listed.status, 200, `列会话清单（${JSON.stringify(listed.body)?.slice(0, 300)}）`);
+      assertEq(listed.status, 200, `列智能体清单（${JSON.stringify(listed.body)?.slice(0, 300)}）`);
       return (listed.body?.data?.children?.items ?? []).find((node) => node.name === aid) ?? null;
     };
 
-    /** 该会话转写里的用户发言正文（经读出口读回 = 前端加载历史同一出口） */
+    /** 该智能体转写里的用户发言正文（经读出口读回 = 前端加载历史同一出口） */
     const userTexts = async (aid) => {
       const msgs = (await readAgentMessages(cli, aid)) ?? [];
       return msgs
@@ -251,13 +251,13 @@ export default defineCase(
       (await cli.actionInvoke(agentAdr(aid), 'agent.stats', {}, { agent_adr: agentAdr(aid) })).body?.data;
 
     /**
-     * 某个会话「装心跳那一轮」发出去的 `heartbeat` 调用参数。
+     * 某个智能体「装心跳那一轮」发出去的 `heartbeat` 调用参数。
      *
-     * 筛法是「最后一条 user 消息含该会话的发言」——与 mock 的 `match` 同口径，读的是
-     * **这条会话自己的**调用。原先只在全量请求上 `.some(includes(PROMPT_OK))`：两条
+     * 筛法是「最后一条 user 消息含该智能体的发言」——与 mock 的 `match` 同口径，读的是
+     * **这条智能体自己的**调用。原先只在全量请求上 `.some(includes(PROMPT_OK))`：两条
      * 判据在配对错位时**同时满足**（`ok` 拿到长提示词、`broad`
      * 拿到短的，这两句照样绿，红的只是后面的心跳轮与就绪集——症状离真因隔了两层）。
-     * 工具结果轮的历史里带着上一轮的 `tool_calls`，同属这一会话，重复计入无碍
+     * 工具结果轮的历史里带着上一轮的 `tool_calls`，同属这一智能体，重复计入无碍
      * （判据是「含 / 不含」，不是次数）。
      */
     const hbCallsOf = async (marker) =>
@@ -278,9 +278,9 @@ export default defineCase(
      * 拒发理由）、跑了轮但提示词没落进转写（请求数在涨）。只带 stderr 尾部区分不了
      * 它们——而 CI（Linux）与本机（Windows）的分歧正落在这三种之一上。
      *
-     * 这份快照确实取到了东西：CI 上读到的是「两个会话的心跳轮都跑了，但
+     * 这份快照确实取到了东西：CI 上读到的是「两个智能体的心跳轮都跑了，但
      * 提示词互换了」——分歧不在这三类里，而在**装心跳那一轮的配对**（同文发言 +
-     * `once` 场景 = 按到达顺序配对，到达顺序取自未钉排序的会话目录遍历）。见 `MSG_OK`
+     * `once` 场景 = 按到达顺序配对，到达顺序取自未钉排序的智能体目录遍历）。见 `MSG_OK`
      * 的注记。
      *
      * **快照里的顺序就是它的可见性**：门禁只印失败日志的**末 40 行**，而 CLI stderr
@@ -347,7 +347,7 @@ export default defineCase(
       );
 
       // LLM 请求数只证明结果轮已发出，不证明工具写入与轮末收尾都完成。调度器会
-      // 静默跳过 working / 缺 metadata 的会话，所以必须按它实际读取的节点面设闸。
+      // 静默跳过 working / 缺 metadata 的智能体，所以必须按它实际读取的节点面设闸。
       try {
         await waitFor(
           async () => {
@@ -360,7 +360,7 @@ export default defineCase(
             return ready(ok, PROMPT_OK) && ready(broad, PROMPT_BROAD)
           },
           {
-            what: '两个会话均结束 working 且心跳配置已落到调度器读取的节点面',
+            what: '两个智能体均结束 working 且心跳配置已落到调度器读取的节点面',
             timeoutMs: 60_000,
           },
         )
@@ -391,7 +391,7 @@ export default defineCase(
       // **不是**「心跳轮开不开」。这条边界由单测钉死并写在文档里
       // （`heartbeat/tests.rs::an_over_broad_goal_is_refused_even_with_the_gate_open`：
       // 「拒绝同样是**事实**——触发与欲照样入格，只是不长成任务；静默拒绝就等于
-      // 没有闸门」）。所以两侧会话的**心跳轮都会跑**、提示词都进转写；拿转写判
+      // 没有闸门」）。所以两侧智能体的**心跳轮都会跑**、提示词都进转写；拿转写判
       // 「拒收侧不发轮」是把闸门的职责读大了，判据本身错了。
       //
       // 闸门判决在用户可见面上的唯一形态是**就绪集**：过闸 ⇒ `task.opened` 落格
@@ -458,11 +458,11 @@ export default defineCase(
       // 那一格，owner 在能力包），本插件只剩「读它、没声明过就开格」。两个半边**必须同时在场**
       // 才证得出「只开一次」：
       //
-      // - 能力包自己的用例钉 `declared` 只含升格过的那几条（它不链接会话）；
+      // - 能力包自己的用例钉 `declared` 只含升格过的那几条（它不链接智能体）；
       // - 本条钉**组合**：真跑第二个 tick，`conation.expressed` 会多一条，
       //   `task.opened` 不许再多一条。
       //
-      // 这条断言原来在会话的单测里。搬走之后它在那个二进制里**不可能**成立（那里没有
+      // 这条断言原来在智能体的单测里。搬走之后它在那个二进制里**不可能**成立（那里没有
       // owner，读不到 `declared`），而拿一份「算法一样」的替身让它继续绿，等于把
       // 「卸载能力包之后系统还完整」这句话变成不可判——替身不是 owner，它只是把红改绿。
       const okRounds = async () =>
@@ -483,9 +483,9 @@ export default defineCase(
         `第二次表达同一条目标 ⇒ **不得**再开一格（去重判据读的是能力包的 declared；实际: ${JSON.stringify(afterSecond)}）`,
       );
 
-      // 跨会话合并（`ViewDecl::agg`）：`fleet.axes.conation` 是能力包交的**汇总**，
+      // 跨智能体合并（`ViewDecl::agg`）：`fleet.axes.conation` 是能力包交的**汇总**，
       // 不是本插件算的。这里证两件事——那一格在真实装配里**有值**（agg 接上了），
-      // 且率是从汇总的分子分母重算的（不是把各会话的率再平均一遍：那是第二份口径）。
+      // 且率是从汇总的分子分母重算的（不是把各智能体的率再平均一遍：那是第二份口径）。
       const fleetConation = (await statsOf(SID_OK))?.fleet?.axes?.conation ?? null;
       assert(
         fleetConation !== null,
@@ -495,7 +495,7 @@ export default defineCase(
       const escalated = fleetConation.escalated;
       assert(
         expressed >= 2 && escalated >= 1 && escalated <= expressed,
-        `汇总的分子分母应可加（两个会话都表达过，只有过闸那条升格；实际: ${JSON.stringify(fleetConation)}）`,
+        `汇总的分子分母应可加（两个智能体都表达过，只有过闸那条升格；实际: ${JSON.stringify(fleetConation)}）`,
       );
       assertEq(
         fleetConation.adoption_rate,
@@ -519,7 +519,7 @@ export default defineCase(
       const okIntents = okConation?.intents ?? [];
       assert(
         okIntents.length >= 1,
-        `过闸会话的主动性列应记下至少一条意图（实际: ${JSON.stringify(okConation)}）`,
+        `过闸智能体的主动性列应记下至少一条意图（实际: ${JSON.stringify(okConation)}）`,
       );
       assert(
         okIntents.some((it) => typeof it.task_id === 'string' && it.task_id.length > 0),
