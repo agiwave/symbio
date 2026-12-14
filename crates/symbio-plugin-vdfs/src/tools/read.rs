@@ -142,8 +142,10 @@ impl ReadTool {
         // **一次调用**把三面拿齐。存在性与访问位校验也在这一个往返里完成：
         // 不存在 ⇒ 这里就报 NotFound；不可读 ⇒ provider 在 `wants` 为真时报错。
         //
-        // 工具层不传 `limit`：那个参数在本工具里是**正文行数**，而契约的 `limit`
-        // 是子项窗口。子项截断由 `list::children_of` 的 `MAX_ENTRIES` 统一做。
+        // 工具层不传 children 窗口参数：`limit` 在本工具里是**正文行数**，
+        // 而契约的 `limit` / `before` / `with_hidden` 是子项窗口。子项截断由
+        // `list::children_of` 的 `MAX_ENTRIES` 统一做；窗口参数留给前端与内部
+        // 调用，不展开成 LLM 工具参数，避免把工具面撑成第二个协议。
         let req = vdfs_read::Request {
             parts: parts
                 .as_ref()

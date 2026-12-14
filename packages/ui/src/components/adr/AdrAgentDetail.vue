@@ -8,13 +8,13 @@
 
   - 动作**全部来自节点自述**（`node.schema.actions`，后端声明）：`plugins/agent/
     options::agent_detail_actions` 声明「进入下一级 / 删除」——「删除」写在
-    定义里而不是交给访问层补，因为这份定义两处投递（条目 `schema` 与草稿
+    定义里以保持动作清单自持，因为这份定义两处投递（条目 `schema` 与草稿
     `new_type.schema`），必须逐字节一致。本组件只做**投影**——按机制键 `is_existing`
     求值 `when` / `disabled_when`（唯一实现 `projectDetailActions`），草稿（新建态）
     因此自然不出现依赖已落盘的动作。
-  - 执行侧由**访问层注入**的 `schema.client_action_effects` 决定：「进入下一级」
-    在其中（纯前端打开地址页）；其余动作送到节点 adr，后续动作由
-    `data.effects` 回答。本组件不硬编码任何一条类型专属动作，也不计算「机制动作」。
+  - 执行侧由节点的 `schema.client_action_effects` 与前端机制内置规则（如
+    `open-container`）决定；其余动作送到节点 adr，后续动作由 `data.effects`
+    回答。本组件不硬编码任何一条类型专属动作，也不计算「机制动作」。
 
   这正是「ext 决定渲染器」这一约定的价值：详情实现只有一份。
 -->

@@ -34,13 +34,14 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 
 ## 节点自述契约（`contract`）
 
-节点契约是**节点自身 schema 的三个投影**，不是三份独立声明：
+节点契约是**节点自身 schema 的三个投影**，不是三份独立声明；它住在 `schema.contract`
+（节点只有一个 `schema` 键，呈现定义与契约分区共存）：
 
-| 面 | 在节点 schema 里的位置 | 回答 | 能力位 |
+| 面 | 在 `schema.contract` 里的位置 | 回答 | 能力位 |
 |---|---|---|---|
-| `own` | 根（`properties.kind` / `properties.ext` / …） | 这个节点**自身**允许有哪些可写属性 | 无（恒可读） |
-| `body` | `properties.body` | 正文长什么样 | `r` / `w` |
-| `children` | `properties.children.items` | 子节点长什么样 | `l` |
+| `own` | `contract.own`（自身属性 JSON Schema） | 这个节点**自身**允许有哪些可写属性 | 无（恒可读） |
+| `body` | `contract.body`（正文 Schema 或 `$ref`） | 正文长什么样 | `r` / `w` |
+| `children` | `contract.children`（子节点 Schema 或 `$ref`） | 子节点长什么样 | `l` |
 
 `body` 与 `children` 在逻辑上都是 `own` 的属性（「这个节点有一条正文」「有一批子节点」）。
 分面声明而不嵌套成一份完整 JSON Schema，是为了不重复机制的公共字段
@@ -68,21 +69,24 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 
 - `vdfs_read` 的 **`children` 面**每项带 `description`（压成一行、80 字符截断）与 `contract`
   （**只报面名** `["own","body","children"]`，绝不内联正文——children 是最热路径）；
-- `vdfs_read` 的 **`node` 面**给完整节点：小契约内联，大契约是 `{"$ref": …}`；
+- `vdfs_read` 的 **`node` 面**给完整节点：小契约内联，大契约是 `{"$ref": …}`（全文在
+  `node.schema.contract`）；
 - `vdfs_write` 的 `kind` 写进 `content.attrs.kind`（`file` 缺省 / `dir`），`dir` 不带正文。
 
 **读只有一个工具。** `vdfs_stat` / `vdfs_list` / `vdfs_read` 曾各占一个：模型拿到一个地址时
 并不知道它是「像文档一样有正文」还是「像目录一样有子项」，只能先猜一次、错了再换一个，
 于是每读一个陌生地址平均两次往返。现在 `vdfs_read` 一次调用给三面——`node`（自述）、
 `children`（子项）、`body`（正文）——缺省按访问位给（`l` 位给 `children`、`r` 位给 `body`），
-`parts` 用于明确收窄。三层 token 策略不变，只是住在同一个工具的三个面里。
+`parts` 用于明确收窄。LLM 工具面只留常用参数（`path` / `parts` / `offset` / `limit` /
+`ignore`）；`children` 窗口（`limit` / `before` / `with_hidden`）与三面一起住在契约
+`vdfs_read::Request`，供前端与内部调用使用，不展开成工具参数。
 
 ## 两条链路，同一批 provider
 
 前端与 LLM 消费**同一批**注册的挂载 provider，因此不存在「前端支持而 LLM 不支持」的资源；
 差异只在呈现——前端拿域响应原样渲染，工具在 `execute` 内封装。工具集是动作的**子集**：
-递归 `tree` 只保留宿主协议供命令面板等组合查询使用；`watch` / `unwatch` 不经 LLM 工具暴露，
-实时订阅归宿主前端，其它动作由详情 `actions` 声明后按需触发。
+递归树由调用层逐层读 `children` 组合（前端 `walkAdr`）；`watch` / `unwatch` 不经 LLM 工具
+暴露，实时订阅归宿主前端，其它动作由详情 `actions` 声明后按需触发。
 
 **操作与工具清单以 [docs/004-ref/006-当前事实表.md](../../docs/004-ref/006-当前事实表.md "RE-006-当前事实表") §3 为准**（动作闭集是
 `crates/symbio-platform/src/contract` 各动作模块的 `ACTION_KEY`；工具集完整性由 `tools/mod.rs` 的
@@ -96,7 +100,7 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 |------|------|
 | `protocols/` | 协议层：唯一分类入口 + Http / Vap / Local 三个实现 + Router；新增协议只改这里 |
 | `fs.rs` | `UnifiedFs`——薄门面：规范化入口与协议 Router，前端与工具共用 |
-| `actions.rs` | 动作实现：`list` / `tree` / `edit` / `search` 等组合与事件投递（本插件被直接寻址时才由 `route` 用到） |
+| `actions.rs` | 动作实现：`vdfs.read` / `vdfs.write` / `vdfs.delete` 分发与 `edit` / `search` 组合（本插件被直接寻址时才由 `route` 用到） |
 | `physical`（别名） | 物理文件层已迁出：实现住 `symbio-providers/src/disk.rs`，容器与工具链共用 |
 | `tools/fs.rs` | `ToolFs`：工具链路的权限闸、审计与统一 FS 调用 |
 | `response.rs` | tree / edit / search 的组合响应与截断提示 |
@@ -109,21 +113,21 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 - **变更投递不经本插件**：provider 回调由访问层接到事件总线
  （`actions::event_bus_sink`），少一跳、少一个长驻任务。
 - **隐藏是机制级**：`VdfsNode.hidden` —— 列表不出现、可达性不变。
-- **路径守卫**：物理层默认限定当前工作区，黑名单与宿主保护根在读、列、`stat` 和所有变更上
+- **路径守卫**：物理层默认限定当前工作区，黑名单与宿主保护根在读/列、自述和所有变更上
   统一拒绝；解析符号链接后复验（防链接逃逸）；写路径拒绝符号链接。绝对地址仍是合法语法，
-   但不等于工作区外授权。Windows `canonicalize` 的 `\\?\` 前缀在比较前剥掉
+  但不等于工作区外授权。Windows `canonicalize` 的 `\\?\` 前缀在比较前剥掉
   （`normalize_for_comparison`）。
 - **物理层策略与形状**：`FsPolicy` = `forbidden_paths` 黑名单 + 默认开启的
   `workspace_only` / `allowed_roots`；LLM 链路对**工作目录之外的变更尝试**记一条告警
   （`tools/fs.rs::audit_outside_workdir`），默认由物理层拒绝；相对地址恒在工作目录内，不记读；
- 读上限 10MB、列目录上限 2000 项、非 UTF-8 名称跳过；`list` 目录在前、各自按名
- 升序，文件 `rw` / 目录 `wlt`；图片扩展名映射为 `binary = true` + MIME，`read`
- 返回 base64（多模态）。
+  读上限 10MB、列目录上限 2000 项、非 UTF-8 名称跳过；`children` 目录在前、各自按名
+  升序，文件 `rw` / 目录 `wlt`；图片扩展名映射为 `binary = true` + MIME，正文面返回
+  base64（多模态）。
 - **组合操作只写一次**：资源提供方只实现原子动作，`edit` / `search`
- 由访问层组合（`actions::edit_via` / `actions::search_via`）——读改写、遍历过滤属组合
- 逻辑，放资源侧会逼每个实现方重复实现；前端协议入口与 LLM 工具链路共用同一份
- 实现，`VdfsEditResponse` / `VdfsSearchResult` 因此属于访问层响应。递归 `tree` 的 BFS
- 只保留宿主协议，不进入 LLM 工具面。
+  由访问层组合（`actions::edit_via` / `actions::search_via`），只经 LLM 工具链路直调——
+  读改写、遍历过滤属组合逻辑，放资源侧会逼每个实现方重复实现；`VdfsEditResponse` /
+  `VdfsSearchResult` 因此属于访问层响应。递归树由调用层逐层读 `children` 组合
+  （前端 `walkAdr`），不进入 LLM 工具面。
 
 ## 关联
 

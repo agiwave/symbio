@@ -28,6 +28,10 @@ pub const NODE_KEY_ICON: &str = "icon";
 /// 两者是两件事，因此各有一个键。
 pub const NODE_KEY_SEG: &str = "seg";
 
+/// 自描述文档的路径段（保留名）：没有 `schema` 定义的结构化节点在父目录下
+/// 提供一个隐藏只读文件，教消费方怎么读它的属性与正文。
+pub const NODE_SCHEMA_DOC_SEG: &str = "_schema";
+
 // ==================== 可接受的新建类型 ====================
 
 /// 目录**可接受的新建元素类型**——「新建」入口的类型。
@@ -260,7 +264,7 @@ pub struct VdfsNode {
     /// 该不该当形态判据，而形态判据本来只看 [`VdfsAccess`]。
     #[serde(default = "default_kind")]
     pub kind: String,
-    /// 运行状态（`active` / `working` / `disabled` / `error` / `unknown`）
+    /// 运行状态（`active` / `working` / `disabled` / `failed` / `unknown`）
     #[serde(default = "default_status")]
     pub status: String,
     /// 访问位（`r` / `w` / `l` / `t`）
@@ -307,8 +311,9 @@ pub struct VdfsNode {
     /// 恒被 provider 拒绝的节点）由 provider 关掉它——否则访问层会给一个
     /// 点下去必然失败的入口，用户只会觉得「这个产品坏了」。
     ///
-    /// 语义边界：只影响**机制补的那一个**删除动作（访问层 `inject_actions`）；
-    /// provider 若在自己的详情定义里显式声明了 `vdfs.delete`，那是它的判断，机制不撤。
+    /// 语义边界：只影响前端机制推导出的那一个默认删除动作（`declaredActionsOf`：
+    /// 已落盘 + `access.w` + `deletable`）；provider 若在自己的详情定义里显式
+    /// 声明了 `vdfs.delete`，机制不撤。
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub deletable: bool,
     /// 自描述呈现描述（**宿主方言，VDFS 只透传**）。
@@ -316,6 +321,9 @@ pub struct VdfsNode {
     /// 约定：当 `ext` 命中某个需要结构描述（如表单）的渲染器时，渲染器所需数据
     /// 由 provider 放在这里；不关心呈现的消费者忽略即可。VDFS 不解释其内容，
     /// 因此接入方可以自由定义（JSON Schema、宿主自有表单定义……皆可）。
+    ///
+    /// 机制契约（读写窗口与字段面说明）统一住在 [`Self::schema_contract`]，
+    /// 即 `schema.contract`——与呈现定义共用一个 `schema` 键，不另设顶层字段。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<Value>,
     /// 本目录清单的**检索入口声明**（使用方是否给出筛选框）。
@@ -436,6 +444,25 @@ impl VdfsNode {
     pub fn with_schema(mut self, schema: Value) -> Self {
         self.schema = Some(schema);
         self
+    }
+
+    /// 把机制契约写入 `schema.contract`，保留 `schema` 里已有的呈现字段。
+    pub fn with_schema_contract(mut self, contract: Value) -> Self {
+        if !self.schema.as_ref().is_some_and(Value::is_object) {
+            self.schema = Some(Value::Object(serde_json::Map::new()));
+        }
+        if let Some(obj) = self.schema.as_mut().and_then(Value::as_object_mut) {
+            obj.insert("contract".to_string(), contract);
+        }
+        self
+    }
+
+    /// 读取 `schema.contract`；未声明或为 `null` 时返回 `None`。
+    pub fn schema_contract(&self) -> Option<&Value> {
+        self.schema
+            .as_ref()?
+            .get("contract")
+            .filter(|value| !value.is_null())
     }
 
     /// 声明本目录可接受的**新建元素类型**（至多一种；`None` = 不可新建）

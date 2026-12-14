@@ -84,6 +84,21 @@ async fn a_text_file_gives_node_and_body_in_one_call() {
     assert_eq!(data["body"]["total_lines"].as_u64(), Some(3));
 }
 
+/// 工具面只留常用参数：`children` 窗口（`limit` / `before` / `with_hidden`）
+/// 住在域契约里，不展开给 LLM，避免参数膨胀与同名歧义。
+#[test]
+fn meta_keeps_llm_surface_minimal() {
+    let meta = ReadTool::new(empty_fs()).meta();
+    let mut keys: Vec<&str> = meta.input_schema["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, vec!["ignore", "limit", "offset", "parts", "path"]);
+}
+
 /// 目录：缺省给 `node` + `children`，**一次调用**就知道里面有什么。
 ///
 /// 这正是合并要解决的问题：合并前模型得先 `vdfs_stat` 或 `vdfs_list` 试一次。

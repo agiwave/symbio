@@ -20,8 +20,8 @@ use super::*;
 use crate::stats_reading::present_message;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_EXT_READING,
-    VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
+    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, NODE_SCHEMA_DOC_SEG, VDFS_EXT_FORM,
+    VDFS_EXT_READING, VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
 };
 
 /// 智能体的**运行态**——非持久化，随进程与当前请求变化。
@@ -377,7 +377,7 @@ use symbio_plugin_api::SEG_MESSAGES;
 ///
 /// 约定段名：所有 provider 都用 `_schema` 放契约文档，模型因此有稳定预期
 /// （「读到 `$ref` 指向 `_schema`，就用 vdfs_read 打开它」）。
-pub(crate) const SEG_MESSAGE_SCHEMA: &str = "_schema";
+pub(crate) const SEG_MESSAGE_SCHEMA: &str = NODE_SCHEMA_DOC_SEG;
 
 /// `<aid>/message/_schema` 的正文：消息条目的字段契约。
 ///
@@ -391,9 +391,11 @@ pub(crate) const MESSAGE_SCHEMA_DOC: &str = r#"{
     "title": {"type": "string", "description": "展示名（角色；工具调用带工具名）"},
     "description": {"type": "string", "description": "正文摘要"},
     "kind": {"type": "string", "description": "固定 file"},
-    "ext": {"type": "string", "description": "呈现渲染器键"},
     "status": {"type": "string"},
+    "access": {"type": "string", "description": "访问位：消息只读（r）"},
+    "ext": {"type": "string", "description": "呈现渲染器键"},
     "updated_at": {"type": "integer", "description": "时间戳（秒或毫秒）"},
+    "binary": {"type": "boolean", "description": "是否二进制正文（消息恒 false：正文是文本或 JSON 视图）"},
     "type": {"type": "string", "description": "消息类型：text / reasoning / user_prompt / tool_call 等"},
     "tool_name": {"type": ["string", "null"], "description": "工具调用节点的工具名"},
     "parent_id": {"type": ["string", "null"]},
@@ -439,30 +441,28 @@ pub(crate) fn messages_dir_node(agent_id: &str) -> VdfsNode {
         // 子节点契约走**引用**而不是内联：消息形状有十来个字段，内联会给每一次
         // 读节点都加上近 1 KB，而模型多数时候并不需要它。地址指向同目录下的
         // `_schema` 节点（hidden：是文档不是消息），需要时一次 `vdfs_read` 取回。
-        .with_schema(serde_json::json!({
-            "contract": {
-                "own": {
-                    "type": "object",
-                    "description": "本节点自身是目录：不接受往它身上写正文，只在它下面写子节点",
-                    "properties": { "kind": { "const": "dir" } }
-                },
-                "children": {
-                    "$ref": format!(
-                        "{}/{SEG_MESSAGES}/{SEG_MESSAGE_SCHEMA}",
-                        crate::identity::agent_adr(agent_id)
-                    ),
-                    "bytes": MESSAGE_SCHEMA_DOC.len()
-                },
-                "body": {
-                    "type": "string",
-                    "description": "条目正文：文本类是纯文本；工具调用与回合节点是 JSON 视图（完整结构）"
-                }
+        .with_schema_contract(serde_json::json!({
+            "own": {
+                "type": "object",
+                "description": "本节点自身是目录：不接受往它身上写正文，只在它下面写子节点",
+                "properties": { "kind": { "const": "dir" } }
+            },
+            "children": {
+                "$ref": format!(
+                    "{}/{SEG_MESSAGES}/{SEG_MESSAGE_SCHEMA}",
+                    crate::identity::agent_adr(agent_id)
+                ),
+                "bytes": MESSAGE_SCHEMA_DOC.len()
+            },
+            "body": {
+                "type": "string",
+                "description": "条目正文：文本类是纯文本；工具调用与回合节点是 JSON 视图（完整结构）"
             }
         }));
     node = node.with_seg(KIND_MESSAGES);
     // **不进导航**：转写已经在智能体正文里显示，左栏再列一段「消息」是同一份数据的
     // 第二个入口。`hidden` 只影响清单（导航），按 `<aid>/message` 的寻址照常，
-    // 带 `with_hidden`（`vdfs_list::Request` 契约载荷）的那次 list 也照常看得见。
+    // 带 `with_hidden`（`vdfs_read::Request` 契约载荷）的那次 read 也照常看得见。
     node.hidden = true;
     node
 }
@@ -507,7 +507,7 @@ pub(crate) fn inbox_dir_node() -> VdfsNode {
     node = node.with_seg(KIND_INBOX);
     // **不进导航**：收件箱是**内部机制**（待消费的用户消息队列，被消费才落库），
     // 不是用户要浏览的一份资源。隐藏只影响清单：写入 `<aid>/inbox/<iid>` 照常可入队，
-    // 带 `with_hidden`（`vdfs_list::Request` 契约载荷）的那次 list 仍看得见。
+    // 带 `with_hidden`（`vdfs_read::Request` 契约载荷）的那次 list 仍看得见。
     node.hidden = true;
     node
 }
@@ -601,7 +601,7 @@ pub(crate) fn status_node() -> VdfsNode {
 ///
 /// 它是**内部机制**（超限工具结果的全文存档，供模型按需取回），不是用户要浏览的
 /// 资源，因此 `hidden`——只影响清单；`vdfs_read` 按 `<aid>/tool_archives/<file>`
-/// 寻址照常，带 `with_hidden`（`vdfs_list::Request` 契约载荷）的 list 也看得见。
+/// 寻址照常，带 `with_hidden`（`vdfs_read::Request` 契约载荷）的 list 也看得见。
 pub(crate) fn tool_archives_dir_node() -> VdfsNode {
     let mut node = VdfsNode::dir("tool_archives", TITLE_TOOL_ARCHIVES, VdfsAccess::LIST);
     node.hidden = true;

@@ -38,10 +38,11 @@ VDFS 投影（§2），两者不是同一份清单。
 ## 2. 寻址
 
 地址表的唯一 owner 是 [DE-009-资源树规范](009-资源树规范.md) §13（agent 子树）；
-本节只写本插件的补充：消息段的**展示名**是 `messages`（ASCII，`SEG_MESSAGES`），
-不是 `message`。地址里出现的 `<mid>` 是消息节点的 `name`（父内唯一）。
+本节只写本插件的补充：消息段的**路径段**是 `message`（ASCII，`SEG_MESSAGES`），
+展示名（`title`）是 `消息`（`TITLE_MESSAGES`），节点 `seg` 值是 `messages`
+（`KIND_MESSAGES`）。地址里出现的 `<mid>` 是消息节点的 `name`（父内唯一）。
 
-- `<根>/agent/<id>/messages/<mid>`：只读转写条目（`ext = message`，正文进内容、
+- `<根>/agent/<id>/message/<mid>`：只读转写条目（`ext = message`，正文进内容、
   结构进 `attributes`）；写入口只有 `send` 动作。
 - `<根>/agent/<id>/inbox/<iid>`：待消费的用户消息；投递只走 `message.post`，
   `vdfs.write` 到此已关闭。

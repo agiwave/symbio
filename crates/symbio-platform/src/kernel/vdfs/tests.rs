@@ -183,6 +183,34 @@ fn schema_is_opaque_passthrough() {
     assert_eq!(v["config_type"], serde_json::json!("agent"));
 }
 
+/// `schema.contract` 与呈现定义共用一个 `schema` 键：写入契约不得抹掉已有字段。
+#[test]
+fn schema_contract_preserves_presentation_and_reads_back() {
+    let n = VdfsNode::file("x", "X", VdfsAccess::READ)
+        .with_schema(serde_json::json!({ "binding": "config" }))
+        .with_schema_contract(serde_json::json!({ "own": { "type": "object" } }));
+    assert_eq!(n.schema.as_ref().unwrap()["binding"], "config");
+    assert_eq!(
+        n.schema_contract().unwrap()["own"]["type"],
+        serde_json::json!("object")
+    );
+
+    // 没有 schema 或 schema 不是对象时，新建一个对象承载契约
+    let bare = VdfsNode::file("x", "X", VdfsAccess::READ)
+        .with_schema_contract(serde_json::json!({ "body": { "type": "text" } }));
+    assert_eq!(bare.schema_contract().unwrap()["body"]["type"], "text");
+    let replaced = VdfsNode::file("y", "Y", VdfsAccess::READ)
+        .with_schema(serde_json::json!("opaque"))
+        .with_schema_contract(serde_json::json!({ "own": { "type": "object" } }));
+    assert!(replaced.schema_contract().is_some());
+
+    // 未声明 / null 都不算契约
+    let none = VdfsNode::file("z", "Z", VdfsAccess::READ);
+    assert!(none.schema_contract().is_none());
+    let null = none.with_schema(serde_json::json!({ "contract": null }));
+    assert!(null.schema_contract().is_none());
+}
+
 #[test]
 fn validation_error_shape() {
     let e = VdfsValidationError::new("保存被拒绝").with_field("port", "必须在 1-65535");

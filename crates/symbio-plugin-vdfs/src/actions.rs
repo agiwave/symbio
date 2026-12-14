@@ -25,9 +25,10 @@
 //!
 //! 调用 = `route(<资源地址>)` + `payload_key()` 上的动作标识 + 可选载荷桶。
 //! 外层 `vdfs` 插件段已由容器消费；资源地址以 `vap://` 区分虚拟层，其余走物理层。
-//! 本层按动作分发（[`handle`]），每个动作 handler 把地址原样交给 [`UnifiedFs::call`]，
-//! 需要**子调用**的组合操作（list_at 的 stat 自查、edit 的 read+write、search 与
-//! tree 的递归 list）fork 出子 ctx、写入对应动作契约后发起。
+//! 本层按动作分发（[`handle`]），只实现 `vdfs.read` / `vdfs.write` / `vdfs.delete`
+//! 三个资源动作，每个 handler 把地址原样交给 [`UnifiedFs::call`]；需要**子调用**的
+//! 组合操作（edit 的 read+write、search 的递归读）由 LLM 工具链路直接调用
+//! [`edit_via`] / [`search_via`]，不经过 [`handle`]。
 //!
 //! ## 根从哪来
 //!
@@ -95,12 +96,12 @@ fn child_path(base: &str, name: &str) -> String {
     symbio_plugin_api::join_addr(base, name)
 }
 
-/// 条目在**本次列表**里的地址。
+/// 条目在**本次读取**里的地址。
 ///
 /// 实现方没填就按 `<父地址>/<name>` 推导——[`VdfsNode::name`] 就是父节点内的
 /// 路径段，所以这条推导总是成立；实现方填了（地址不在本目录下，如设置页条目
-/// 指向插件自己的配置文档）就用它填的。这条规则在**一处**实现，`list` / `tree` /
-/// `search` 三处消费共用——各写一份必然各漏一份。
+/// 指向插件自己的配置文档）就用它填的。这条规则在**一处**实现，children 回填与
+/// search 条目共用——各写一份必然各漏一份。
 fn item_addr(base: &str, item: &VdfsItem) -> String {
     if item.path.is_empty() {
         child_path(base, &item.node.name)
@@ -141,21 +142,12 @@ fn dir_self(addr: &str) -> VdfsNode {
     VdfsNode::dir(name.clone(), name, VdfsAccess::dir(true, true))
 }
 
-// ==================== 内置动作（机制唯一实现） ====================
+// ==================== 详情动作归属 ====================
 //
-// 详情右上角的按钮由**节点自述**（`schema.actions`）决定，前端只渲染、只把
-// `(id, payload)` 交回。这里补的是**与资源无关**的那几个默认动作：任何可写
-// 节点都能被删除，因此「删除」通常不写在实现方的定义里，而由访问层按
-// 访问位 `w` 给**单实例 schema** 补一次——与「实现方只声明自己特有的动作」
-// 同一分工。唯一的例外由实现方自己声明（`VdfsNode::undeletable`）：单例
-// 资源的 `Delete` 恒被拒绝，补出来就是死路。
-//
-// 例外是**定义被多处投递**的实现方（如智能体：清单条目的 `schema` 与目录
-// `new_type.schema` 是同一份，要求逐字节相同）：机制动作必须由它写进定义，
-// 单侧注入会破坏「一处真相、两处投递」。故 `new_type.schema` 在这里只补执行侧。
-//
-// 动作的执行也在本层收口（见 [`action`]）：内置动词的后续效果（刷新列表 /
-// 清空选中 / 跳转）由后端回答（`data.effects`），前端不认识任何具体动作。
+// 详情页动作由节点自述（`schema.actions`）声明；机制默认的「删除」由前端
+// `declaredActionsOf` 按 `access.w + deletable` 推导，不在后端注入。
+// 动作执行后的后续效果由回执 `data.effects` 或节点 `schema.client_action_effects`
+// 决定，前端不认识具体动作语义。
 
 // ==================== 统一分发 ====================
 
@@ -198,10 +190,8 @@ const LIST_SEARCH_MIN_ITEMS: usize = 8;
 /// `vdfs.read` —— **一次调用给齐三面**（自述 / 子项 / 正文）。
 ///
 /// 三个旧动作（`list` / `stat` / `read`）在这里合成一个：实现方按契约的
-/// `wants` 规则决定填哪几面，访问层只做三件它独有的收尾（见 [`finish_read`]）。
-///
-/// 实现方按契约的 `wants` 规则决定填哪几面，访问层只做三件它独有的收尾
-/// （见 [`finish_read`]）。回包形状是**唯一**的：`vdfs_read::Response`。
+/// `wants` 规则决定填哪几面，访问层只做它独有的收尾（见 [`finish_read`]）。
+/// 回包形状是**唯一**的：`vdfs_read::Response`。
 async fn read(
     fs: &UnifiedFs,
     addr: &str,
@@ -215,9 +205,9 @@ async fn read(
     respond(&r)
 }
 
-/// 收尾：自述兜底、地址回填、机制动作注入、检索入口。
+/// 收尾：自述兜底、地址回填、检索入口声明。
 ///
-/// 这四件事**只在这里做一份**——实现方不知道自己的挂载点，也不该各自决定
+/// 这些收尾**只在这里做一份**——实现方不知道自己的挂载点，也不该各自决定
 /// 「多少条目才给搜索框」。
 fn finish_read(addr: &str, r: &mut vdfs_read::Response) {
     // 自述兜底分两种，别混成一种：
@@ -297,10 +287,10 @@ async fn delete(
     })
 }
 
-// ==================== 组合操作（edit / search / tree）====================
+// ==================== 组合操作（edit / search）====================
 //
-// 实现方只出**原子动作**（list / stat / read / write / delete / action）；
-// 组合逻辑在访问层**只写一次**——前端协议入口用 [`handle`] 里的 handler，LLM 工具
+// 实现方只出**原子动作**（`vdfs.read` / `vdfs.write` / `vdfs.delete` + 自有动作）；
+// 组合逻辑在访问层**只写一次**——前端协议入口经 [`handle`] 走标准读写，LLM 工具
 // 链路（`tools::ToolFs`）直接调用 `edit_via` / `search_via`，任何实现方都无需
 // 重复实现这些逻辑。
 //

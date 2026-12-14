@@ -46,7 +46,7 @@ impl: done
 
 ## 3. 目标一：智能体清单有界（默认最新 100）
 
-- `vdfs.read` 可选带 `limit` / `before`（`vdfs_list::Request` 契约载荷）；存储侧不认则降级全量。
+- `vdfs.read` 可选带 `limit` / `before`（`vdfs_read::Request` 契约载荷）；存储侧不认则降级全量。
 - **不新增专用端点**：走既有 vdfs.read 动作的契约载荷（可选字段，谁传谁生效），
  不改存储实现的 route 形状，其余 provider 零改动。
 - 「100」是**名义值**（对智能体清单＝智能体条数；对转写＝根节点数，见 §4）。
@@ -114,7 +114,7 @@ vdfs.read { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 
 | 项 | 做法 |
 |---|---|
-| 有界 `list` | `vdfs_list::Request` 契约载荷（可选 `limit` / `before`）随动作一起分发，存储侧自取 |
+| 有界 `list` | `vdfs_read::Request` 契约载荷（可选 `limit` / `before`）随动作一起分发，存储侧自取 |
 | 转写树化 | 复合节点（Turn / ToolCall）→ 目录；内容节点 → 文件（**推迟**，见 §8） |
 | 删除归一 | 删掉智能体专属的 `chat/delete_message` 写路径（**推迟**） |
 

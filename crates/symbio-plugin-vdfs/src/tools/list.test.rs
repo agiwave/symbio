@@ -10,8 +10,8 @@
 //! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测智能体
 //!    cli1a175d1ea440：输出 28 条、文件排在前的那一段先被读完，模型只复述了它读到的
 //!    前 17 条，然后宣布剩下的「是第二层」。条数写在回执上它就知道自己该说几个。
-//! 3. **只报面名，绝不内联契约**——`children` 是最热路径；契约正文由 `node.contract`
-//!    那一层给（内联或 `$ref`），模型真要用时再读。
+//! 3. **只报面名，绝不内联契约**——`children` 是最热路径；契约正文由
+//!    `node.schema.contract` 那一层给（内联或 `$ref`），模型真要用时再读。
 
 use super::*;
 
@@ -98,7 +98,7 @@ fn an_empty_directory_says_so_in_the_receipt() {
 /// 条目回显**自述与契约面名**，但绝不内联契约正文。
 ///
 /// 三层 token 策略的中间一层：`children` 是最热路径，只报「有这个面」；
-/// 契约正文由 `node.contract` 给（内联或 `$ref`），模型真要用时再读。
+/// 契约正文由 `node.schema.contract` 给（内联或 `$ref`），模型真要用时再读。
 #[test]
 fn entries_carry_description_and_contract_faces_without_inlining() {
     let node = VdfsNode::dir("todo", "任务清单", VdfsAccess::LIST)

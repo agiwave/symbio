@@ -19,7 +19,7 @@ type Ctx = Arc<dyn PluginInvokeRequest>;
 type Resp = PluginInvokeResponse<PluginPayload>;
 
 /// key-only 动作（stat / read / …）的门面调用：动作标识写进标记桶
-/// 带负载动作（vdfs_list::Request / vdfs_write::Request 等）的门面调用：
+/// 带负载动作（vdfs_read::Request / vdfs_write::Request 等）的门面调用：
 /// 动作标识与载荷一次写进 ctx，动作名从契约类型上拿（`ActionRequest::ACTION_KEY`）
 async fn call_req<T, P>(fs: &UnifiedFs, addr: &str, payload: P) -> VdfsResult<T>
 where

@@ -111,7 +111,7 @@ impl Plugin for Rec {
                 if req.wants(vdfs_read::Face::Children, caps) {
                     let nodes: Vec<VdfsNode> = match path.as_str() {
                         "" => vec![
-                            // 可写 + 带 schema：访问层据此补机制动作（见删除注入用例）
+                            // 可写 + 带 schema：动作由前端 declaredActionsOf 按访问位推导
                             VdfsNode::file("a.txt", "A", VdfsAccess::READ_WRITE)
                                 .with_schema(json!({ "binding": "option" })),
                             VdfsNode::dir("sub", "子目录", VdfsAccess::LIST_TRAVERSE),

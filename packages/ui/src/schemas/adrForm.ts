@@ -235,17 +235,17 @@ export function actionEffectsOf(data: unknown): AdrActionEffect[] {
  *
  * ## 执行侧（机制层，不在 `DetailAction` 上加字段）
  *
- * 不是每个按钮都需要后端往返。执行侧由**访问层注入到节点自述**：
+ * 不是每个按钮都需要后端往返。执行侧由**节点自述的 `schema`** 决定：
  *
  * - 普通动作（缺省）：**后端执行 + 前端后续动作**。前端把 `(id, payload)` 送
  *   节点动作，后端执行（可能校验 / 落盘 / 打包），结果里的 `data.effects`
  *   决定前端随后做什么（刷新列表 / 选中 / 跳转 / 下载）。
- * - 纯前端动作：访问层在 `node.schema.client_action_effects[id]` 里声明它的
- *   后续动作（如 `open-container → [{kind:"open"}]`），前端直接执行，不打扰
- *   后端——新增同类导航按钮不需要 provider 实现任何动作。
+ * - 纯前端动作：`node.schema.client_action_effects[id]` 声明它的后续动作（provider
+ *   可随定义下发）；`open-container` 由前端机制内置推导为 `[{kind:"open"}]`，
+ *   不打扰后端——新增同类导航按钮不需要 provider 实现任何动作。
  *
  * 为什么不写成 `DetailAction` 的字段：它属于内核公共数据面（只许收窄），
- * 执行侧是访问层的机制知识，放在 `schema` 的自由字段里即可。
+ * 执行侧是 provider 声明 / 前端机制知识，放在 `schema` 的自由字段里即可。
  */
 export interface DetailAction {
   id: string
@@ -466,9 +466,9 @@ export function compactFieldText(f: DetailField, value: unknown): string {
  * 节点自述里的动作（后端声明：标题 / 图标 / 条件 / 载荷）。
  *
  * 自定义渲染器（文本 / 只读 / 智能体）不再从页面接收「机制动作注入」——按钮就在
- * 节点自己的 `schema.actions` 里（可写节点通常由访问层补「删除」；定义被多处
- * 投递的 provider 自行声明，见后端 `actions::inject_actions`）。本函数是读取它的
- * 唯一点，免得各渲染器各写一份形状判断。
+ * 节点自己的 `schema.actions` 里；默认「删除」由本函数按 `access.w + deletable`
+ * 推导，provider 若已显式声明则不重复添加。本函数是读取它的唯一点，免得各渲染器
+ * 各写一份形状判断。
  */
 export function declaredActionsOf(
   node: { schema?: unknown; access?: string; deletable?: boolean; path?: string } | null | undefined,
@@ -496,7 +496,7 @@ export function declaredActionsOf(
 }
 
 /**
- * 纯前端动作的声明式副作用（访问层注入在 `schema.client_action_effects`）。
+ * 纯前端动作的声明式副作用（`schema.client_action_effects` + 机制内置 `open-container`）。
  *
  * 返回 `null` = 该动作需要后端执行（送节点动作）；返回数组（可为空）= 纯
  * 前端动作，直接执行这些后续动作，不产生后端往返。

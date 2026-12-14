@@ -1013,11 +1013,9 @@ export function useAdr(opts: UseAdrOptions) {
   // ==================== 写入 / 删除 / 新建 ====================
   //
   // 详情动作的**存在与否**不在这里算：按钮由节点自述（`schema.actions`）决定，
-  // 「可写 ⇒ 可删除」这条机制规则由访问层在 `vdfs.read` 的两个面（子项面与自述面）
-  // 上补进节点自述——单例资源（`deletable = false`，如个人资料）
-  // 不补，前端因此不会摆出一个必然失败的入口；
-  // 定义被多处投递的 provider（智能体）把「删除」
-  // 写在同一份定义里（见 `symbio-plugin-vdfs` 的 `actions::inject_actions`）。
+  // 机制默认「删除」由 `declaredActionsOf` 按「已落盘 + 可写 + 可删」推导——单例
+  // 资源（`deletable = false`，如个人资料）不会得到必然失败的入口；provider 若在
+  // 定义里显式声明了删除，则以声明为准。
   // 动作执行后的后续动作由后端在结果 `data.effects` 里回答，本层只按 `kind`
   // 执行（见 `applyEffects`）。
   function readableError(err: unknown): string {
@@ -1240,9 +1238,9 @@ export function useAdr(opts: UseAdrOptions) {
   /**
    * 执行**节点动作**（如「测试连接」「删除」）。
    *
-   * 动作标识由详情定义声明、由 provider（或访问层的机制内置动作）解释，本层只
-   * 负责把它送到资源地址的 metadata.action 并把结果（成功 / 失败 + 说明）
-   * 呈现出来；**前端不认识任何具体动作**，新增动作无需改动这里。
+   * 动作标识由节点自述的 `schema.actions` 声明（含前端机制推导的默认删除）、由
+   * provider 解释，本层只负责把它送到资源地址的 metadata.action 并把结果（成功 /
+   * 失败 + 说明）呈现出来；**前端不认识任何具体动作**，新增动作无需改动这里。
    *
    * 动作完成后的「刷新列表 / 选中新条目 / 跳转 / 下载」一律由结果里的
    * `data.effects` 驱动（见 [`applyEffects`]）。只有未声明 effects 的 provider

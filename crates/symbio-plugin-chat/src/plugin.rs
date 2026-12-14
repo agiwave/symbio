@@ -1142,8 +1142,8 @@ impl ChatPlugin {
                     self.set_member(ctx, room_id, &principal_adr, false).await?;
                     return respond_empty();
                 }
-                // 房间在访问层是文件形态节点，标准动作通道注入的删除不带载荷；
-                // 删除本就只支持整房，没有可选的深度——不设闸，否则 UI 的
+                // 房间删除走标准 `vdfs.delete` 通道（前端按访问位推导的默认动作），
+                // 不带载荷；删除本就只支持整房，没有可选的深度——不设闸，否则 UI 的
                 // 「删除」按钮必然失败。
                 if path.is_empty() || path == ROOT_FILE || !safe_segment(path) {
                     return Err(forbidden("只能删除完整群聊房间").into());
@@ -1272,7 +1272,7 @@ fn room_id_of(title: &str) -> String {
 ///
 /// 定义仍要下发，因为动作区由**节点自述**决定——「进入下一级」进的是房间同名目录
 /// （消息 / 成员 / 参与方扩展数据），与智能体的内部结构同一分工。「删除」不在这里
-/// 声明：由访问层按访问位 `w` 补（单实例 schema 注入，见 `symbio-plugin-vdfs`）。
+/// 声明：由前端 `declaredActionsOf` 按 `access.w + deletable` 推导默认删除动作。
 fn room_definition() -> DetailDefinition {
     let mut definition = DetailDefinition::plain("群聊");
     definition.actions.push(DetailAction {

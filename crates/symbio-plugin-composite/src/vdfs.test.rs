@@ -68,7 +68,7 @@ type PluginInvokeResponse = symbio_plugin_api::PluginInvokeResponse<PluginPayloa
 /// 造一个带动作（与可选负载）的调用方上下文。
 ///
 /// 契约形态的 `set_payload` 会一并写入动作标记——所以 `vdfs.read` 的隐藏开关
-/// 直接写进 `vdfs_list::Request.with_hidden`，不再有 `VDFS_PARAM_WITH_HIDDEN` 那种
+/// 直接写进 `vdfs_read::Request.with_hidden`，不再有 `VDFS_PARAM_WITH_HIDDEN` 那种
 /// 调用级参数袋。
 fn ctx_with(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));

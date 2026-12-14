@@ -343,8 +343,9 @@ fn inbox_item_node_reuses_message_shape() {
 #[test]
 fn messages_dir_points_its_children_contract_at_the_schema_node() {
     let node = messages_dir_node("abc");
-    let schema = node.schema.as_ref().expect("转写目录要带 schema");
-    let contract = schema.get("contract").expect("转写目录要带契约");
+    let contract = node
+        .schema_contract()
+        .expect("转写目录要带契约 schema.contract");
     let face = contract.get("children").expect("要有子节点面");
     let r = face.as_object().unwrap();
     let at = r.get("$ref").unwrap().as_str().unwrap();
@@ -366,6 +367,43 @@ fn messages_dir_points_its_children_contract_at_the_schema_node() {
     );
     // 目录自述（list 的一行说明来源）必须同时给出：光有契约，模型不知道该不该进。
     assert!(node.description.is_some_and(|d| !d.is_empty()));
+}
+
+/// 契约文档是合法 JSON 对象，且字段集合与 `message_node` 实际写出的键一一对应。
+#[test]
+fn message_schema_doc_matches_message_node_fields() {
+    let doc: serde_json::Value =
+        serde_json::from_str(MESSAGE_SCHEMA_DOC).expect("契约文档必须是合法 JSON");
+    let props = doc
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+        .expect("契约文档必须给出 properties 对象");
+
+    let m = cm::ChatNode {
+        id: "m1".into(),
+        msg_type: Some(cm::NodeKind::Body),
+        content: Some(cm::MessageContent::Text("正文".into())),
+        status: Some(cm::NodeStatus::Completed),
+        seq: Some(1),
+        timestamp: Some(1_700_000_000_000),
+        meta: Some(serde_json::json!({})),
+        ..Default::default()
+    };
+    let actual: serde_json::Value = serde_json::to_value(message_node(&m)).unwrap();
+    let actual_keys = actual
+        .as_object()
+        .expect("节点序列化为对象")
+        .keys()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    let doc_keys = props
+        .keys()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        doc_keys, actual_keys,
+        "契约文档字段与实际消息节点必须一一对应"
+    );
 }
 
 /// 契约文档节点：只读、hidden（文档不是消息），但按地址可达。

@@ -8,10 +8,11 @@
 
   - 动作**全部来自节点自述**（`node.schema.actions`，后端声明）：群聊声明
     「进入下一级」（房间同名目录：消息 / 成员 / 参与方扩展数据），「删除」由
-    访问层按访问位 `w` 补。本组件只做**投影**——按机制键 `is_existing` 求值
-    `when` / `disabled_when`（唯一实现 `projectDetailActions`）。
-  - 执行侧由访问层注入的 `schema.client_action_effects` 决定（「进入下一级」 =
-    纯前端打开地址页）；其余动作送到节点 adr。本组件不硬编码任何一条
+    前端 `declaredActionsOf` 按可写 + 可删推导默认动作。本组件只做**投影**——按
+    机制键 `is_existing` 求值 `when` / `disabled_when`（唯一实现
+    `projectDetailActions`）。
+  - 执行侧由节点 `schema.client_action_effects` 与前端机制内置规则决定（「进入
+    下一级」= 纯前端打开地址页）；其余动作送到节点 adr。本组件不硬编码任何一条
     房间专属动作。
   - **只读房间**（访问位不含 `w`）只留纯导航动作：写类动作本会被后端拒绝，
     摆出来只是给用户一个必然失败的按钮。

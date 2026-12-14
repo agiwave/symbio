@@ -11,7 +11,7 @@
 //!
 //! 1. **取虚拟层根**：从持有的 `Registry` 里取容器登记的组合根，与前端链路取到的
 //!    是**同一个根**；
-//! 2. **装配动作载荷**：fork 子 ctx、写入对应契约（[`vdfs_list::Request`] 等）后经
+//! 2. **装配动作载荷**：fork 子 ctx、写入对应契约（[`vdfs_read::Request`] 等）后经
 //!    [`UnifiedFs::call`] 发起——工具参数就是契约字段，一层翻译；
 //! 3. **Agent 权限路径闸**（[`Self::entry`]）：地址落在**当前 Agent 自己的包**里时，
 //!    按它 manifest 声明的 `fs.read` / `fs.write` glob 判。
