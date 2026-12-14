@@ -275,7 +275,7 @@ impl Plugin for MemoryVdfs {
                 let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content)?)
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 self.delete_node(addr)?;
                 respond_empty()
             }

@@ -781,14 +781,10 @@ async fn plugin_assembly_verbs_require_a_trusted_manager() {
     for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
         assert!(matches!(
             plugin_error_as_vdfs(
-                dispatch(
-                    &vdfs,
-                    "alpha",
-                    &caller_ctx(caller, vdfs_delete::Request { recursive: false })
-                )
-                .await
-                .map(|_| ())
-                .unwrap_err()
+                dispatch(&vdfs, "alpha", &caller_ctx(caller, vdfs_delete::ACTION_KEY))
+                    .await
+                    .map(|_| ())
+                    .unwrap_err()
             ),
             VdfsError::Forbidden(_)
         ));
@@ -865,7 +861,7 @@ fn temp_root(tag: &str) -> PathBuf {
 /// 删子目录根 = **卸载**：容器不再自己拦，而是转给注册表——插件目录随之消失。
 ///
 /// 判据是「插件目录存在与否」而不是「资源树里有没有它」（见 `registry.rs`）：
-/// 所以 `recursive` 不参与判定，卸载本就是整棵子树的事。
+/// 所以卸载就是一次整棵子树的删除，没有可选的深度。
 #[tokio::test]
 async fn deleting_child_dir_root_uninstalls_the_plugin() {
     let root = temp_root("uninstall");
@@ -897,7 +893,7 @@ async fn deleting_child_dir_root_uninstalls_the_plugin() {
         "alpha",
         &caller_ctx(
             Some(symbio_plugin_api::VdfsCaller::Manager),
-            vdfs_delete::Request { recursive: false },
+            vdfs_delete::ACTION_KEY,
         ),
     )
     .await
@@ -931,7 +927,7 @@ async fn deleting_unmounted_plugin_dir_uninstalls_it() {
         "alpha",
         &caller_ctx(
             Some(symbio_plugin_api::VdfsCaller::Manager),
-            vdfs_delete::Request { recursive: false },
+            vdfs_delete::ACTION_KEY,
         ),
     )
     .await

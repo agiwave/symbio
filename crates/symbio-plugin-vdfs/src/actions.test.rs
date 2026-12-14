@@ -25,8 +25,8 @@ use std::sync::Mutex;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::VDFS_KIND_DIR;
 use symbio_plugin_api::{
-    respond_empty, AdrNewType, CapabilityRow, IntoPayload, PluginError, PluginMeta,
-    PluginSimpleRequest, Registry, VdfsChange, VdfsValidationError, WORKDIR,
+    respond_empty, CapabilityRow, IntoPayload, PluginError, PluginMeta, PluginSimpleRequest,
+    Registry, VdfsChange, VdfsValidationError, WORKDIR,
 };
 
 fn ctx_with(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
@@ -148,7 +148,7 @@ impl Plugin for Rec {
                     created: path == "new.txt",
                 })
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 if path == "sub" || path == "a.txt" {
                     respond_empty()
                 } else {
@@ -278,7 +278,7 @@ impl Plugin for TestRoot {
                 }
                 Arc::clone(p).route(rel, ctx).await
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 if rel.is_empty() {
                     return Err(VdfsError::Forbidden("目录不可删除".to_string()).into());
                 }
@@ -342,103 +342,6 @@ async fn list_category_root_fills_paths_and_ext() {
     assert_eq!(items_of(&data)[1].path, "vap://mem/sub");
     assert!(items_of(&data)[1].node.is_dir());
     assert!(items_of(&data)[1].node.ext.is_none());
-}
-
-/// 可写节点**带 schema** 时自述动作里必有「删除」：它由访问层按访问位注入一次，
-/// provider 不必在每个定义里重复声明；没有 schema 的节点不补（访问层不凭空造定义，
-/// `stat` 是热路径、按设计不带 schema）。
-#[tokio::test]
-async fn list_injects_delete_action_for_writable_nodes_only() {
-    let (fs, _) = fs_roots();
-    let ctx = ctx_with(vdfs_read::Request::children_only());
-    let resp = dispatch(&fs, "vap://mem", &ctx).await.unwrap();
-    let data = resp.get::<vdfs_read::Response>().unwrap();
-
-    // a.txt = READ_WRITE + 带 schema（注入）；sub = LIST_TRAVERSE + 无 schema（不注入）
-    assert!(has_action(
-        &items_of(&data)[0].node,
-        vdfs_delete::ACTION_KEY
-    ));
-    assert!(!has_action(
-        &items_of(&data)[1].node,
-        vdfs_delete::ACTION_KEY
-    ));
-    assert!(
-        items_of(&data)[1].node.schema.is_none(),
-        "访问层不得凭空造 schema"
-    );
-
-    let ctx = ctx_with(vdfs_read::Request::node_only());
-    let resp = dispatch(&fs, "vap://mem/sub/b.md", &ctx).await.unwrap();
-    let node = resp.get::<vdfs_read::Response>().unwrap().node;
-    assert!(!has_action(&node, vdfs_delete::ACTION_KEY));
-    assert!(node.schema.is_none(), "读自述不带定义，访问层也不得补");
-}
-
-/// 单例资源（`undeletable`）即使可写、即使带 schema，也**不补**删除动作：
-/// provider 的 `Delete` 恒被它自己拒绝，补一个入口等于在界面上摆一个死路。
-#[test]
-fn undeletable_nodes_get_no_delete_action() {
-    let mut singleton = VdfsNode::file("me", "个人资料", VdfsAccess::READ_WRITE)
-        .with_schema(json!({ "sections": [] }))
-        .undeletable();
-    inject_actions(&mut singleton);
-    assert!(
-        !has_action(&singleton, vdfs_delete::ACTION_KEY),
-        "不可删节点不得被补上删除动作"
-    );
-
-    // 同一形状但可删：对照，证明差别只来自 provider 的声明
-    let mut ordinary =
-        VdfsNode::file("a", "a", VdfsAccess::READ_WRITE).with_schema(json!({ "sections": [] }));
-    inject_actions(&mut ordinary);
-    assert!(has_action(&ordinary, vdfs_delete::ACTION_KEY));
-}
-
-/// 定义被两处投递（条目 schema + `new_type.schema`）时，执行侧必须同时补上，
-/// 否则同一份定义在两个载体上不再一致。
-#[test]
-fn open_container_effects_reach_both_deliveries() {
-    let actions = json!([
-        { "id": "reset", "label": "重置" },
-        { "id": "open-container", "label": "进入下一级" }
-    ]);
-    let mut item = VdfsNode::file("x", "X", VdfsAccess::READ_WRITE)
-        .with_schema(json!({ "actions": actions.clone() }));
-    let mut draft = VdfsNode::dir("agent", "智能体", VdfsAccess::dir(true, true)).with_new_type(
-        Some(AdrNewType::new("agent", "智能体").with_schema(json!({ "actions": actions }))),
-    );
-
-    inject_actions(&mut item);
-    inject_actions(&mut draft);
-
-    let effects = json!({ "open-container": [{ "kind": "open" }] });
-    assert_eq!(
-        item.schema.as_ref().unwrap()["client_action_effects"],
-        effects
-    );
-    assert_eq!(
-        draft.new_type.as_ref().unwrap().schema.as_ref().unwrap()["client_action_effects"],
-        effects
-    );
-    // 草稿定义不补删除（它代表尚未创建的元素）
-    let draft_actions = draft.new_type.as_ref().unwrap().schema.as_ref().unwrap()["actions"]
-        .as_array()
-        .unwrap();
-    assert!(!draft_actions
-        .iter()
-        .any(|a| a.get("id").and_then(|v| v.as_str()) == Some(vdfs_delete::ACTION_KEY)));
-}
-
-fn has_action(node: &VdfsNode, id: &str) -> bool {
-    node.schema
-        .as_ref()
-        .and_then(|s| s.get("actions"))
-        .and_then(|a| a.as_array())
-        .is_some_and(|a| {
-            a.iter()
-                .any(|x| x.get("id").and_then(|v| v.as_str()) == Some(id))
-        })
 }
 
 /// `with_hidden` 从**请求载荷**进子调用：清单的「发现」读法靠它。
@@ -620,10 +523,10 @@ async fn write_requires_content_and_maps_validation_fields() {
 async fn delete_mkdir_and_dir_root_guards() {
     let (fs, _) = fs_roots();
 
-    let ctx = ctx_with(vdfs_delete::Request { recursive: true });
+    let ctx = ctx_with(vdfs_delete::ACTION_KEY);
     assert!(dispatch(&fs, "vap://mem/sub", &ctx).await.is_ok());
 
-    let ctx = ctx_with(vdfs_delete::Request::default());
+    let ctx = ctx_with(vdfs_delete::ACTION_KEY);
     assert!(matches!(
         dispatch(&fs, "vap://mem", &ctx).await,
         Err(PluginError::Forbidden(_))

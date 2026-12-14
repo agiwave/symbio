@@ -172,7 +172,7 @@ impl Plugin for FakeRegistry {
                     created: true,
                 })
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 self.deletes.lock().unwrap().push(path);
                 respond_empty()
             }
@@ -876,7 +876,7 @@ async fn uninstall_forwards_delete_to_the_container() {
         &p,
         &caller_ctx(Some(VdfsCaller::Manager)),
         "beta",
-        vdfs_delete::Request { recursive: false },
+        vdfs_delete::ACTION_KEY,
     )
     .await
     .unwrap();
@@ -1160,7 +1160,7 @@ async fn manager_mutations_require_a_trusted_manager() {
             "caller={caller:?} 的安装必须被门面拒绝"
         );
         // 卸载
-        let err = vdfs(&p, &ctx, "beta", vdfs_delete::Request { recursive: false })
+        let err = vdfs(&p, &ctx, "beta", vdfs_delete::ACTION_KEY)
             .await
             .unwrap_err();
         assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));

@@ -143,7 +143,7 @@ export default defineCase(
           {
             id: 'call_delete',
             name: 'vdfs_delete',
-            arguments: { path: VICTIM_REL, recursive: false },
+            arguments: { path: VICTIM_REL },
           },
         ],
       },
@@ -159,7 +159,7 @@ export default defineCase(
           {
             id: 'call_delete_auto',
             name: 'vdfs_delete',
-            arguments: { path: VICTIM_REL, recursive: false },
+            arguments: { path: VICTIM_REL },
           },
         ],
       },

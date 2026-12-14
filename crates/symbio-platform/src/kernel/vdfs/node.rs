@@ -158,179 +158,6 @@ impl AdrNewType {
     }
 }
 
-// ==================== 节点契约 ====================
-
-/// 一条引用的目标：契约正文住在一个可 `vdfs_read` 的地址里。
-///
-/// `bytes` 不是装饰：模型据此判断「读它要付多少上下文」，没有这个数它只能在
-/// 「不读」与「全读」之间二选一。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SchemaRef {
-    /// 契约正文的 VDFS 地址（`vdfs_read` 直接可用）
-    #[serde(rename = "$ref")]
-    pub at: String,
-    /// 正文字节数（未知时不填）
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bytes: Option<usize>,
-}
-
-/// 契约的一面：**内联**，或指向一份可读的契约文档。
-///
-/// ## 为什么允许引用
-///
-/// 契约会随每次读节点重复进入模型上下文；高频写入点（任务清单）每次写
-/// 之前都要看一眼契约，内联就等于把同一段字节反复付费，还会稀释模型对当前任务
-/// 的注意力。引用把「契约**存在**」与「契约**内容**」拆开：节点上只留一个地址，
-/// 模型真要用的时候再一次 `vdfs_read` 取全文。
-///
-/// 引用另有内联换不到的好处：**地址恒指最新**。内联是副本，provider 改了字段而
-/// 模型手里还是上一轮的旧副本——这类缺陷取决于对话长度，极难复现。
-///
-/// ## 线格式与判别
-///
-/// - 内联：该面直接是一个 JSON Schema 对象；
-/// - 引用：`{"$ref": "<地址>", "bytes": <正文字节数>}`。
-///
-/// 判别只有一条：**对象且含字符串 `$ref` 键 ⇒ 引用**。这不是新方言——JSON Schema
-/// 的 `$ref` 本来就是「去那个地址取定义」，顶层 `$ref` 在合法 schema 里同义，
-/// 因此即使误判也不改变语义。
-///
-/// ## 谁决定内联还是引用
-///
-/// **provider**，不是机制。理由是它最懂自己的契约有多大、地址稳不稳定；机制若按
-/// 字节阈值自动转换，就必须知道「那份契约的稳定地址」，等于把 provider 的树形
-/// 布局收归机制。
-///
-/// 机制也**不做超阈值截断**：残缺的 schema 会让模型按一半规则写对一半，比不给
-/// 契约更危险。这条由门禁审计（内联超限且无引用 ⇒ 红）接住，不在运行时降级。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ContractFace {
-    /// 引用（**必须排在前面**：`$ref` 对象也是合法 `Value`，先试引用才不会误判）
-    Ref(SchemaRef),
-    /// 内联契约（小的 schema 直接带在节点上）
-    Inline(Value),
-}
-
-impl ContractFace {
-    /// 内联一面契约
-    pub fn inline(schema: Value) -> Self {
-        Self::Inline(schema)
-    }
-
-    /// 引用一面契约（地址 + 正文字节数）
-    pub fn reference(at: impl Into<String>, bytes: impl Into<Option<usize>>) -> Self {
-        Self::Ref(SchemaRef {
-            at: at.into(),
-            bytes: bytes.into(),
-        })
-    }
-}
-
-/// 节点契约：**节点自身 schema 的三个投影**。
-///
-/// | 面 | 在节点 schema 里的位置 | 回答的问题 | 能力位 |
-/// |---|---|---|---|
-/// | [`Self::own`] | 根（`properties.kind` / `properties.ext` / …） | 这个节点**自身**允许有哪些属性 | 无（恒可读） |
-/// | [`Self::body`] | `properties.body` | 正文长什么样 | `r` / `w` |
-/// | [`Self::children`] | `properties.children.items` | 子节点长什么样 | `l` |
-///
-/// ## 三面是同一份 schema 的三个投影，不是每个节点带三份 schema
-///
-/// `body` 与 `children` 在逻辑上都是 `own` 的属性（「这个节点有一条正文」
-/// 「这个节点有一批子节点」）。分面声明而**不**嵌套成一份完整 JSON Schema，
-/// 理由三条：
-///
-/// 1. **公共字段不重复**：`name` / `access` / `size` / `updated_at` / `status`
-///    由 [`VdfsNode`] 类型固定、所有节点同形；写进每个节点的契约只是把同一份
-///    schema 复制 N 遍，而 `list` 是最热路径。
-/// 2. **消费者与时机不同**：`list` 只要 `children` 的面名，`read` 只要 `body`，
-///    `write` 要 `own` + `body`——合并成一份，每处都得解析整棵 schema 才能取到
-///    自己那一格。
-/// 3. **`$ref` 的粒度会丢**：分面才能只把 `children` 引用出去、`body` 内联。
-///
-/// 因此 `own` 面只声明**差异**：这个 provider 接受什么 `kind`、什么 `ext`、
-/// 有没有额外可写属性。机制的公共面（`name` / `access` / `size` / …）不进契约。
-///
-/// ## 契约从属于能力，不是能力的来源
-///
-/// 声明 `children` 的节点本应可列、声明 `body` 的节点本应可读写——但**反过来不
-/// 成立**：`VdfsAccess` 是权限门，契约是门牌。只读目录有 `children` 而无 `w`；
-/// 盲写目录（收件箱）有 `body` 而无 `l`。因此机制不从契约推断访问位，只允许
-/// 审计判「声明了契约却没有对应访问位」这种自相矛盾。
-///
-/// ## `body` 挂在目录上，不挂在文件上
-///
-/// 语义是「**本目录内的叶子**按这个形状写」，文件节点不重复携带——这是唯一能
-/// 避开「万文件目录 × 每项一份 schema」的形状。
-///
-/// ## `own` 面不重复 [`VdfsNode`] 的公共字段
-///
-/// 它描述的是**写入时调用方能填的自身属性**（`kind` / `ext` / `title` /
-/// `description`，见 [`NodeAttrs`]），不是节点读回来时的完整形状。把
-/// `name` / `access` / `size` 也写进 `own` 等于让 provider 复述机制——那部分
-/// 形状由 [`VdfsNode`] 一处定义。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct NodeContract {
-    /// 自身面：节点可写属性的约束（`write` 的说明；`kind` 的 enum 住在这里）
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub own: Option<ContractFace>,
-    /// 正文面：本目录内叶子的正文结构（`read` / `write` 的说明）
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<ContractFace>,
-    /// 子节点面：本目录接受哪些子节点（`list` 的说明）
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub children: Option<ContractFace>,
-}
-
-impl NodeContract {
-    /// 空契约（三面都不声明）——一般不用，构造器按面累加更常见
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// 自身面（节点可写属性的约束）
-    pub fn with_own(mut self, face: ContractFace) -> Self {
-        self.own = Some(face);
-        self
-    }
-
-    /// 正文面
-    pub fn with_body(mut self, face: ContractFace) -> Self {
-        self.body = Some(face);
-        self
-    }
-
-    /// 子节点面
-    pub fn with_children(mut self, face: ContractFace) -> Self {
-        self.children = Some(face);
-        self
-    }
-
-    /// 声明了哪几面（`["own", "body", "children"]`，按固定顺序）。
-    ///
-    /// 列表层用它做**廉价回显**：只报「有这个面」，不内联契约正文——把最贵的
-    /// 东西放在最热的路径上是上下文浪费的主因。
-    pub fn faces(&self) -> Vec<&'static str> {
-        let mut out = Vec::new();
-        if self.own.is_some() {
-            out.push("own");
-        }
-        if self.body.is_some() {
-            out.push("body");
-        }
-        if self.children.is_some() {
-            out.push("children");
-        }
-        out
-    }
-
-    /// 是否三面都空（空契约不该挂到节点上）
-    pub fn is_empty(&self) -> bool {
-        self.own.is_none() && self.body.is_none() && self.children.is_none()
-    }
-}
-
 // ==================== 节点的可写属性 ====================
 
 /// 节点自身的**可写属性**——契约 `own` 面的载荷形状。
@@ -532,20 +359,6 @@ pub struct VdfsNode {
     /// 内联进结构体等于给每个消息节点白背那 150 字节——`Option<Box<_>>` 是 8 字节。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_type: Option<Box<AdrNewType>>,
-    /// 节点契约：节点自身 schema 的三个投影（见 [`NodeContract`]）。
-    ///
-    /// 与 [`Self::schema`] 的分工不能混：
-    /// - `schema` 是**呈现定义**（宿主方言，给渲染器看，VDFS 只透传）；
-    /// - 本字段是**机制契约**（给消费者看，含模型）——它回答「能往里放什么、
-    ///   写进去该长什么样」，因此参与 `list` / `read` / `write` 的语义说明。
-    ///
-    /// 两者不互相推断：一个资源可以有表单而没有数据契约（智能体选项定义就是），
-    /// 也可以有数据契约而没有表单（任务清单目录）。
-    ///
-    /// `Box` 的理由同 [`Self::new_type`]：本字段只有目录节点才有，而 `VdfsNode`
-    /// 是全系统数量最多的类型，内联等于让每个消息节点白背两个 `Option`。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contract: Option<Box<NodeContract>>,
     /// 场景扩展字段（flatten 到节点顶层；含 [`NODE_KEY_SEG`] 与 [`NODE_KEY_ICON`]）
     ///
     /// 机制**不解释**这些键的内容，只透传；因此加一种场景语义不必改内核。
@@ -585,7 +398,6 @@ impl Default for VdfsNode {
             schema: None,
             search: None,
             new_type: None,
-            contract: None,
             attributes: serde_json::Map::new(),
         }
     }
@@ -633,16 +445,6 @@ impl VdfsNode {
         self.new_type = new_type.map(Box::new);
         self
     }
-
-    /// 声明本节点的**契约**（子节点面 / 正文面，见 [`NodeContract`]）。
-    ///
-    /// 装箱在这里完成，调用方不必知道字段是 `Box`。空契约按「不挂」处理——
-    /// 一个两面都空的 `contract` 只会让消费者多做一次无意义的判断。
-    pub fn with_contract(mut self, contract: Option<NodeContract>) -> Self {
-        self.contract = contract.filter(|c| !c.is_empty()).map(Box::new);
-        self
-    }
-
     pub fn with_status(mut self, status: impl Into<String>) -> Self {
         self.status = status.into();
         self

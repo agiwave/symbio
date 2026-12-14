@@ -49,7 +49,7 @@ impl ReadTool {
     pub fn meta(&self) -> CapabilityMeta {
         tool(
             "vdfs_read",
-            "读一个地址：一次给出节点自述（node）、目录的子项（children）或文件的正文（body），不必先猜它是文件还是目录。缺省 node + 按类型的那一面（目录给 children，文件给 body）；parts 可只要其中几面。path 可以是本地/虚拟路径，也可以是 http:// 或 https:// URL（只读 GET）。正文带行号与 [行 X-Y，共 N 行] 摘要；二进制返回 body.b64 且 body.binary=true。node.contract 是该地址的数据契约（children = 接受哪些子节点，body = 正文结构）；某面为 {\"$ref\":\"<地址>\"} 时用本工具读它。",
+            "读一个地址：一次给出节点自述（node）、目录的子项（children）或文件的正文（body），不必先猜它是文件还是目录。缺省 node + 按类型的那一面（目录给 children，文件给 body）；parts 可只要其中几面。path 可以是本地/虚拟路径，也可以是 http:// 或 https:// URL（只读 GET）。正文带行号与 [行 X-Y，共 N 行] 摘要；二进制返回 body.b64 且 body.binary=true。node.schema.contract 是该地址的数据契约（children = 接受哪些子节点，body = 正文结构）；某面为 {\"$ref\":\"<地址>\"} 时用本工具读它。",
             json!({
                 "type": "object",
                 "properties": {

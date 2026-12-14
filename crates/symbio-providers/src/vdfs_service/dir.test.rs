@@ -190,9 +190,9 @@ async fn pack_roundtrip_replaces_whole_entry() {
     assert_eq!(store.read_text("demo").await.unwrap(), "# only");
 }
 
-/// 带子结构的条目非 `recursive` 不得删除
+/// 删除条目 = 连目录里其余文件一起删（删除没有可选深度）
 #[tokio::test]
-async fn delete_with_children_needs_recursive() {
+async fn delete_entry_removes_children() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
     let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
@@ -214,15 +214,10 @@ async fn delete_with_children_needs_recursive() {
     )
     .await
     .unwrap();
-    assert!(
-        call_unit(s.clone(), "demo", vdfs_delete::Request { recursive: false })
-            .await
-            .is_err()
-    );
-    call_unit(s.clone(), "demo", vdfs_delete::Request { recursive: true })
+    call_unit(s.clone(), "demo", vdfs_delete::ACTION_KEY)
         .await
         .unwrap();
-    assert!(!store.exists("demo"), "recursive 删除后条目目录必须消失");
+    assert!(!store.exists("demo"), "删除条目后整份条目目录必须消失");
 }
 
 #[tokio::test]
@@ -281,23 +276,15 @@ async fn write_and_delete_announce_changes() {
     assert_eq!(store.read_text("demo").await.unwrap(), "# x");
 
     // 删：成功后直投一条变更
-    call_unit(
-        Arc::new(store.clone()),
-        "demo",
-        vdfs_delete::Request { recursive: true },
-    )
-    .await
-    .unwrap();
+    call_unit(Arc::new(store.clone()), "demo", vdfs_delete::ACTION_KEY)
+        .await
+        .unwrap();
     assert!(!store.exists("demo"), "删后条目必须消失");
 
     // 删不存在的条目：直投不发生（remove 返回 false，不广播）
-    call_unit(
-        Arc::new(store.clone()),
-        "demo",
-        vdfs_delete::Request { recursive: true },
-    )
-    .await
-    .unwrap_err();
+    call_unit(Arc::new(store.clone()), "demo", vdfs_delete::ACTION_KEY)
+        .await
+        .unwrap_err();
 }
 
 #[tokio::test]
@@ -313,7 +300,7 @@ async fn locked_list_and_delete_do_not_reenter_the_mutation_lock() {
         .unwrap();
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        call_unit(s, "demo", vdfs_delete::Request { recursive: true }),
+        call_unit(s, "demo", vdfs_delete::ACTION_KEY),
     )
     .await
     .expect("持锁删除不得重入变更锁")
@@ -371,7 +358,7 @@ async fn inner_operations_reject_preexisting_directory_links() {
         .await
         .map(|_| ()),
         mkdir_unit(s.clone(), "demo/link/new-dir").await,
-        call_unit(s, "demo/link", vdfs_delete::Request { recursive: true }).await,
+        call_unit(s, "demo/link", vdfs_delete::ACTION_KEY).await,
     ];
     for result in results {
         assert!(
@@ -470,7 +457,7 @@ async fn inner_rel_rejects_separator_smuggling() {
             )
             .await
             .map(|_| ()),
-            call_unit(s.clone(), bad, vdfs_delete::Request { recursive: true })
+            call_unit(s.clone(), bad, vdfs_delete::ACTION_KEY)
                 .await
                 .map(|_| ()),
         ] {

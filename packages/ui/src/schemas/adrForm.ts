@@ -471,12 +471,28 @@ export function compactFieldText(f: DetailField, value: unknown): string {
  * 唯一点，免得各渲染器各写一份形状判断。
  */
 export function declaredActionsOf(
-  node: { schema?: unknown } | null | undefined,
+  node: { schema?: unknown; access?: string; deletable?: boolean; path?: string } | null | undefined,
 ): DetailAction[] {
   const schema = node?.schema
-  if (!schema || typeof schema !== 'object') return []
-  const actions = (schema as { actions?: unknown }).actions
-  return Array.isArray(actions) ? (actions as DetailAction[]) : []
+  const actions =
+    schema && typeof schema === 'object' && Array.isArray((schema as { actions?: unknown }).actions)
+      ? ([...(schema as { actions: DetailAction[] }).actions] as DetailAction[])
+      : []
+  // 机制内置「删除」：可写且可删的已落盘节点一律有之，不必后端再注入。
+  // 单例资源（deletable === false）与草稿（无 path）不给入口。
+  const draft = !node?.path
+  const writable = String(node?.access ?? '').includes('w')
+  const deletable = node?.deletable !== false
+  if (!draft && writable && deletable && !actions.some((a) => a.id === VDFS_ACT_DELETE)) {
+    actions.push({
+      id: VDFS_ACT_DELETE,
+      label: '删除',
+      style: 'danger',
+      icon: '🗑',
+      busy_label: '删除中…',
+    })
+  }
+  return actions
 }
 
 /**
@@ -491,6 +507,14 @@ export function clientActionEffectsOf(
 ): AdrActionEffect[] | null {
   const schema = node?.schema
   if (!schema || typeof schema !== 'object') return null
+  // 机制内置纯前端动作：open-container 不再依赖后端注入的 sidecar，
+  // 只要 schema.actions 声明了它，就按 open 执行。
+  if (id === DETAIL_ACTION_OPEN_CONTAINER) {
+    const actions = (schema as { actions?: unknown }).actions
+    if (Array.isArray(actions) && actions.some((a) => (a as { id?: unknown })?.id === id)) {
+      return [{ kind: 'open' } as AdrActionEffect]
+    }
+  }
   const map = (schema as { client_action_effects?: unknown }).client_action_effects
   if (!map || typeof map !== 'object') return null
   const effects = (map as Record<string, unknown>)[id]
@@ -507,6 +531,8 @@ export const DETAIL_ACTION_DIVIDER: DetailAction = { id: 'divider', label: '', s
  * （见下 `NEXT_LEVEL_ACTIONS`）——「往下一层」和「对这东西做点什么」是两种意图，
  * 混在一排里用户会按错。
  */
+import { VDFS_ACT_DELETE } from './adr'
+
 export const DETAIL_ACTION_OPEN_CONTAINER = 'open-container'
 
 /** 落在动作区**最右端**、以「进入下一级」形态呈现的动作 id 集合 */

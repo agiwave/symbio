@@ -199,7 +199,7 @@ impl MemoryPlugin {
                 }
             }
             // 记忆**不可删除**（见模块文档）：要清空就写入空内容
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }

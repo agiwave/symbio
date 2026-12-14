@@ -681,7 +681,7 @@ fn agent_addr_in_root(agent_root: &Path, target: &str) -> bool {
 /// 生命周期处理必须先拆 worker 树，再走控制面删除；动作标识直接是删除本身，
 /// 不再从通用信封的载荷里猜。
 fn is_agent_delete(metadata: &Value) -> bool {
-    action_of(metadata) == Some(vdfs_delete::Request::ACTION_KEY)
+    action_of(metadata) == Some(vdfs_delete::ACTION_KEY)
 }
 
 impl WorkerSupervisor {

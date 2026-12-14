@@ -225,9 +225,9 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       (member) => member.principal.principal_adr === meAdr,
     );
     assert(meMember?.adr, '成员快照应给出成员资源地址');
-    const removed = await cli.actionInvoke(meMember.adr, 'vdfs.delete', { recursive: false });
+    const removed = await cli.actionInvoke(meMember.adr, 'vdfs.delete', {});
     assert(removed.body?.error?.includes('不可移除'), '当前用户不可移除');
-    await cli.actionInvoke(roomPath, 'vdfs.delete', { recursive: true });
+    await cli.actionInvoke(roomPath, 'vdfs.delete', {});
     assert((await cli.actionInvoke(roomPath, 'vdfs.read', { parts: ['node'] })).status !== 200, '房间删除后不可读');
     assert((await cli.actionInvoke(detailRef, 'vdfs.read', { parts: ['node'] })).status !== 200, '工作消息流随房间删除');
   } finally {

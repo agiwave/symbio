@@ -62,10 +62,11 @@ async fn body_of(fs: &PhysicalFs, ctx: &Ctx, addr: &str) -> VdfsResult<VdfsConte
         .ok_or_else(|| VdfsError::internal("回包里没有 body 面"))
 }
 
-/// 带负载动作的空回包形态（delete 的成功路径）
+/// 动作的空回包形态（delete 的成功路径）；`payload` 可以是契约请求，也可以是
+/// key-only 动作的动作标识。
 async fn call_req_unit<P>(fs: &PhysicalFs, ctx: &Ctx, addr: &str, payload: P) -> VdfsResult<()>
 where
-    P: ActionRequest + IntoPayload,
+    P: IntoPayload,
 {
     ctx.set_payload(payload).unwrap();
     fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
@@ -250,14 +251,9 @@ async fn unix_parent_symlink_escape_is_rejected_for_all_mutations() {
     assert!(matches!(write, VdfsError::Forbidden(_)), "{write:?}");
     assert!(!outside.join("new/deep.txt").exists());
 
-    assert!(call_req_unit(
-        &fs,
-        &ctx,
-        "escape",
-        vdfs_delete::Request { recursive: true }
-    )
-    .await
-    .is_err());
+    assert!(call_req_unit(&fs, &ctx, "escape", vdfs_delete::ACTION_KEY)
+        .await
+        .is_err());
     assert!(mkdir_unit(&fs, &ctx, "escape/created").await.is_err());
     assert!(!outside.join("created").exists());
     assert_eq!(
@@ -289,14 +285,11 @@ async fn unix_target_symlink_is_rejected_for_all_mutations() {
     )
     .await
     .is_err());
-    assert!(call_req_unit(
-        &fs,
-        &ctx,
-        "link.txt",
-        vdfs_delete::Request { recursive: false }
-    )
-    .await
-    .is_err());
+    assert!(
+        call_req_unit(&fs, &ctx, "link.txt", vdfs_delete::ACTION_KEY)
+            .await
+            .is_err()
+    );
     assert!(mkdir_unit(&fs, &ctx, "link.txt").await.is_err());
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
 }
@@ -373,7 +366,7 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
             &fs,
             &ctx,
             "plugins/model/p1/provider.json",
-            vdfs_delete::Request { recursive: false },
+            vdfs_delete::ACTION_KEY,
         )
         .await,
         mkdir_unit(&fs, &ctx, "plugins/model/p1/provider.json").await,
@@ -424,14 +417,9 @@ async fn windows_junction_parent_escape_is_rejected() {
     .await
     .is_err());
     assert!(!outside.join("new/file.txt").exists());
-    assert!(call_req_unit(
-        &fs,
-        &ctx,
-        "escape",
-        vdfs_delete::Request { recursive: true }
-    )
-    .await
-    .is_err());
+    assert!(call_req_unit(&fs, &ctx, "escape", vdfs_delete::ACTION_KEY)
+        .await
+        .is_err());
     assert!(mkdir_unit(&fs, &ctx, "escape/new").await.is_err());
 }
 
@@ -460,14 +448,11 @@ async fn windows_target_symlink_is_rejected_when_supported() {
     )
     .await
     .is_err());
-    assert!(call_req_unit(
-        &fs,
-        &ctx,
-        "link.txt",
-        vdfs_delete::Request { recursive: false }
-    )
-    .await
-    .is_err());
+    assert!(
+        call_req_unit(&fs, &ctx, "link.txt", vdfs_delete::ACTION_KEY)
+            .await
+            .is_err()
+    );
     assert!(mkdir_unit(&fs, &ctx, "link.txt").await.is_err());
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
 }
@@ -519,13 +504,7 @@ async fn linked_base_or_base_ancestor_is_rejected_before_every_operation() {
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_req_unit(
-            &fs,
-            &ctx,
-            "keep.txt",
-            vdfs_delete::Request { recursive: false }
-        )
-        .await,
+        call_req_unit(&fs, &ctx, "keep.txt", vdfs_delete::ACTION_KEY).await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
@@ -683,7 +662,7 @@ async fn recursive_delete_rejects_nested_links_before_deleting_any_child() {
     let ctx = ctx_in(&base);
 
     assert!(matches!(
-        call_req_unit(&fs, &ctx, "tree", vdfs_delete::Request { recursive: true }).await,
+        call_req_unit(&fs, &ctx, "tree", vdfs_delete::ACTION_KEY).await,
         Err(VdfsError::Forbidden(_))
     ));
     assert_eq!(
@@ -849,19 +828,15 @@ async fn directory_has_no_body_face() {
 }
 
 #[tokio::test]
-async fn delete_dir_requires_recursive() {
+async fn delete_dir_removes_whole_tree() {
     let base = temp("del");
     let fs = PhysicalFs::new();
     let ctx = ctx_in(&base);
     std::fs::create_dir_all(base.join("sub")).unwrap();
     std::fs::write(base.join("sub/in.txt"), "x").unwrap();
 
-    assert!(
-        call_req_unit(&fs, &ctx, "sub", vdfs_delete::Request { recursive: false })
-            .await
-            .is_err()
-    );
-    call_req_unit(&fs, &ctx, "sub", vdfs_delete::Request { recursive: true })
+    // 删除没有可选深度：删目录就是连同其中全部内容一起删。
+    call_req_unit(&fs, &ctx, "sub", vdfs_delete::ACTION_KEY)
         .await
         .unwrap();
     assert!(!base.join("sub").exists());
@@ -948,13 +923,7 @@ async fn default_fs_rejects_outside_reads_and_mutations() {
         .await
         .map(|_| ()),
         mkdir_unit(&fs, &ctx, &outside_addr).await,
-        call_req_unit(
-            &fs,
-            &ctx,
-            &outside_addr,
-            vdfs_delete::Request { recursive: true },
-        )
-        .await,
+        call_req_unit(&fs, &ctx, &outside_addr, vdfs_delete::ACTION_KEY).await,
     ];
     for result in results {
         assert!(matches!(result, Err(VdfsError::Forbidden(_))), "{result:?}");

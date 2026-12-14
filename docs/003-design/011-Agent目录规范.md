@@ -37,16 +37,15 @@ VDFS 投影（§2），两者不是同一份清单。
 
 ## 2. 寻址
 
-| 地址 | 呈现 |
-|---|---|
-| `<根>/agent` | 智能体清单（每项一张卡片：标题 / 最新动态 / 运行态 / 轮数标签） |
-| `<根>/agent/<id>` | 智能体工作区（对话流 + 输入面）；配置退到右上角动作 |
-| `<根>/agent/<id>/definition` | 定义页（`ext = form`，通用表单改名称；写入落在智能体自身） |
-| `<根>/agent/<id>/status` | 状态页（`ext = reading`，只读读数面板：上下文水位 / 用量） |
-| `<根>/agent/<id>/message/<mid>` | 只读转写条目（`ext = message`，正文进内容、结构进 `attributes`）；写入口只有 `send` 动作 |
-| `<根>/agent/<id>/inbox` | 收件箱——待消费的用户消息队列；投递只走 `message.post`，`vdfs.write` 到此已关闭 |
-| `<根>/agent/<id>/subagent/<sub>` | 子智能体（可再嵌套，凭自身 id 直接寻址） |
-| `<根>/agent/<id>/workdir/<rel>` | 工作目录（有工作区时才出现；目录页按树呈现） |
+地址表的唯一 owner 是 [DE-009-资源树规范](009-资源树规范.md) §13（agent 子树）；
+本节只写本插件的补充：消息段的**展示名**是 `messages`（ASCII，`SEG_MESSAGES`），
+不是 `message`。地址里出现的 `<mid>` 是消息节点的 `name`（父内唯一）。
+
+- `<根>/agent/<id>/messages/<mid>`：只读转写条目（`ext = message`，正文进内容、
+  结构进 `attributes`）；写入口只有 `send` 动作。
+- `<根>/agent/<id>/inbox/<iid>`：待消费的用户消息；投递只走 `message.post`，
+  `vdfs.write` 到此已关闭。
+- `<根>/agent/<id>/tool_archives/<file>`：工具结果存档（只读）。
 
 智能体条目本身声明 `ext = agent`：它不是一个可展开的资源目录，而是「点开就跟它
 说话」的工作区。磁盘上的目录结构因此是实现与备份的边界，不要求用户在界面上按

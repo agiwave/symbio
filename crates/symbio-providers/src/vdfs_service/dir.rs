@@ -461,7 +461,7 @@ impl DirVdfs {
         Ok(out)
     }
 
-    async fn delete_node(&self, path: &str, recursive: bool) -> VdfsResult<()> {
+    async fn delete_node(&self, path: &str) -> VdfsResult<()> {
         let (id, rel) = entry::split_rel(path)
             .ok_or_else(|| VdfsError::Forbidden("不可删除挂载根".to_string()))?;
         let id = self.id_of(id);
@@ -469,15 +469,7 @@ impl DirVdfs {
             let _guard = entry::mutation_guard(&self.base).await;
             // 存在性校验：删不存在的条目报 NotFound，而不是静默成功
             entry::read_entry_locked(&self.base, &id, &self.manifest).await?;
-            if !recursive {
-                let inner = self.list_inner_locked(&id, "").await?;
-                if inner.iter().any(|n| n.name != self.manifest) {
-                    return Err(VdfsError::invalid(format!(
-                        "条目「{id}」内部还有 {count} 个文件，需要 recursive=true",
-                        count = inner.len()
-                    )));
-                }
-            }
+            // 条目是整体：目录里的其它文件随它一起删。
             entry::remove_entry_locked(&self.base, &id).await?;
             vdfs_notify_change(&entry::entry_adr(&self.kind, &id));
             return Ok(());
@@ -536,9 +528,8 @@ impl Plugin for DirVdfs {
                 let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content).await?)
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
-                let req: vdfs_delete::Request = ctx.payload()?;
-                self.delete_node(addr, req.recursive).await?;
+            Some(vdfs_delete::ACTION_KEY) => {
+                self.delete_node(addr).await?;
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词（如 export / import），本存储不接

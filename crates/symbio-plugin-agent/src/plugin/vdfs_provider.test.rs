@@ -242,9 +242,7 @@ enum Req {
     Write {
         content: VdfsContent,
     },
-    Delete {
-        recursive: bool,
-    },
+    Delete,
     Action {
         action: String,
         payload: Option<Value>,
@@ -314,8 +312,8 @@ async fn vdfs_dispatch(
         Req::Write { content } => sub
             .set_payload(vdfs_write::Request { content })
             .map_err(plugin_error_as_vdfs)?,
-        Req::Delete { recursive } => sub
-            .set_payload(vdfs_delete::Request { recursive })
+        Req::Delete => sub
+            .set_payload(vdfs_delete::ACTION_KEY)
             .map_err(plugin_error_as_vdfs)?,
         Req::Action { action, payload } => {
             let set = |payload| -> Result<(), symbio_plugin_api::PluginError> {
@@ -2334,7 +2332,7 @@ async fn tool_archives_read_back_via_agent_address() {
 const LIST: Req = Req::List;
 const STAT: Req = Req::Stat;
 const READ: Req = Req::Read;
-const DEL: Req = Req::Delete { recursive: false };
+const DEL: Req = Req::Delete;
 
 /// 造一个带 workdir 的智能体。
 async fn seed(p: &AgentPlugin, id: &str, workdir: &str) -> Agent {

@@ -23,7 +23,6 @@ use symbio_platform::kernel::vdfs::{
     VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_EXT_READING,
     VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
 };
-use symbio_plugin_api::{ContractFace, NodeContract};
 
 /// 智能体的**运行态**——非持久化，随进程与当前请求变化。
 ///
@@ -440,30 +439,26 @@ pub(crate) fn messages_dir_node(agent_id: &str) -> VdfsNode {
         // 子节点契约走**引用**而不是内联：消息形状有十来个字段，内联会给每一次
         // 读节点都加上近 1 KB，而模型多数时候并不需要它。地址指向同目录下的
         // `_schema` 节点（hidden：是文档不是消息），需要时一次 `vdfs_read` 取回。
-        .with_contract(Some(
-            NodeContract::new()
-                // 自身面：本节点是**目录**，没有正文——写进来的一律落到子节点上。
-                // 这一句不是复述 `kind`，它回答的是模型真会问错的那个问题：
-                // 「我能不能往 messages 上直接写一段文本？」
-                .with_own(ContractFace::inline(serde_json::json!({
+        .with_schema(serde_json::json!({
+            "contract": {
+                "own": {
                     "type": "object",
                     "description": "本节点自身是目录：不接受往它身上写正文，只在它下面写子节点",
                     "properties": { "kind": { "const": "dir" } }
-                })))
-                .with_children(ContractFace::reference(
-                    format!(
+                },
+                "children": {
+                    "$ref": format!(
                         "{}/{SEG_MESSAGES}/{SEG_MESSAGE_SCHEMA}",
                         crate::identity::agent_adr(agent_id)
                     ),
-                    MESSAGE_SCHEMA_DOC.len(),
-                ))
-                // 正文面内联：它只有一句话（文本类给纯文本，组合节点给 JSON 视图），
-                // 引用的往返成本比正文本身还高。
-                .with_body(ContractFace::inline(serde_json::json!({
+                    "bytes": MESSAGE_SCHEMA_DOC.len()
+                },
+                "body": {
                     "type": "string",
                     "description": "条目正文：文本类是纯文本；工具调用与回合节点是 JSON 视图（完整结构）"
-                }))),
-        ));
+                }
+            }
+        }));
     node = node.with_seg(KIND_MESSAGES);
     // **不进导航**：转写已经在智能体正文里显示，左栏再列一段「消息」是同一份数据的
     // 第二个入口。`hidden` 只影响清单（导航），按 `<aid>/message` 的寻址照常，

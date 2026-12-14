@@ -50,7 +50,7 @@ function titles(w: ReturnType<typeof mount>): (string | undefined)[] {
 describe('AdrTextDetail 动作装配', () => {
   function mountText(actions: DetailAction[] = [DELETE_ACTION]) {
     return mount(AdrTextDetail, {
-      props: { node: nodeWithActions(actions), data: '# hi' },
+      props: { node: nodeWithActions(actions, { access: 'r' }), data: '# hi' },
       // 编辑器与本测无关：只关心动作区
       global: { stubs: { CodeEditor: true } },
     })
@@ -79,7 +79,7 @@ describe('AdrTextDetail 动作装配', () => {
 describe('AdrReadonlyDetail 动作装配', () => {
   it('无自有动作：动作区完全来自节点自述', () => {
     const w = mount(AdrReadonlyDetail, {
-      props: { node: nodeWithActions([DELETE_ACTION]) },
+      props: { node: nodeWithActions([DELETE_ACTION], { access: 'r' }) },
     })
     expect(titles(w)).toEqual(['删除'])
     expect(w.find('.ea-divider').exists()).toBe(false)
@@ -94,7 +94,7 @@ describe('AdrReadonlyDetail 动作装配', () => {
   })
 
   it('节点没有自述动作时动作区为空（外部只读文件：无事可做）', () => {
-    const w = mount(AdrReadonlyDetail, { props: { node: node() } })
+    const w = mount(AdrReadonlyDetail, { props: { node: node({ access: 'r' }) } })
     expect(w.findAll('.ea-btn')).toHaveLength(0)
   })
 
@@ -102,6 +102,7 @@ describe('AdrReadonlyDetail 动作装配', () => {
     const w = mount(AdrReadonlyDetail, {
       props: {
         node: nodeWithActions([DELETE_ACTION], {
+          access: 'r',
           description: '资源说明',
           ext: 'json',
           custom_field: '扩展值',

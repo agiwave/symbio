@@ -792,7 +792,7 @@ impl SandboxPlugin {
                     created,
                 })
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 ensure_management_context(ctx)?;
                 if path.trim_matches('/').is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());

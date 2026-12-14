@@ -59,10 +59,10 @@ async fn ops_mirror_the_disk_shapes() {
     assert_eq!(c.as_text(), Some("{\"id\":\"p1\"}"));
     let n = node_of(m.clone(), "p1.model").await.unwrap();
     assert_eq!(n.name, "p1");
-    call_unit(m.clone(), "p1", vdfs_delete::Request { recursive: false })
+    call_unit(m.clone(), "p1", vdfs_delete::ACTION_KEY)
         .await
         .unwrap();
-    let err = call_unit(m.clone(), "p1", vdfs_delete::Request { recursive: false })
+    let err = call_unit(m.clone(), "p1", vdfs_delete::ACTION_KEY)
         .await
         .unwrap_err();
     assert!(

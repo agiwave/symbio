@@ -362,6 +362,7 @@ import {
   type DetailAction,
 } from '@/schemas/adr'
 import { adrRoot } from '@/schemas/adrRoot'
+import { declaredActionsOf } from '@/schemas/adrForm'
 import { useAgentsStore } from '@/stores/agents'
 import { NEW_RESOURCE_EVENT } from '@/utils/newResource'
 
@@ -1059,10 +1060,10 @@ function onSaveAction(payload?: unknown): void {
   })
 }
 
-/** 后端声明的动作：只按 id 查元数据（文案 / 样式 / 载荷），不解释动作语义。 */
+/** 后端/机制声明的动作：只按 id 查元数据（文案 / 样式 / 载荷），不解释动作语义。 */
 function declaredActionOf(node: AdrItem | null, id: string): DetailAction | undefined {
-  const schema = node?.schema as { actions?: DetailAction[] } | undefined
-  return schema?.actions?.find((action) => action.id === id)
+  const list = declaredActionsOf(node as any)
+  return list.find((action) => action.id === id)
 }
 
 /** 待确认的危险动作：目标、动作键与载荷都取自点击时的后端声明。 */

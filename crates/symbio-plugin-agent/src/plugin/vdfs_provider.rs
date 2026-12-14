@@ -35,7 +35,7 @@ use symbio_plugin_api::{
 ///
 /// 契约类型（`symbio_plugin_api` 的 `Vdfs*Request`）与 [`VdfsOp`] 的翻译只在
 /// 这一处：各域方法继续按枚举分支执行，线上形状不进域文件。带负载动作的载荷桶缺席时
-/// list / delete 按缺省处理（全量 / 非递归，与访问层转发语义一致）；write / action
+/// list / delete 按缺省处理（全量 / 整条删除，与访问层转发语义一致）；write / action
 /// 的载荷就是操作语义本身，缺席 ⇒ 拒绝。
 pub(crate) enum VdfsOp {
     /// 内部动词：子项面（只由 [`AgentPlugin::inspect`] 按 `wants` 发起）
@@ -88,8 +88,8 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
                 .map_err(plugin_error_as_vdfs)?
                 .content,
         }),
-        // 智能体域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
-        Some(vdfs_delete::Request::ACTION_KEY) => Ok(VdfsOp::Delete),
+        // 智能体域的删除一律是整条：删除没有可选深度，删一个节点就是删掉它和它的子树
+        Some(vdfs_delete::ACTION_KEY) => Ok(VdfsOp::Delete),
         Some(symbio_plugin_api::message_post::ACTION_KEY) => {
             let request = ctx
                 .payload::<symbio_plugin_api::message_post::Request>()

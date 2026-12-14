@@ -343,22 +343,25 @@ fn inbox_item_node_reuses_message_shape() {
 #[test]
 fn messages_dir_points_its_children_contract_at_the_schema_node() {
     let node = messages_dir_node("abc");
-    let contract = node.contract.as_deref().expect("转写目录要带契约");
-    let face = contract.children.as_ref().expect("要有子节点面");
-    let symbio_platform::kernel::vdfs::ContractFace::Ref(r) = face else {
-        panic!("消息形状有十来个字段，必须走引用而不是内联：{face:?}");
-    };
+    let schema = node.schema.as_ref().expect("转写目录要带 schema");
+    let contract = schema.get("contract").expect("转写目录要带契约");
+    let face = contract.get("children").expect("要有子节点面");
+    let r = face.as_object().unwrap();
+    let at = r.get("$ref").unwrap().as_str().unwrap();
     assert_eq!(
-        r.at,
+        at,
         format!(
             "{}/{SEG_MESSAGES}/{SEG_MESSAGE_SCHEMA}",
             crate::identity::agent_adr("abc")
         ),
         "引用必须是完整地址：模型拿相对路径拼不出可读的目标"
     );
-    assert_eq!(r.bytes, Some(MESSAGE_SCHEMA_DOC.len()));
+    assert_eq!(
+        r.get("bytes").unwrap().as_u64(),
+        Some(MESSAGE_SCHEMA_DOC.len() as u64)
+    );
     assert!(
-        contract.body.is_some(),
+        contract.get("body").is_some(),
         "正文面要给：模型要知道 vdfs_read 拿回来的是纯文本还是 JSON 视图"
     );
     // 目录自述（list 的一行说明来源）必须同时给出：光有契约，模型不知道该不该进。

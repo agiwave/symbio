@@ -1,25 +1,11 @@
-//! 删除动作的请求契约（`vdfs.delete`）。
+//! 删除动作的契约（`vdfs.delete`）。
 //!
 //! 地址不在这里——它是 [`Plugin::route`](crate::kernel::plugin::Plugin::route) 的
-//! `path` 参数。无附加字段的动作不必为本契约造结构体（见
-//! `contract::mod` 的 key-only 常量），本动作是**仅有的例外**：删除带一个
-//! 「目录要不要递归」的附加位，形状躲不开。
+//! `path` 参数。删除也**没有可选参数**：删一个节点就是连同它的整棵子树一起删掉，
+//! 「子树要不要留一层」不是调用方能选的事，而是「删什么」本身。
+//!
+//! 因此本动作与 `plugin.list` 等一样是 key-only 动作，只有动作标识：
+//! 调用方 `ctx.set_payload(vdfs_delete::ACTION_KEY)`，route 侧按标记分发。
 
-use serde::{Deserialize, Serialize};
-
-use crate::kernel::plugin::ActionRequest;
-
-/// 删除 `path` 节点；`recursive` 仅对目录有意义。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Request {
-    /// 删除目录时是否递归
-    #[serde(default)]
-    pub recursive: bool,
-}
-
-/// 动作：删除 `path` 节点；`recursive` 仅对目录有意义。
+/// 动作：删除 `path` 节点，含它的整棵子树。
 pub const ACTION_KEY: &str = "vdfs.delete";
-
-impl ActionRequest for Request {
-    const ACTION_KEY: &'static str = ACTION_KEY;
-}

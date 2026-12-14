@@ -25,8 +25,7 @@ pub use change::VdfsChange;
 pub use content::VdfsContent;
 pub use error::{VdfsError, VdfsFieldError, VdfsResult, VdfsValidationError};
 pub use node::{
-    vdfs_derive_ext, AdrNewType, ContractFace, NodeAttrs, NodeContract, SchemaRef, VdfsItem,
-    VdfsNode, NODE_KEY_ICON, NODE_KEY_SEG,
+    vdfs_derive_ext, AdrNewType, NodeAttrs, VdfsItem, VdfsNode, NODE_KEY_ICON, NODE_KEY_SEG,
 };
 pub use path::{
     strip_vap_scheme, vdfs_has_alternate_data_stream, vdfs_has_parent_segment, vdfs_normalize_path,

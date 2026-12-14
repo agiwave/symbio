@@ -157,86 +157,6 @@ fn dir_self(addr: &str) -> VdfsNode {
 // 动作的执行也在本层收口（见 [`action`]）：内置动词的后续效果（刷新列表 /
 // 清空选中 / 跳转）由后端回答（`data.effects`），前端不认识任何具体动作。
 
-/// 机制内置动作标识：删除（任何可写节点）——用**线上动作键**，前端只负责转发。
-const ACTION_DELETE: &str = vdfs_delete::Request::ACTION_KEY;
-/// 机制内置动作标识：进入节点内部（纯导航）
-const ACTION_OPEN_CONTAINER: &str = "open-container";
-
-/// 动作区（`schema.actions`）里是否已声明 `id`。
-fn declares_action(schema: &serde_json::Value, id: &str) -> bool {
-    schema
-        .get("actions")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .any(|a| a.get("id").and_then(|v| v.as_str()) == Some(id))
-        })
-        .unwrap_or(false)
-}
-
-/// 为已声明的纯前端动作补执行侧（`schema.client_action_effects`，只补不覆盖）。
-///
-/// `open-container` 只是「打开当前节点自己的地址页」：前端据此直接执行，
-/// 不产生后端往返，实现方也不必实现一个必然 `NotImplemented` 的动作。
-fn inject_frontend_effects(schema: &mut serde_json::Value) {
-    if !declares_action(schema, ACTION_OPEN_CONTAINER) {
-        return;
-    }
-    let Some(obj) = schema.as_object_mut() else {
-        return;
-    };
-    let sidecar = obj
-        .entry("client_action_effects")
-        .or_insert_with(|| serde_json::json!({}));
-    if let Some(map) = sidecar.as_object_mut() {
-        map.entry(ACTION_OPEN_CONTAINER)
-            .or_insert_with(|| serde_json::json!([{ "kind": "open" }]));
-    }
-}
-
-/// 给节点自述补上**机制内置**的动作与执行侧（只补不覆盖）。
-///
-/// - **可写 ⇒ 有删除**：实例节点的 `schema.actions` 里补一条 `vdfs.delete`（实现方
-///   自己声明了更贴切的文案就保留它的；声明了 `deletable = false` 的单例资源
-///   不补——它的 `Delete` 恒被实现方拒绝，给入口等于给死路）；
-/// - **导航 ⇒ 纯前端**：实例与 `new_type` 的定义里，为 `open-container` 标出
-///   声明式副作用（`open`）。
-///
-/// 只作用在**已经带 schema 的节点**上：`schema` 是实现方的自述，访问层不
-/// 凭空造一份（`stat` 按设计不带定义）。`new_type.schema` 只补执行侧、不补删除
-/// ——它代表尚未创建的元素，删除无从谈起。
-///
-/// 为什么放在 `schema` 的自由字段里：`DetailAction` 属于内核公共数据面，只许
-/// 收窄；执行侧是**访问层的机制知识**，不该往内核结构里加字段。
-fn inject_actions(node: &mut VdfsNode) {
-    let writable = node.access.write && node.deletable;
-    if let Some(schema) = node.schema.as_mut() {
-        inject_frontend_effects(schema);
-        if writable && !declares_action(schema, ACTION_DELETE) {
-            if let Some(obj) = schema.as_object_mut() {
-                let actions = obj
-                    .entry("actions")
-                    .or_insert_with(|| serde_json::json!([]));
-                if !actions.is_array() {
-                    *actions = serde_json::json!([]);
-                }
-                if let Some(arr) = actions.as_array_mut() {
-                    arr.push(serde_json::json!({
-                        "id": ACTION_DELETE,
-                        "label": "删除",
-                        "style": "danger",
-                        "icon": "🗑",
-                        "busy_label": "删除中…",
-                    }));
-                }
-            }
-        }
-    }
-    if let Some(schema) = node.new_type.as_mut().and_then(|t| t.schema.as_mut()) {
-        inject_frontend_effects(schema);
-    }
-}
-
 // ==================== 统一分发 ====================
 
 /// vdfs 动作统一分发入口。
@@ -252,7 +172,7 @@ pub async fn handle(
     match ctx.payload_key().as_deref() {
         Some(vdfs_read::Request::ACTION_KEY) => read(fs, addr, ctx).await,
         Some(vdfs_write::Request::ACTION_KEY) => write(fs, addr, ctx).await,
-        Some(vdfs_delete::Request::ACTION_KEY) => delete(fs, addr, ctx).await,
+        Some(vdfs_delete::ACTION_KEY) => delete(fs, addr, ctx).await,
         // 本层只实现**资源动作**。其它动作属于地址上的属主插件，由容器按地址
         // 分发——访问层不替任何人代发（那会让它变成路由的中间层）。
         Some(action) => Err(PluginError::NotFound(format!(
@@ -325,16 +245,12 @@ fn finish_read(addr: &str, r: &mut vdfs_read::Response) {
     }
     if let Some(ch) = r.children.as_mut() {
         fill_paths(addr, &mut ch.items);
-        for it in ch.items.iter_mut() {
-            inject_actions(&mut it.node);
-        }
         r.node.search = Some(
             r.node
                 .search
                 .unwrap_or(ch.items.len() >= LIST_SEARCH_MIN_ITEMS),
         );
     }
-    inject_actions(&mut r.node);
 }
 
 async fn write(

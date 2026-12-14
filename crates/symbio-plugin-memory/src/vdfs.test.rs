@@ -380,7 +380,7 @@ async fn memory_cannot_be_deleted() {
     let c = vctx(Some(ws.path().to_string_lossy().as_ref()), Some(tmp.path()));
 
     for path in [MEMORY_FILE, workspace::MOUNT_FILE] {
-        let err = call_raw(&p, &c, path, vdfs_delete::Request { recursive: false })
+        let err = call_raw(&p, &c, path, vdfs_delete::ACTION_KEY)
             .await
             .unwrap_err();
         let err = plugin_error_as_vdfs(err);
@@ -391,7 +391,7 @@ async fn memory_cannot_be_deleted() {
     }
 
     let err = plugin_error_as_vdfs(
-        call_raw(&p, &c, "", vdfs_delete::Request { recursive: true })
+        call_raw(&p, &c, "", vdfs_delete::ACTION_KEY)
             .await
             .unwrap_err(),
     );

@@ -1129,12 +1129,12 @@ impl ChatPlugin {
                 let response = self.write(ctx, path, &req.content).await?;
                 respond(&response)
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 let mut segments = path.split('/');
                 let room_id = segments.next().unwrap_or_default();
                 let rest: Vec<&str> = segments.collect();
                 if let ["members", key] = rest.as_slice() {
-                    // 成员是集合项：按成员地址删除即退出房间（成员是叶子，不读递归位）。
+                    // 成员是集合项：按成员地址删除即退出房间（成员是叶子）。
                     let lock = self.room_lock(room_id).await;
                     let _guard = lock.lock().await;
                     self.ensure_room_live(room_id).await?;
@@ -1142,9 +1142,9 @@ impl ChatPlugin {
                     self.set_member(ctx, room_id, &principal_adr, false).await?;
                     return respond_empty();
                 }
-                // 房间在访问层是文件形态节点，标准动作通道注入的删除不带载荷
-                // （默认 Request，recursive=false）；而删除本就只支持整房，
-                // 递归位不改变语义，不设闸——否则 UI 的「删除」按钮必然失败。
+                // 房间在访问层是文件形态节点，标准动作通道注入的删除不带载荷；
+                // 删除本就只支持整房，没有可选的深度——不设闸，否则 UI 的
+                // 「删除」按钮必然失败。
                 if path.is_empty() || path == ROOT_FILE || !safe_segment(path) {
                     return Err(forbidden("只能删除完整群聊房间").into());
                 }

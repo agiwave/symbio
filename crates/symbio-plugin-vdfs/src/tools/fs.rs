@@ -173,14 +173,9 @@ impl ToolFs {
         self.call(ctx, path, req, Some("write")).await
     }
 
-    /// 删除节点
-    pub async fn delete(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        path: &str,
-        recursive: bool,
-    ) -> VdfsResult<()> {
-        self.call_empty(ctx, path, vdfs_delete::Request { recursive }, "delete")
+    /// 删除节点（目录连整棵子树一起删）
+    pub async fn delete(&self, ctx: &Arc<dyn PluginInvokeRequest>, path: &str) -> VdfsResult<()> {
+        self.call_empty(ctx, path, vdfs_delete::ACTION_KEY, "delete")
             .await
     }
 

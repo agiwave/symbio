@@ -566,7 +566,7 @@ fn nested_agent_addresses_route_to_the_leaf_worker() {
 fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
     // 判据是动作标识，与 route 首段叫什么无关（路由表不归内核硬编码）。
     assert!(is_agent_delete(
-        &json!({ "action": vdfs_delete::Request::ACTION_KEY })
+        &json!({ "action": vdfs_delete::ACTION_KEY })
     ));
     // 智能体动作（中止 / 重试）不是删除，仍进 worker
     assert!(!is_agent_delete(&json!({ "action": "agent.abort" })));

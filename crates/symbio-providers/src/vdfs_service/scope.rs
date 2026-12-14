@@ -340,18 +340,13 @@ impl ScopeDirVdfs {
         Ok(out)
     }
 
-    async fn delete_node(&self, path: &str, recursive: bool) -> VdfsResult<()> {
+    async fn delete_node(&self, path: &str) -> VdfsResult<()> {
         let target = self.resolve(path)?;
         let resolved = self.guard_read(&target, path).await?;
         let meta = tokio::fs::metadata(&resolved)
             .await
             .map_err(|e| VdfsError::not_found(format!("无法访问 `{path}`：{e}")))?;
         if meta.is_dir() {
-            if !recursive {
-                return Err(VdfsError::invalid(format!(
-                    "目录需要 recursive=true：`{path}`"
-                )));
-            }
             tokio::fs::remove_dir_all(&resolved)
                 .await
                 .map_err(|e| VdfsError::internal(format!("删除目录失败：{e}")))?;
@@ -403,9 +398,8 @@ impl Plugin for ScopeDirVdfs {
                 let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content).await?)
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
-                let req: vdfs_delete::Request = ctx.payload()?;
-                self.delete_node(addr, req.recursive).await?;
+            Some(vdfs_delete::ACTION_KEY) => {
+                self.delete_node(addr).await?;
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词，作用域存储没有

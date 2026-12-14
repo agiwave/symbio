@@ -733,9 +733,8 @@ impl PhysicalFs {
                 let req = ctx.payload::<vdfs_write::Request>().unwrap_or_default();
                 respond(&self.do_write(ctx, addr, &req.content).await?)
             }
-            vdfs_delete::Request::ACTION_KEY => {
-                let req = ctx.payload::<vdfs_delete::Request>().unwrap_or_default();
-                self.do_delete(ctx, addr, req.recursive).await?;
+            vdfs_delete::ACTION_KEY => {
+                self.do_delete(ctx, addr).await?;
                 respond_empty()
             }
             _ => Err(VdfsError::NotImplemented.into()),
@@ -1005,12 +1004,9 @@ impl PhysicalFs {
         })
     }
 
-    async fn do_delete(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        path: &str,
-        recursive: bool,
-    ) -> VdfsResult<()> {
+    /// 删除节点：目录连整棵子树一起删。没有「只删空目录」的开关——
+    /// 要不要先清空是调用方自己的判断，不是这一个动作的语义。
+    async fn do_delete(&self, ctx: &Arc<dyn PluginInvokeRequest>, path: &str) -> VdfsResult<()> {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         // 删除不能沿用读守卫：读允许解析后仍在策略内的链接，删除必须拒绝链接本身。
@@ -1021,12 +1017,6 @@ impl PhysicalFs {
             .map_err(|e| VdfsError::not_found(format!("无法访问 {}：{e}", target.display())))?;
         reject_reparse(&resolved, &meta)?;
         if meta.is_dir() {
-            if !recursive {
-                return Err(VdfsError::invalid(format!(
-                    "目录需要 recursive=true 才能删除：{}",
-                    target.display()
-                )));
-            }
             // 先完整预检，发现任何子链接就一项都不删。
             validate_tree_for_delete(&resolved).await?;
             self.guard_write(&base, &target).await?;

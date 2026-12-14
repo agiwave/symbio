@@ -124,20 +124,19 @@ impl VdfsTool {
 pub static SPECS: &[ToolSpec] = &[
     ToolSpec {
         name: "vdfs_delete",
-        description: "删除文件或目录。删除目录需 recursive=true。不可逆，删除前务必确认路径。",
+        description: "删除文件或目录。删除目录时会连同其中的全部内容一并删除。不可逆，删除前务必确认路径。",
         schema: || {
             serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": super::PATH_SHORT },
-                    "recursive": { "type": "boolean", "description": "删除目录时是否递归" }
+                    "path": { "type": "string", "description": super::PATH_SHORT }
                 },
                 "required": ["path"]
             })
         },
         examples: &[
             "{\"path\":\"tmp/old.txt\"}",
-            "{\"path\":\"tmp\",\"recursive\":true}",
+            "{\"path\":\"tmp\"}",
         ],
         risk: CapabilityRiskLevel::High,
         behaviors: &[crate::behavior::FILE_CHANGE],
@@ -151,8 +150,7 @@ pub static SPECS: &[ToolSpec] = &[
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
                 let path = super::path_of(&args);
-                let recursive = args.get("recursive").and_then(Value::as_bool).unwrap_or(false);
-                p.delete(&ctx, &path, recursive).await?;
+                p.delete(&ctx, &path).await?;
                 Ok(serde_json::json!({
                     "success": true,
                     "path": path,
@@ -163,7 +161,7 @@ pub static SPECS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "vdfs_write",
-        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。create=true 时目标不存在就地创建（缺省覆盖）。写前用 vdfs_read 的 node.contract 看 children / body 并按它组织内容（contract 某面是 {\"$ref\":\"<地址>\"} 时先读那个地址）；报错可能含字段级校验信息，可据此修正。",
+        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。create=true 时目标不存在就地创建（缺省覆盖）。写前用 vdfs_read 的 node.schema.contract 看 children / body 并按它组织内容（contract 某面是 {\"$ref\":\"<地址>\"} 时先读那个地址）；报错可能含字段级校验信息，可据此修正。",
         schema: || {
             serde_json::json!({
                 "type": "object",

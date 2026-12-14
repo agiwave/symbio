@@ -137,14 +137,10 @@ async fn disk_half(
 // ==================== 访问层的统一回答 ====================
 //
 // 这些是**访问层的机制知识**，与「哪个插件提供资源」无关：条目地址回填、
-// 扩展名 / 标题兜底、目录自身节点兜底、机制内置动作（删除 / 打开）注入、
-// 检索入口阈值。树归容器，所以它们住这里——属主只回答裸清单，容器统一回答
+// 扩展名 / 标题兜底、目录自身节点兜底、检索入口阈值。树归容器，所以它们
+// 住这里——属主只回答裸清单，容器统一回答
 // 成前端可渲染的形状。
 
-/// 机制内置动作标识：删除（任何可写节点）——用**线上动作键**，前端只负责转发。
-const ACTION_DELETE: &str = vdfs_delete::Request::ACTION_KEY;
-/// 机制内置动作标识：进入节点内部（纯导航）
-const ACTION_OPEN_CONTAINER: &str = "open-container";
 /// 条目数达到它才认为「这份清单值得检索」（理由见旧访问层的同名常量）。
 const LIST_SEARCH_MIN_ITEMS: usize = 8;
 
@@ -186,66 +182,7 @@ fn fill_paths(base: &str, items: &mut [VdfsItem]) {
     }
 }
 
-/// 动作区（`schema.actions`）里是否已声明 `id`。
-fn declares_action(schema: &serde_json::Value, id: &str) -> bool {
-    schema
-        .get("actions")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .any(|a| a.get("id").and_then(|v| v.as_str()) == Some(id))
-        })
-        .unwrap_or(false)
-}
-
-/// 为已声明的纯前端动作补执行侧（只补不覆盖）。
-fn inject_frontend_effects(schema: &mut serde_json::Value) {
-    if !declares_action(schema, ACTION_OPEN_CONTAINER) {
-        return;
-    }
-    let Some(obj) = schema.as_object_mut() else {
-        return;
-    };
-    let sidecar = obj
-        .entry("client_action_effects")
-        .or_insert_with(|| serde_json::json!({}));
-    if let Some(map) = sidecar.as_object_mut() {
-        map.entry(ACTION_OPEN_CONTAINER)
-            .or_insert_with(|| serde_json::json!([{ "kind": "open" }]));
-    }
-}
-
-/// 给节点自述补上**机制内置**的动作与执行侧（只补不覆盖）。
-fn inject_actions(node: &mut VdfsNode) {
-    let writable = node.access.write && node.deletable;
-    if let Some(schema) = node.schema.as_mut() {
-        inject_frontend_effects(schema);
-        if writable && !declares_action(schema, ACTION_DELETE) {
-            if let Some(obj) = schema.as_object_mut() {
-                let actions = obj
-                    .entry("actions")
-                    .or_insert_with(|| serde_json::json!([]));
-                if !actions.is_array() {
-                    *actions = serde_json::json!([]);
-                }
-                if let Some(arr) = actions.as_array_mut() {
-                    arr.push(serde_json::json!({
-                        "id": ACTION_DELETE,
-                        "label": "删除",
-                        "style": "danger",
-                        "icon": "🗑",
-                        "busy_label": "删除中…",
-                    }));
-                }
-            }
-        }
-    }
-    if let Some(schema) = node.new_type.as_mut().and_then(|t| t.schema.as_mut()) {
-        inject_frontend_effects(schema);
-    }
-}
-
-/// 入口信封的统一回答：地址回填、隐藏过滤、机制动作、检索入口。
+/// 入口信封的统一回答：地址回填、隐藏过滤、检索入口。
 ///
 /// 属主只管交出自己那一层的内容（`node` / `children` / `body`），这些**跨资源
 /// 统一的口径**由访问层一处做齐。地址一律按展示口径重写：属主是树内 provider，
@@ -259,15 +196,11 @@ fn finish_envelope(
     with_hidden: bool,
 ) -> vdfs_read::Response {
     r.path = base.to_string();
-    inject_actions(&mut r.node);
     if let Some(children) = r.children.as_mut() {
         if !with_hidden {
             children.items.retain(|it| !it.node.hidden);
         }
         fill_paths(base, &mut children.items);
-        for it in children.items.iter_mut() {
-            inject_actions(&mut it.node);
-        }
         r.node.search = Some(
             r.node
                 .search
@@ -305,7 +238,7 @@ impl CompositeVdfs {
         let name = path.trim_matches('/');
         let looks_like_disk_path =
             name.contains('\\') || name.contains(':') || path.starts_with('/');
-        if ctx.payload_key().as_deref() == Some(vdfs_delete::Request::ACTION_KEY)
+        if ctx.payload_key().as_deref() == Some(vdfs_delete::ACTION_KEY)
             && !name.is_empty()
             && !name.contains('/')
             && !looks_like_disk_path

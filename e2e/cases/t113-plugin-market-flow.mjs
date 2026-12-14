@@ -112,7 +112,7 @@ export default defineCase(
         '启用后读回装配态应为 true',
       );
 
-      dataOf(await cli.actionInvoke(entry, 'vdfs.delete', { recursive: false }), 'uninstall');
+      dataOf(await cli.actionInvoke(entry, 'vdfs.delete', {}), 'uninstall');
       const afterUninstall = names(dataOf(await cli.actionInvoke(market, 'vdfs.read', { parts: ['children'] }), 'list after uninstall'));
       assert(!afterUninstall.includes(PLUGIN), `卸载后列表不应再有 ${PLUGIN}（实际: ${afterUninstall}）`);
 

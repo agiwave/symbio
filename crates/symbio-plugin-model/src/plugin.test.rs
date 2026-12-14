@@ -344,14 +344,9 @@ async fn default_fallback_is_stable_across_disable_delete_recreate_and_restart()
     );
     drop(providers);
 
-    vdfs(
-        &plugin,
-        &ctx,
-        "a-provider",
-        vdfs_delete::Request { recursive: false },
-    )
-    .await
-    .unwrap();
+    vdfs(&plugin, &ctx, "a-provider", vdfs_delete::ACTION_KEY)
+        .await
+        .unwrap();
     let providers = plugin.providers.read().await;
     assert_eq!(providers.default_provider_id.as_deref(), Some("a-provider"));
     assert_eq!(
@@ -452,15 +447,9 @@ async fn cross_entry_operations_wait_for_the_resource_mutation_lock() {
     let mut deleting = {
         let plugin = plugin.clone();
         let ctx = manager_ctx();
-        tokio::spawn(async move {
-            vdfs(
-                &plugin,
-                &ctx,
-                "a-provider",
-                vdfs_delete::Request { recursive: false },
-            )
-            .await
-        })
+        tokio::spawn(
+            async move { vdfs(&plugin, &ctx, "a-provider", vdfs_delete::ACTION_KEY).await },
+        )
     };
     let mut setting_default = {
         let plugin = plugin.clone();
@@ -1016,13 +1005,7 @@ async fn provider_mutations_require_a_trusted_manager() {
         )
         .await;
         assert!(write.is_err(), "管理面 mutation 必须拒绝未授权调用");
-        let delete = vdfs(
-            &plugin,
-            &ctx,
-            "openai-1",
-            vdfs_delete::Request { recursive: false },
-        )
-        .await;
+        let delete = vdfs(&plugin, &ctx, "openai-1", vdfs_delete::ACTION_KEY).await;
         assert!(delete.is_err(), "管理面 mutation 必须拒绝未授权调用");
         let action = vdfs(
             &plugin,

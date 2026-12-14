@@ -295,7 +295,7 @@ impl SkillPlugin {
                     created,
                 })
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 ensure_manager(ctx)?;
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());

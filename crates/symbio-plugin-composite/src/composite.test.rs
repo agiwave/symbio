@@ -649,12 +649,12 @@ async fn uninstalling_a_required_plugin_is_refused_and_the_directory_survives() 
 
     let ctx = host();
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
-    // 卸载 = 对插件目录自身（单段地址）发一次递归删除；动作经 ctx 的标记桶进入
+    // 卸载 = 对插件目录自身（单段地址）发一次删除；动作经 ctx 的标记桶进入
     let err = composite
         .clone()
         .route("vdfs".to_string(), {
             let sub = ctx.fork();
-            let _ = sub.set_payload(vdfs_delete::Request { recursive: true });
+            let _ = sub.set_payload(vdfs_delete::ACTION_KEY);
             sub
         })
         .await

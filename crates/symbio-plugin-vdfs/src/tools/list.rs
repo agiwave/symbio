@@ -47,10 +47,17 @@ pub(crate) fn entry_of(n: &VdfsNode) -> Value {
         entry["description"] = json!(desc);
     }
     // 契约**只报有哪几面**，绝不内联正文。
-    if let Some(contract) = n.contract.as_deref() {
-        let faces = contract.faces();
-        if !faces.is_empty() {
-            entry["contract"] = json!(faces);
+    if let Some(schema) = n.schema.as_ref() {
+        if let Some(contract) = schema.get("contract") {
+            let mut faces: Vec<&str> = Vec::new();
+            for key in ["own", "body", "children"] {
+                if contract.get(key).is_some() && !contract[key].is_null() {
+                    faces.push(key);
+                }
+            }
+            if !faces.is_empty() {
+                entry["contract"] = json!(faces);
+            }
         }
     }
     entry

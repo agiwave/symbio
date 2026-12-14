@@ -232,14 +232,9 @@ async fn model_and_missing_caller_cannot_mutate_or_execute_mcp_configs() {
             plugin_error_as_vdfs(error),
             VdfsError::Forbidden(_)
         ));
-        let error = vdfs(
-            &plugin,
-            &ctx,
-            "local",
-            vdfs_delete::Request { recursive: true },
-        )
-        .await
-        .unwrap_err();
+        let error = vdfs(&plugin, &ctx, "local", vdfs_delete::ACTION_KEY)
+            .await
+            .unwrap_err();
         assert!(matches!(
             plugin_error_as_vdfs(error),
             VdfsError::Forbidden(_)

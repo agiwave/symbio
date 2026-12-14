@@ -82,7 +82,7 @@ impl Plugin for Rec {
                     created: true,
                 })
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 self.note(&path);
                 respond_empty()
             }
@@ -202,9 +202,9 @@ async fn workdir_reaches_the_physical_layer() {
         .await
         .unwrap();
     assert!(dir.join("empty-dir").is_dir());
-    vdfs.delete(&ctx, "sub/new.txt", false).await.unwrap();
+    vdfs.delete(&ctx, "sub/new.txt").await.unwrap();
     assert!(!dir.join("sub/new.txt").exists());
-    vdfs.delete(&ctx, "sub", true).await.unwrap();
+    vdfs.delete(&ctx, "sub").await.unwrap();
     assert!(!dir.join("sub").exists());
 
     let _ = std::fs::remove_dir_all(&dir);

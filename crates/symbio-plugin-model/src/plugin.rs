@@ -869,7 +869,7 @@ impl ModelPlugin {
         if matches!(
             key.as_deref(),
             Some(vdfs_write::Request::ACTION_KEY)
-                | Some(vdfs_delete::Request::ACTION_KEY)
+                | Some(vdfs_delete::ACTION_KEY)
                 | Some(crate::actions::save::ACTION_KEY)
                 | Some(crate::actions::set_default::ACTION_KEY)
                 | Some(crate::actions::download::ACTION_KEY)
@@ -979,7 +979,7 @@ impl ModelPlugin {
                     created,
                 })
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }

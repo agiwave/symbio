@@ -318,7 +318,7 @@ impl ProfilePlugin {
                 })
             }
             // 「我的」是单例（`profile_node().undeletable()`）：删除恒被拒绝
-            Some(vdfs_delete::Request::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
+            Some(vdfs_delete::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
             _ => Err(VdfsError::not_found(format!("未知动作：{path}")).into()),
         }
     }

@@ -155,7 +155,7 @@ async fn prune_archive_dir(
     files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1))); // 新 → 旧
     for (_, name) in files.into_iter().skip(keep) {
         let rel = format!("{ARCHIVE_REL_DIR}/{name}");
-        if let Err(err) = action_call(plugin, &rel, vdfs_delete::Request::default(), ctx).await {
+        if let Err(err) = action_call(plugin, &rel, vdfs_delete::ACTION_KEY, ctx).await {
             // 归档裁剪是尽力而为：删不掉不阻断守卫收尾，但要留下线索。
             plugin_warn!("tool", "[Tool] 归档裁剪失败：{err}");
         }

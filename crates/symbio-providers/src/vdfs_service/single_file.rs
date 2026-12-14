@@ -512,7 +512,7 @@ impl Plugin for SingleFileVdfs {
                 }
                 respond(&self.write_content(addr, &req.content).await?)
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 self.delete_node(addr).await?;
                 respond_empty()
             }

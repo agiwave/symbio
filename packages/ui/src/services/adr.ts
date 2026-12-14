@@ -342,12 +342,13 @@ export function downloadBlob(filename: string, data: BlobPart, mime = 'applicati
 }
 
 /**
- * 删除节点（目录需 recursive）。
+ * 删除节点：目录连其中的全部内容一并删除。
  *
- * **无回执载荷**：删哪儿是调用方自己说的，回执里没有信息量（成功即成功）。
+ * **无载荷**：删哪儿是调用方自己说的，删多深由「删的是哪个节点」决定；
+ * 回执里也没有信息量（成功即成功）。
  */
-export async function deleteAdr(path: string, recursive = false): Promise<void> {
-  await callPlugin(adrRouteOf(path), { recursive }, undefined, {
+export async function deleteAdr(path: string): Promise<void> {
+  await callPlugin(adrRouteOf(path), undefined, undefined, {
     metadata: { action: VDFS_ACT_DELETE },
   })
 }

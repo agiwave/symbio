@@ -56,8 +56,7 @@ async fn package_mutations_require_a_trusted_manager() {
 
         let err = {
             let sub = ctx.fork();
-            sub.set_payload(vdfs_delete::Request { recursive: true })
-                .unwrap();
+            sub.set_payload(vdfs_delete::ACTION_KEY).unwrap();
             plugin.clone().route(String::new(), sub).await.unwrap_err()
         };
         assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));

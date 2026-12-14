@@ -473,7 +473,7 @@ async fn failed_reload_rolls_back_management_delete_and_copy() {
         plugin.clone(),
         &management_ctx(),
         "victim",
-        vdfs_delete::Request { recursive: true },
+        vdfs_delete::ACTION_KEY,
     )
     .await
     .unwrap_err();
@@ -566,7 +566,7 @@ async fn model_context_cannot_write_delete_or_action_sandbox_profiles() {
         plugin.clone(),
         &model_ctx(),
         "victim",
-        vdfs_delete::Request { recursive: true },
+        vdfs_delete::ACTION_KEY,
     )
     .await
     .unwrap_err();
@@ -631,7 +631,7 @@ async fn management_context_can_write_and_delete_profiles() {
         plugin.clone(),
         &management_ctx(),
         "custom",
-        vdfs_delete::Request { recursive: true },
+        vdfs_delete::ACTION_KEY,
     )
     .await
     .expect("管理上下文应允许删除");
@@ -667,7 +667,7 @@ async fn canonical_builtin_ids_are_protected_for_write_and_delete() {
             plugin.clone(),
             &management_ctx(),
             path,
-            vdfs_delete::Request { recursive: true },
+            vdfs_delete::ACTION_KEY,
         )
         .await
         .unwrap_err();

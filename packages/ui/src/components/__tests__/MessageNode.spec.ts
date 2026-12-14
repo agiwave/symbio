@@ -839,7 +839,7 @@ describe('MessageNode：工具确认的授权范围', () => {
         tool_name: 'vdfs_delete',
         risk_level: 'high',
         description: '通用工具说明',
-        args: { path: 'tmp/old.txt', recursive: true },
+        args: { path: 'tmp/old.txt' },
         approval: {
           action: '删除文件或目录',
           effect: 'file_delete',

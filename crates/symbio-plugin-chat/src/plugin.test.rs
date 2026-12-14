@@ -170,7 +170,7 @@ async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Val
                 plugin,
                 &vctx(),
                 &format!("{path}/members/{}", member_key(principal_adr)),
-                vdfs_delete::Request { recursive: false },
+                vdfs_delete::ACTION_KEY,
             )
             .await
             .unwrap()
@@ -813,7 +813,7 @@ async fn members_are_resources_added_by_collection_write_and_removed_by_address(
         &plugin,
         &vctx(),
         &format!("room/members/{key}"),
-        vdfs_delete::Request { recursive: false },
+        vdfs_delete::ACTION_KEY,
     )
     .await
     .unwrap();
@@ -828,7 +828,7 @@ async fn members_are_resources_added_by_collection_write_and_removed_by_address(
         &plugin,
         &vctx(),
         &format!("room/members/{}", member_key(PERSON_LOCAL)),
-        vdfs_delete::Request { recursive: false },
+        vdfs_delete::ACTION_KEY,
     )
     .await
     .expect_err("固定成员不可移除")
@@ -1124,30 +1124,20 @@ async fn delete_room_removes_messages_and_listing() {
     .await;
     action(&plugin, "room", "send", json!({ "text": "保留到删除前" })).await;
 
-    // 守卫按路径判定、与递归位无关：子树与根占位都不给删（默认 Request 同样被拒）。
-    let error = vdfs(
-        &plugin,
-        &vctx(),
-        "room/messages",
-        vdfs_delete::Request::default(),
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(error, PluginError::Forbidden(_)));
-    for path in [".", ".."] {
-        let error = vdfs(
-            &plugin,
-            &vctx(),
-            path,
-            vdfs_delete::Request { recursive: true },
-        )
+    // 守卫按路径判定：子树与根占位都不给删。
+    let error = vdfs(&plugin, &vctx(), "room/messages", vdfs_delete::ACTION_KEY)
         .await
         .unwrap_err();
+    assert!(matches!(error, PluginError::Forbidden(_)));
+    for path in [".", ".."] {
+        let error = vdfs(&plugin, &vctx(), path, vdfs_delete::ACTION_KEY)
+            .await
+            .unwrap_err();
         assert!(matches!(error, PluginError::Forbidden(_)));
     }
 
-    // 标准动作通道注入的删除不带载荷（默认 Request）：整房删除不得再要求递归位。
-    vdfs(&plugin, &vctx(), "room", vdfs_delete::Request::default())
+    // 标准动作通道注入的删除不带载荷：整房删除就是一次普通删除。
+    vdfs(&plugin, &vctx(), "room", vdfs_delete::ACTION_KEY)
         .await
         .unwrap();
     assert!(!plugin.store.root().join("room").exists());
@@ -1287,14 +1277,9 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
         );
     }
     for path in ["../outside.txt"] {
-        let error = vdfs(
-            &plugin,
-            &vctx(),
-            path,
-            vdfs_delete::Request { recursive: true },
-        )
-        .await
-        .unwrap_err();
+        let error = vdfs(&plugin, &vctx(), path, vdfs_delete::ACTION_KEY)
+            .await
+            .unwrap_err();
         assert!(
             matches!(
                 error,

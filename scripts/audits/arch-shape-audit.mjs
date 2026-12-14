@@ -332,12 +332,15 @@ const VOCAB_BASELINE = process.env.VOCAB_BASELINE
 // core-shape-allow structFields:  参与方节点形状收进契约层是「谁 / 叫什么 / 怎么写 /
 // 成员策略」的最小映射：生产方（agent / profile）与消费方（chat）共用同一份，
 // 不再各写一份同形结构；字段全部是通用身份与策略，无业务词、无插件 id。
+// 2026-12-14（删除没有深度开关）：637 → 636，`vdfs_delete::Request`（recursive 1 格）
+// 退役——删除一个节点就是连同它的整棵子树一起删，「删多深」不是调用方能选的事；
+// 该动作回到 key-only，不再占数据面。账本只许降，基线随实测收平。
 const DATA_BASELINE = process.env.CORE_DATA_BASELINE
   ? (() => {
       const [structFields, enumVariants] = process.env.CORE_DATA_BASELINE.split(':').map((n) => Number(n))
       return { structFields, enumVariants }
     })()
-  : { structFields: 637, enumVariants: 249 }
+  : { structFields: 636, enumVariants: 249 }
 
 const CELL_LABEL = {
   traits: '`pub trait` 数（接缝数）',

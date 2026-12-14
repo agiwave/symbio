@@ -350,7 +350,7 @@ impl McpPlugin {
         if matches!(
             key.as_deref(),
             Some(vdfs_write::Request::ACTION_KEY)
-                | Some(vdfs_delete::Request::ACTION_KEY)
+                | Some(vdfs_delete::ACTION_KEY)
                 | Some(vdfs_import::Request::ACTION_KEY)
                 | Some(vdfs_test::Request::ACTION_KEY)
                 | Some(vdfs_export::Request::ACTION_KEY)
@@ -495,7 +495,7 @@ impl McpPlugin {
                     created,
                 })
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }

@@ -161,14 +161,14 @@ async fn default_provider_ops_work_without_any_differential() {
         vec!["p1"]
     );
 
-    let err = call_unit(s.clone(), "nope", vdfs_delete::Request { recursive: false })
+    let err = call_unit(s.clone(), "nope", vdfs_delete::ACTION_KEY)
         .await
         .unwrap_err();
     assert!(
         matches!(err, VdfsError::NotFound(_)),
         "删除不存在的条目报 NotFound：{err:?}"
     );
-    call_unit(s.clone(), "p1", vdfs_delete::Request { recursive: false })
+    call_unit(s.clone(), "p1", vdfs_delete::ACTION_KEY)
         .await
         .unwrap();
     assert!(s.entries().await.unwrap().is_empty());

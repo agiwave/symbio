@@ -357,7 +357,7 @@ fn management_actions() -> Vec<DetailAction> {
         },
         // 卸载：非必需时可见（必需插件「可以停用，但不可删除」）
         DetailAction {
-            id: vdfs_delete::Request::ACTION_KEY.to_string(),
+            id: vdfs_delete::ACTION_KEY.to_string(),
             label: "卸载".to_string(),
             style: "danger".to_string(),
             when: Some(cond_equals(PLUGIN_KEY_REQUIRED, Value::Bool(false))),
@@ -750,11 +750,8 @@ impl PluginManagerPlugin {
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         name: &str,
-        recursive: bool,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let resp = self
-            .forward(ctx, name, vdfs_delete::Request { recursive })
-            .await?;
+        let resp = self.forward(ctx, name, vdfs_delete::ACTION_KEY).await?;
         self.announce(name);
         Ok(resp)
     }
@@ -935,10 +932,9 @@ impl PluginManagerPlugin {
                 self.act(ctx, name, plugin_registry::disable::ACTION_KEY, None)
                     .await
             }
-            Some(vdfs_delete::Request::ACTION_KEY) => {
+            Some(vdfs_delete::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                let req = ctx.payload::<vdfs_delete::Request>()?;
-                self.uninstall(ctx, name, req.recursive).await
+                self.uninstall(ctx, name).await
             }
             // 其余（未知动作）按未找到拒绝
             other => Err(PluginError::NotFound(format!(

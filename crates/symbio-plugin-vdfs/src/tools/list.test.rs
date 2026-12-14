@@ -15,7 +15,8 @@
 
 use super::*;
 
-use symbio_plugin_api::{ContractFace, NodeContract, VdfsAccess, VdfsItem, VdfsNode};
+use serde_json::json;
+use symbio_plugin_api::{VdfsAccess, VdfsItem, VdfsNode};
 
 fn item(name: &str) -> VdfsItem {
     VdfsItem::new(VdfsNode::file(name, name, VdfsAccess::READ))
@@ -102,12 +103,13 @@ fn an_empty_directory_says_so_in_the_receipt() {
 fn entries_carry_description_and_contract_faces_without_inlining() {
     let node = VdfsNode::dir("todo", "任务清单", VdfsAccess::LIST)
         .with_description("本智能体的任务清单：一条任务一个文件")
-        .with_contract(Some(
-            NodeContract::new()
-                .with_own(ContractFace::inline(json!({ "type": "object" })))
-                .with_body(ContractFace::reference("vap://agent/x/todo/_schema", 1234))
-                .with_children(ContractFace::inline(json!({ "type": "object" }))),
-        ));
+        .with_schema(json!({
+            "contract": {
+                "own": { "type": "object" },
+                "body": { "$ref": "vap://agent/x/todo/_schema", "bytes": 1234 },
+                "children": { "type": "object" }
+            }
+        }));
     let e = entry_of(&node);
     assert_eq!(
         e["description"],

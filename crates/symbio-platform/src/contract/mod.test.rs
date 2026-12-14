@@ -24,7 +24,7 @@ fn action_key_set_is_the_operation_surface() {
     let keys = [
         vdfs_read::ACTION_KEY,
         vdfs_write::Request::ACTION_KEY,
-        vdfs_delete::Request::ACTION_KEY,
+        vdfs_delete::ACTION_KEY,
         vdfs_test::Request::ACTION_KEY,
         vdfs_import::Request::ACTION_KEY,
         vdfs_export::Request::ACTION_KEY,
