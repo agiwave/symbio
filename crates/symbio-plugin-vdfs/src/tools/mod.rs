@@ -185,7 +185,6 @@ pub fn vdfs_tools(
         by_name("vdfs_search"),                        // 5. vdfs_search
         by_name("vdfs_write"),                         // 6. vdfs_write
         by_name("vdfs_delete"),                        // 7. vdfs_delete
-        by_name("vdfs_mkdir"),                         // 8. vdfs_mkdir
     ]
 }
 

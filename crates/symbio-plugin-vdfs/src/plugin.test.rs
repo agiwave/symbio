@@ -86,7 +86,6 @@ fn tools_cover_all_ops() {
             "vdfs_search",
             "vdfs_write",
             "vdfs_delete",
-            "vdfs_mkdir",
         ]
     );
 }

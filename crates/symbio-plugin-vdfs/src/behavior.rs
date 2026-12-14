@@ -31,14 +31,20 @@ pub(crate) const FILE_CHANGE: &str = "file_change";
 
 /// 写族工具 → 动作。
 ///
-/// 名字住本插件（这四个工具就是本插件的实现细节）：改一个工具名只改这一行，
+/// 名字住本插件（这几个工具就是本插件的实现细节）：改一个工具名只改这一行，
 /// core / loop 一个字都不用动。
-fn op_of(tool: &str) -> Option<FileOp> {
+///
+/// `vdfs_write` 是**两个动作共用的一个入口**：`kind=dir` 建目录、缺省写文件。
+/// 因此这里必须看参数而不能只看名字——否则变更面板会把「新建目录」显示成
+/// 「改了文件」，同一件事两种呈现。
+fn op_of(tool: &str, args: &serde_json::Value) -> Option<FileOp> {
     match tool.trim().rsplit('/').next().unwrap_or_default() {
-        "vdfs_write" => Some(FileOp::Write),
+        "vdfs_write" => Some(match args.get("kind").and_then(|v| v.as_str()) {
+            Some("dir") => FileOp::Mkdir,
+            _ => FileOp::Write,
+        }),
         "vdfs_edit" => Some(FileOp::Edit),
         "vdfs_delete" => Some(FileOp::Delete),
-        "vdfs_mkdir" => Some(FileOp::Mkdir),
         _ => None,
     }
 }
@@ -65,7 +71,7 @@ impl ToolBehavior for FileChange {
         if !input.success {
             return Vec::new();
         }
-        let Some(op) = op_of(&input.tool) else {
+        let Some(op) = op_of(&input.tool, &input.args) else {
             return Vec::new();
         };
         // 值取 [`FileOp::as_str`]：线格式只有一处定义（core 的枚举），插件不抄一份。

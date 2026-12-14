@@ -328,6 +328,7 @@ impl AgentPlugin {
                 // 智能体内部：三个虚拟子目录（会话存在性校验由 `agent_of` 承担）
                 let agent = self.agent_of(id).await?;
                 Ok(VdfsReply::list(internal_dirs(
+                    id,
                     super::super::workdir::workdir_of(&agent).is_some(),
                 )))
             }

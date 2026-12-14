@@ -810,10 +810,10 @@ mod words;
 // 未被本文件引用的项由编译器 `unused_imports` 兜底。
 pub(crate) use self::nodes::{
     agent_content, agent_node, agent_node_readonly, inbox_dir_node, inbox_item_node,
-    inbox_item_path, internal_dirs, message_node, message_of, message_path, message_text,
-    messages_dir_node, ordered, overlay_live, parse_agent_path, subtree_nodes,
+    inbox_item_path, internal_dirs, message_node, message_of, message_path, message_schema_node,
+    message_text, messages_dir_node, ordered, overlay_live, parse_agent_path, subtree_nodes,
     tool_archives_dir_node, transcript_window, trigger_declaration, window_params, AgentRuntime,
-    VdfsAgentPath,
+    VdfsAgentPath, MESSAGE_SCHEMA_DOC, SEG_MESSAGE_SCHEMA,
 };
 pub(crate) use self::words::{
     EXT_AGENT, EXT_MESSAGE, KIND_INBOX, KIND_MESSAGES, OUTCOME_ABORTED, OUTCOME_COMPLETED,

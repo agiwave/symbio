@@ -141,7 +141,6 @@ export const FACTORY_TOOLS = Object.freeze([
   'vdfs_search',
   'vdfs_write',
   'vdfs_delete',
-  'vdfs_mkdir',
   'web_search',
   PLATFORM_VARIANT_TOOL,
 ]);

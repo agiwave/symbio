@@ -331,11 +331,50 @@ fn inbox_item_node_reuses_message_shape() {
     assert_eq!(n.updated_at, Some(1_700_000_000_000));
 }
 
+/// 转写目录的 `children` 契约走**引用**，地址指向同目录下的 `_schema` 节点。
+///
+/// 判据是「模型照这个地址能不能读到契约」：`$ref` 必须是**完整 VDFS 地址**
+/// （含挂载根），而不是子树相对路径——模型拿相对路径无法自己拼出可读地址。
+#[test]
+fn messages_dir_points_its_children_contract_at_the_schema_node() {
+    let node = messages_dir_node("abc");
+    let contract = node.contract.as_deref().expect("转写目录要带契约");
+    let face = contract.children.as_ref().expect("要有子节点面");
+    let symbio_platform::kernel::vdfs::ContractFace::Ref(r) = face else {
+        panic!("消息形状有十来个字段，必须走引用而不是内联：{face:?}");
+    };
+    assert_eq!(
+        r.at,
+        format!(
+            "{}/{SEG_MESSAGES}/{SEG_MESSAGE_SCHEMA}",
+            crate::identity::agent_adr("abc")
+        ),
+        "引用必须是完整地址：模型拿相对路径拼不出可读的目标"
+    );
+    assert_eq!(r.bytes, Some(MESSAGE_SCHEMA_DOC.len()));
+    assert!(
+        contract.body.is_some(),
+        "正文面要给：模型要知道 vdfs_read 拿回来的是纯文本还是 JSON 视图"
+    );
+    // 目录自述（list 的一行说明来源）必须同时给出：光有契约，模型不知道该不该进。
+    assert!(node.description.is_some_and(|d| !d.is_empty()));
+}
+
+/// 契约文档节点：只读、hidden（文档不是消息），但按地址可达。
+#[test]
+fn message_schema_node_is_readonly_and_hidden() {
+    let n = message_schema_node();
+    assert_eq!(n.name, SEG_MESSAGE_SCHEMA);
+    assert!(n.access.read && !n.access.write, "契约是只读叶子");
+    assert!(n.hidden, "它不进转写列表——那是消息的清单");
+    assert!(!n.is_dir(), "是文档，不是目录");
+}
+
 /// 智能体内部的虚拟子目录：转写列表、收件箱、定义 / 状态页、子智能体恒在，
 /// 工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
 #[test]
 fn vdfs_internal_dirs_conditional() {
-    let without = internal_dirs(false);
+    let without = internal_dirs("abc", false);
     assert_eq!(without.len(), 5);
     assert_eq!(without[0].name, SEG_MESSAGES, "转写列表恒在（会话的本体）");
     assert_eq!(
@@ -382,7 +421,7 @@ fn vdfs_internal_dirs_conditional() {
         "所有集合目录都是只读目录"
     );
 
-    let with = internal_dirs(true);
+    let with = internal_dirs("abc", true);
     assert_eq!(with.len(), 6);
     // 工作目录排在集合之前：进入下一级默认落在目录树，而不是空集合。
     assert_eq!(with[4].name, workdir::SEG_WORKDIR);

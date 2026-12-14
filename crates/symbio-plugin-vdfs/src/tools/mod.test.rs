@@ -28,7 +28,6 @@ fn mutating_tools_declare_approval_targets_and_effects() {
         ("vdfs_edit", "file_modify"),
         ("vdfs_write", "file_modify"),
         ("vdfs_delete", "file_delete"),
-        ("vdfs_mkdir", "file_modify"),
     ];
     for (meta, _, approval) in vdfs_tools(empty_fs()) {
         if let Some((_, effect)) = expected.iter().find(|(name, _)| *name == meta.name) {
@@ -63,7 +62,66 @@ fn tools_cover_all_ops() {
             "vdfs_search",
             "vdfs_write",
             "vdfs_delete",
-            "vdfs_mkdir",
         ]
     );
+}
+
+/// `vdfs_write` 的两个 kind：`dir` 建目录且拒绝正文，其余落文件。
+///
+/// 这是「mkdir 并入 write」之后**唯一的路径**：模型侧没有第二个建目录的工具了，
+/// 所以这两条判据必须钉在这里，不能只靠协议层（`vdfs.mkdir` 仍存在，但它不再是
+/// 模型能选的动作）。
+#[tokio::test]
+async fn write_kind_dir_creates_a_directory_and_refuses_a_body() {
+    use symbio_plugin_api::{
+        PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workdir = dir.path().to_string_lossy().to_string();
+    let spec = spec::SPECS
+        .iter()
+        .find(|s| s.name == "vdfs_write")
+        .expect("写工具在这张表里");
+    let call = spec.call;
+
+    let run = |args: Value| {
+        let fs = empty_fs();
+        let req = PluginSimpleRequest::new(None, None);
+        req.set(WORKDIR, workdir.clone());
+        let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
+        async move { call(fs, args, ctx).await }
+    };
+
+    // 1. kind=dir 真的建出目录，回执说清楚「创建」
+    let ok = run(serde_json::json!({ "path": "notes/today", "kind": "dir" }))
+        .await
+        .expect("建目录应成功");
+    assert_eq!(ok["created"], serde_json::json!(true));
+    assert!(
+        dir.path().join("notes/today").is_dir(),
+        "父目录也要一并建出"
+    );
+
+    // 2. 目录没有正文：带上 text 必须**明说拒绝**，不能静默丢弃
+    let err = run(serde_json::json!({ "path": "bad", "kind": "dir", "text": "x" }))
+        .await
+        .expect_err("目录不能带正文");
+    assert!(
+        err.to_string().contains("目录没有正文"),
+        "拒绝理由要指向语义而不是格式：{err}"
+    );
+    assert!(!dir.path().join("bad").exists(), "被拒的调用不该留下半成品");
+
+    // 3. 未知 kind 不许默认落成文件写
+    let err = run(serde_json::json!({ "path": "x", "kind": "socket", "text": "x" }))
+        .await
+        .expect_err("未知 kind 要报错");
+    assert!(err.to_string().contains("kind 只能是 file 或 dir"), "{err}");
+
+    // 4. 缺省 kind 仍是写文件（既有调用零改动）
+    let ok = run(serde_json::json!({ "path": "notes/a.md", "text": "# hi\n" }))
+        .await
+        .expect("写文件应成功");
+    assert_eq!(ok["created"], serde_json::json!(true));
+    assert!(dir.path().join("notes/a.md").is_file());
 }

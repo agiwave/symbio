@@ -124,7 +124,7 @@ impl VdfsTool {
 pub static SPECS: &[ToolSpec] = &[
     ToolSpec {
         name: "vdfs_stat",
-        description: "读取单个节点的元数据（名称/访问位/大小/更新时间/类型），不返回内容。",
+        description: "读取单个节点的元数据（名称/描述/访问位/大小/时间/类型），不返回正文。contract 是契约：children = 目录接受哪些子节点，body = 本目录内文件的正文结构；某面为 {\"$ref\":\"<地址>\"} 时用 vdfs_read 读它。",
         schema: || {
             serde_json::json!({
                 "type": "object",
@@ -187,58 +187,32 @@ pub static SPECS: &[ToolSpec] = &[
         },
     },
     ToolSpec {
-        name: "vdfs_mkdir",
-        description: "新建目录（父目录不存在时自动创建）。",
-        schema: || {
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": super::PATH_SHORT }
-                },
-                "required": ["path"]
-            })
-        },
-        examples: &["{\"path\":\"docs/notes\"}"],
-        risk: CapabilityRiskLevel::Medium,
-        behaviors: &[crate::behavior::FILE_CHANGE],
-        approval: Some(ApprovalSummary::targeted(
-            "创建目录",
-            ApprovalEffect::FILE_MODIFY,
-            "path",
-            "目标路径",
-        )),
-        call: |p, args, ctx| {
-            Box::pin(async move {
-                super::ensure_required(&args, "path")?;
-                let path = super::path_of(&args);
-                p.mkdir(&ctx, &path).await?;
-                Ok(serde_json::json!({
-                    "success": true,
-                    "path": path,
-                    "message": format!("已创建目录 {path}"),
-                }))
-            })
-        },
-    },
-    ToolSpec {
         name: "vdfs_write",
-        description: "写入（创建或覆盖）文件内容。父目录不存在时自动创建。写前应先用 vdfs_read 或 vdfs_stat 确认目标存在性与访问位；失败时返回的错误可能含字段级校验信息，请据其修正后重试。",
+        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。写前用 vdfs_stat 看 contract（children / body）并按它组织内容；报错可能含字段级校验信息，可据此修正。",
         schema: || {
             serde_json::json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": super::PATH_SHORT },
-                    "text": { "type": "string", "description": "文本内容（与 b64 二选一）" },
-                    "b64": { "type": "string", "description": "base64 内容（与 text 二选一）" }
+                    "kind": {
+                        "type": "string",
+                        "enum": ["file", "dir"],
+                        "description": "节点类型：file（缺省）写文件，dir 建目录"
+                    },
+                    "text": { "type": "string", "description": "文本内容（与 b64 二选一；kind=dir 时不可用）" },
+                    "b64": { "type": "string", "description": "base64 内容（与 text 二选一；kind=dir 时不可用）" }
                 },
                 "required": ["path"]
             })
         },
-        examples: &["{\"path\":\"notes.md\",\"text\":\"# 标题\\n\"}"],
+        examples: &[
+            "{\"path\":\"notes.md\",\"text\":\"# 标题\\n\"}",
+            "{\"path\":\"docs/notes\",\"kind\":\"dir\"}",
+        ],
         risk: CapabilityRiskLevel::Medium,
         behaviors: &[crate::behavior::FILE_CHANGE],
         approval: Some(ApprovalSummary::targeted(
-            "创建或覆盖文件",
+            "写入文件 / 创建目录",
             ApprovalEffect::FILE_MODIFY,
             "path",
             "目标路径",
@@ -247,6 +221,39 @@ pub static SPECS: &[ToolSpec] = &[
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
                 let path = super::path_of(&args);
+                // 节点类型是写操作的第一个属性：`put(节点)` 必须先知道放进去的是什么。
+                // 缺省 file 让既有调用零改动；dir 走 mkdir 动作——协议层保留这个动词
+                // （它仍是前端「新建文件夹」的入口），收敛的是**模型工具面**，不是协议面。
+                let kind = args
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("file");
+                if kind == "dir" {
+                    // 目录没有正文：带 text / b64 是把两种节点混了，明说而不是静默忽略
+                    // ——静默丢弃会让模型以为内容写进去了。
+                    let has_body = ["text", "b64"].iter().any(|k| {
+                        args.get(*k)
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|s| !s.is_empty())
+                    });
+                    if has_body {
+                        return Err(PluginError::ValidationError(
+                            "kind=dir 是建目录，不能带 text / b64：目录没有正文".to_string(),
+                        ));
+                    }
+                    p.mkdir(&ctx, &path).await?;
+                    return Ok(serde_json::json!({
+                        "success": true,
+                        "path": path,
+                        "created": true,
+                        "message": format!("已创建目录 {path}"),
+                    }));
+                }
+                if kind != "file" {
+                    return Err(PluginError::ValidationError(format!(
+                        "kind 只能是 file 或 dir：{kind}"
+                    )));
+                }
                 let content = super::content_of(&args)?;
                 let data = p.write(&ctx, &path, &content).await?;
                 let message = if data.created {

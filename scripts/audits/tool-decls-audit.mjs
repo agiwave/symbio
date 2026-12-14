@@ -73,7 +73,6 @@ const DEFAULT_BASELINE = [
   'vdfs_delete',
   'vdfs_edit',
   'vdfs_list',
-  'vdfs_mkdir',
   'vdfs_read',
   'vdfs_search',
   'vdfs_stat',

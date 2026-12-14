@@ -31,6 +31,18 @@ impl AgentPlugin {
         mid: Option<&str>,
         req: VdfsOp,
     ) -> VdfsResult<VdfsReply> {
+        // 契约文档：`<aid>/message/_schema` —— 一份**可读节点**，不是消息。
+        // 目录节点的 `children` 契约用 `$ref` 指向它（见 `messages_dir_node`）：
+        // 消息形状内联太贵，模型真要用的时候再读一次。
+        if mid == Some(SEG_MESSAGE_SCHEMA) {
+            return match req {
+                VdfsOp::Stat => Ok(VdfsReply::Stat(message_schema_node())),
+                VdfsOp::Read => Ok(VdfsReply::Read(VdfsContent::text(MESSAGE_SCHEMA_DOC))),
+                _ => Err(VdfsError::invalid(format!(
+                    "契约文档是只读叶子，不能这样操作：{path}"
+                ))),
+            };
+        }
         match req {
             VdfsOp::List => match mid {
                 // 转写列表：每一条消息是一个列表项，顺序由 `seq` 决定。
@@ -56,7 +68,7 @@ impl AgentPlugin {
                 // 只需存在性校验，不必取全量转写。
                 None => {
                     self.agent_of(id).await?;
-                    Ok(VdfsReply::Stat(messages_dir_node()))
+                    Ok(VdfsReply::Stat(messages_dir_node(id)))
                 }
                 Some(mid) => Ok(VdfsReply::Stat(message_node(message_of(
                     &self.transcript_of(id).await?,

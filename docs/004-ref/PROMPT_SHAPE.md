@@ -11,9 +11,9 @@
 
 | 请求 | 消息数 | 消息序列（role + 结构载体） | system 小节标签序列 | 工具数 |
 |---|---|---|---|---|
-| req0 | 2 | system → user | 【工作区记忆】  | 16 |
-| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 16 |
-| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 16 |
+| req0 | 2 | system → user | 【工作区记忆】  | 15 |
+| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 15 |
+| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 15 |
 
 ## 规模观测（**不进判据**：同一列里既有装配代码的字，也有负载的字）
 
@@ -22,9 +22,9 @@
 
 | 请求 | 消息数 | 消息序列 | system 小节标签 | 工具数 | 正文字节 | 工具 schema 字节 | 请求体总字节 |
 |---|---|---|---|---|---|---|---|
-| req0 | 2 | system → user | 【工作区记忆】  | 16 | 1191 | 12655 | 14082 |
-| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 16 | 1247 | 12655 | 14374 |
-| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 16 | 1681 | 12655 | 14875 |
+| req0 | 2 | system → user | 【工作区记忆】  | 15 | 1191 | 12917 | 14343 |
+| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 15 | 1247 | 12917 | 14635 |
+| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 15 | 1681 | 12917 | 15136 |
 
 ## 基线（判据本体）
 
@@ -66,7 +66,7 @@
         []
       ],
       "tools": {
-        "count": 16,
+        "count": 15,
         "names": [
           "post_message",
           "agent_run",
@@ -82,10 +82,9 @@
           "vdfs_search",
           "vdfs_write",
           "vdfs_delete",
-          "vdfs_mkdir",
           "web_search"
         ],
-        "schema_bytes": 12655
+        "schema_bytes": 12917
       }
     },
     {
@@ -135,7 +134,7 @@
         []
       ],
       "tools": {
-        "count": 16,
+        "count": 15,
         "names": [
           "post_message",
           "agent_run",
@@ -151,10 +150,9 @@
           "vdfs_search",
           "vdfs_write",
           "vdfs_delete",
-          "vdfs_mkdir",
           "web_search"
         ],
-        "schema_bytes": 12655
+        "schema_bytes": 12917
       }
     },
     {
@@ -222,7 +220,7 @@
         []
       ],
       "tools": {
-        "count": 16,
+        "count": 15,
         "names": [
           "post_message",
           "agent_run",
@@ -238,10 +236,9 @@
           "vdfs_search",
           "vdfs_write",
           "vdfs_delete",
-          "vdfs_mkdir",
           "web_search"
         ],
-        "schema_bytes": 12655
+        "schema_bytes": 12917
       }
     }
   ]

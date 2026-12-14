@@ -6,10 +6,14 @@ use symbio_plugin_api::effects::FileOp;
 use symbio_plugin_api::effects::{EffectInput, ToolBehavior};
 
 fn input(tool: &str, success: bool) -> EffectInput {
+    input_with(tool, serde_json::json!({ "path": "src/lib.rs" }), success)
+}
+
+fn input_with(tool: &str, args: serde_json::Value, success: bool) -> EffectInput {
     EffectInput {
         tool: tool.into(),
         call_id: "call-1".into(),
-        args: serde_json::json!({ "path": "src/lib.rs" }),
+        args,
         success,
         result: String::new(),
         why: String::new(),
@@ -17,16 +21,36 @@ fn input(tool: &str, success: bool) -> EffectInput {
     }
 }
 
-/// 写族四个工具各给一个动作，且**线格式与 core 的枚举同源**（不抄一份拼写）。
+/// 写族的三个工具名（含 `vdfs_write` 的两个 kind）各给一个动作，且**线格式与
+/// core 的枚举同源**（不抄一份拼写）。
+///
+/// `kind=dir` 必须落 `mkdir` 而不是 `write`：建目录与写文件是用户能分辨的两件事，
+/// 同一个工具入口不能把它们的呈现混成一种。
 #[test]
 fn write_family_maps_to_the_four_ops() {
-    for (tool, op) in [
-        ("vdfs_write", FileOp::Write),
-        ("vdfs_edit", FileOp::Edit),
-        ("vdfs_delete", FileOp::Delete),
-        ("vdfs_mkdir", FileOp::Mkdir),
+    for (tool, args, op) in [
+        (
+            "vdfs_write",
+            serde_json::json!({ "path": "a.md", "text": "x" }),
+            FileOp::Write,
+        ),
+        (
+            "vdfs_write",
+            serde_json::json!({ "path": "a", "kind": "dir" }),
+            FileOp::Mkdir,
+        ),
+        (
+            "vdfs_edit",
+            serde_json::json!({ "path": "a.md" }),
+            FileOp::Edit,
+        ),
+        (
+            "vdfs_delete",
+            serde_json::json!({ "path": "a.md" }),
+            FileOp::Delete,
+        ),
     ] {
-        let got = FileChange.annotate(&input(tool, true));
+        let got = FileChange.annotate(&input_with(tool, args, true));
         assert_eq!(got.len(), 1, "{tool} 要补一个字段");
         assert_eq!(got[0].0, "file_op");
         assert_eq!(got[0].1, serde_json::json!(op.as_str()));

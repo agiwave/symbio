@@ -23,6 +23,7 @@ use symbio_platform::kernel::vdfs::{
     VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_EXT_READING,
     VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
 };
+use symbio_plugin_api::{ContractFace, NodeContract};
 
 /// 会话的**运行态**——非持久化，随进程与当前请求变化。
 ///
@@ -372,20 +373,88 @@ fn cursor_id(before: &str) -> Option<&str> {
 // （agent 的子智能体转播桥也要用），不是本插件的私事。本模块继续按原名使用。
 use symbio_plugin_api::SEG_MESSAGES;
 
+/// 消息条目**契约文档**的路径段（`<aid>/message/_schema`）。
+///
+/// 约定段名：所有 provider 都用 `_schema` 放契约文档，模型因此有稳定预期
+/// （「读到 `$ref` 指向 `_schema`，就用 vdfs_read 打开它」）。
+pub(crate) const SEG_MESSAGE_SCHEMA: &str = "_schema";
+
+/// `<aid>/message/_schema` 的正文：消息条目的字段契约。
+///
+/// 字段与 [`message_node`] 实际写进条目的键**一一对应**——契约与实现对不上时，
+/// 模型会照着错的形状去读，而它无从自查。
+pub(crate) const MESSAGE_SCHEMA_DOC: &str = r#"{
+  "type": "object",
+  "description": "转写中的一条消息（只读条目）。结构字段与 name/title 平铺在同一层；正文用 vdfs_read 取。",
+  "properties": {
+    "name": {"type": "string", "description": "条目 id，也是 <aid>/message/<name> 的末段"},
+    "title": {"type": "string", "description": "展示名（角色；工具调用带工具名）"},
+    "description": {"type": "string", "description": "正文摘要"},
+    "kind": {"type": "string", "description": "固定 file"},
+    "ext": {"type": "string", "description": "呈现渲染器键"},
+    "status": {"type": "string"},
+    "updated_at": {"type": "integer", "description": "时间戳（秒或毫秒）"},
+    "type": {"type": "string", "description": "消息类型：text / reasoning / user_prompt / tool_call 等"},
+    "tool_name": {"type": ["string", "null"], "description": "工具调用节点的工具名"},
+    "parent_id": {"type": ["string", "null"]},
+    "tool_call_id": {"type": ["string", "null"]},
+    "seq": {"type": "integer", "description": "事实序号，列表即按它排序"},
+    "error": {"type": ["string", "null"]},
+    "principal": {"type": ["string", "null"], "description": "谁说的（主体地址）"},
+    "actions": {"type": "array", "description": "条目上的动作"},
+    "meta": {"type": ["object", "null"]}
+  },
+  "note": "消息由对话流程产生，不能直接写入：写转写会被拒。"
+}"#;
+
 /// 转写列表的**展示名**（`title`）。**只影响 UI**，不参与寻址。
 pub(crate) const TITLE_MESSAGES: &str = "消息";
 
 /// 转写区段的图标图元（后端自述，前端零字典）。
 const ICON_MESSAGES: &str = r#"<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>"#;
 
+/// 契约文档节点（`<aid>/message/_schema`）。
+///
+/// 只读叶子，`hidden`：它是**文档**不是消息，不该出现在转写列表里；但它必须
+/// 按地址可达——`children` 契约的 `$ref` 指着它，模型读契约就是读它。
+pub(crate) fn message_schema_node() -> VdfsNode {
+    let mut n = VdfsNode::file(SEG_MESSAGE_SCHEMA, "字段契约", VdfsAccess::READ)
+        .with_ext("json")
+        .with_description("消息条目的字段契约（JSON Schema 文本，只读）");
+    n.hidden = true;
+    n
+}
+
 /// 转写列表目录节点（`list` 与 `stat` 共用同一份形状）。
 ///
 /// `name` = 路径段（[`SEG_MESSAGES`]，ASCII）、`title` = 展示名（[`TITLE_MESSAGES`]）。
 /// `kind` 承担对外标识：消费者按它发现这一段，不必把段名写进自己的地址模板
 /// （见 `packages/ui/src/services/adrScheme.ts::resolveMessagesSeg`）。
-pub(crate) fn messages_dir_node() -> VdfsNode {
-    let mut node =
-        VdfsNode::dir(SEG_MESSAGES, TITLE_MESSAGES, VdfsAccess::LIST).with_icon(ICON_MESSAGES);
+pub(crate) fn messages_dir_node(agent_id: &str) -> VdfsNode {
+    let mut node = VdfsNode::dir(SEG_MESSAGES, TITLE_MESSAGES, VdfsAccess::LIST)
+        .with_icon(ICON_MESSAGES)
+        .with_description(
+            "本会话的转写：一条消息一个条目，按时间序；正文用 vdfs_read 取，结构字段与条目平铺",
+        )
+        // 子节点契约走**引用**而不是内联：消息形状有十来个字段，内联会给每一次
+        // `vdfs_stat` 都加上近 1 KB，而模型多数时候并不需要它。地址指向同目录下的
+        // `_schema` 节点（hidden：是文档不是消息），需要时一次 `vdfs_read` 取回。
+        .with_contract(Some(
+            NodeContract::new()
+                .with_children(ContractFace::reference(
+                    format!(
+                        "{}/{SEG_MESSAGES}/{SEG_MESSAGE_SCHEMA}",
+                        crate::identity::agent_adr(agent_id)
+                    ),
+                    MESSAGE_SCHEMA_DOC.len(),
+                ))
+                // 正文面内联：它只有一句话（文本类给纯文本，组合节点给 JSON 视图），
+                // 引用的往返成本比正文本身还高。
+                .with_body(ContractFace::inline(serde_json::json!({
+                    "type": "string",
+                    "description": "条目正文：文本类是纯文本；工具调用与回合节点是 JSON 视图（完整结构）"
+                }))),
+        ));
     node.kind = KIND_MESSAGES.to_string();
     // **不进导航**：转写已经在会话正文里显示，左栏再列一段「消息」是同一份数据的
     // 第二个入口。`hidden` 只影响清单（导航），按 `<aid>/message` 的寻址照常，
@@ -429,7 +498,9 @@ const ICON_INBOX: &str = r#"<path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 
 
 /// 收件箱目录节点（`list` 与 `stat` 共用同一份形状）
 pub(crate) fn inbox_dir_node() -> VdfsNode {
-    let mut node = VdfsNode::dir(SEG_INBOX, TITLE_INBOX, VdfsAccess::LIST).with_icon(ICON_INBOX);
+    let mut node = VdfsNode::dir(SEG_INBOX, TITLE_INBOX, VdfsAccess::LIST)
+        .with_icon(ICON_INBOX)
+        .with_description("待消费的用户消息队列：收到但还没进入本轮的消息，消费后才落成转写");
     node.kind = KIND_INBOX.to_string();
     // **不进导航**：收件箱是**内部机制**（待消费的用户消息队列，被消费才落库），
     // 不是用户要浏览的一份资源。隐藏只影响清单：写入 `<aid>/inbox/<iid>` 照常可入队，
@@ -512,12 +583,15 @@ pub(crate) fn definition_node() -> VdfsNode {
     });
     VdfsNode::file(SEG_DEFINITION, TITLE_DEFINITION, VdfsAccess::file(true))
         .with_ext(VDFS_EXT_FORM)
+        .with_description("基本信息页：名称与系统提示词（表单；改这里就是改这个会话的身份）")
         .with_schema(schema)
 }
 
 /// 状态页节点：只读读数面板。面板正文由 `vdfs.read` 现算，前端只排版。
 pub(crate) fn status_node() -> VdfsNode {
-    VdfsNode::file(SEG_STATUS, TITLE_STATUS, VdfsAccess::file(false)).with_ext(VDFS_EXT_READING)
+    VdfsNode::file(SEG_STATUS, TITLE_STATUS, VdfsAccess::file(false))
+        .with_ext(VDFS_EXT_READING)
+        .with_description("状态页：上下文水位与用量的只读读数")
 }
 
 /// 工具结果存档目录节点（`list` 与 `stat` 共用同一份形状）。
@@ -699,9 +773,9 @@ pub(crate) fn parse_agent_path(path: &str) -> VdfsResult<VdfsAgentPath<'_>> {
 /// [`inbox_dir_node`] / `workdir::sub_agents_dir_node` / `workdir::workdir_dir_node`）：
 /// 段名（ASCII，进地址）与展示名（中文，只进 UI）的配对因此与段本身同处，
 /// 新增一类集合只需在这里多一项，不必在两处同步改字符串。
-pub(crate) fn internal_dirs(has_workdir: bool) -> Vec<VdfsNode> {
+pub(crate) fn internal_dirs(agent_id: &str, has_workdir: bool) -> Vec<VdfsNode> {
     let mut out = vec![
-        messages_dir_node(),
+        messages_dir_node(agent_id),
         inbox_dir_node(),
         definition_node(),
         status_node(),

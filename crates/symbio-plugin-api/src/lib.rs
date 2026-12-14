@@ -110,9 +110,9 @@ pub use symbio_platform::kernel::present::{
 };
 pub use symbio_platform::kernel::vdfs::{
     vdfs_derive_ext, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
-    vdfs_resolve_path, AdrNewType, VdfsAccess, VdfsChange, VdfsContent, VdfsError, VdfsItem,
-    VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM, VDFS_EXT_ZIP,
-    VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_FAILED, VDFS_STATUS_NONE,
+    vdfs_resolve_path, AdrNewType, ContractFace, NodeContract, VdfsAccess, VdfsChange, VdfsContent,
+    VdfsError, VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM,
+    VDFS_EXT_ZIP, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_FAILED, VDFS_STATUS_NONE,
     VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
 };
 // ---- 契约层：Action 契约（一动作一模块）----

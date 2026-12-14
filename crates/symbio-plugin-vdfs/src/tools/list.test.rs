@@ -124,3 +124,53 @@ async fn ignore_glob_filters_before_the_count_is_reported() {
         data["message"]
     );
 }
+
+/// 条目回显**自述与契约面名**，但绝不内联契约正文。
+///
+/// 三层 token 策略的中间一层：`list` 是最热路径，只报「有这个面」；
+/// 契约正文由 `vdfs_stat` 给（内联或 `$ref`），模型真要用时再读。
+#[test]
+fn entries_carry_description_and_contract_faces_without_inlining() {
+    use symbio_plugin_api::{ContractFace, NodeContract, VdfsAccess};
+    let node = VdfsNode::dir("todo", "任务清单", VdfsAccess::LIST)
+        .with_description("本会话的任务清单：一条任务一个文件")
+        .with_contract(Some(
+            NodeContract::new()
+                .with_children(ContractFace::inline(json!({ "type": "object" })))
+                .with_body(ContractFace::reference("vap://agent/x/todo/_schema", 1234)),
+        ));
+    let e = entry_of(&node);
+    assert_eq!(
+        e["description"],
+        json!("本会话的任务清单：一条任务一个文件")
+    );
+    assert_eq!(e["contract"], json!(["children", "body"]));
+    let text = e.to_string();
+    assert!(
+        !text.contains("$ref"),
+        "list 不内联契约，哪怕它是引用：{text}"
+    );
+    assert!(!text.contains("1234"), "体积数字也只属 stat 那一层：{text}");
+}
+
+/// 说明压成一行并截断：换行会让「一行一个条目」的结构在读的时候散架。
+#[test]
+fn a_multiline_description_is_flattened_and_clipped() {
+    use symbio_plugin_api::VdfsAccess;
+    let long = format!("第一行\n第二行 {}", "长".repeat(200));
+    let node = VdfsNode::dir("d", "d", VdfsAccess::LIST).with_description(long);
+    let e = entry_of(&node);
+    let d = e["description"].as_str().expect("要有说明");
+    assert!(!d.contains('\n'), "换行必须压平");
+    assert!(d.chars().count() <= DESC_MAX_CHARS + 1, "超长要截断：{d}");
+    assert!(d.ends_with('…'), "截断要留省略号：{d}");
+}
+
+/// 没有自述 / 没有契约的节点：两个键都不出现（不是空值）。
+#[test]
+fn a_plain_node_gains_no_empty_keys() {
+    use symbio_plugin_api::VdfsAccess;
+    let e = entry_of(&VdfsNode::file("a.md", "a", VdfsAccess::READ));
+    assert!(e.get("description").is_none());
+    assert!(e.get("contract").is_none());
+}

@@ -71,7 +71,8 @@ pub fn sub_agents_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
         TITLE_SUB_AGENTS,
         symbio_platform::kernel::vdfs::VdfsAccess::LIST,
     )
-    .with_icon(ICON_SUB_AGENTS);
+    .with_icon(ICON_SUB_AGENTS)
+    .with_description("子智能体清单：本会话派出的下代会话");
     n.kind = KIND_SUB_AGENTS.to_string();
     n
 }
@@ -88,7 +89,8 @@ pub fn workdir_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
         TITLE_WORKDIR,
         symbio_platform::kernel::vdfs::VdfsAccess::LIST_TRAVERSE,
     )
-    .with_icon(ICON_DIRECTORY);
+    .with_icon(ICON_DIRECTORY)
+    .with_description("工作目录：本会话可读写的磁盘目录树（相对路径从这里起算）");
     n.kind = KIND_WORKDIR.to_string();
     n
 }

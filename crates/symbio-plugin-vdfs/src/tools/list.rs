@@ -17,10 +17,65 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityMeta, CapabilityRiskLevel, ExecEnv, PluginError,
-    PluginInvokeRequest, PortExecContext, PortExecutor, PortInput, PortOutcome,
+    PluginInvokeRequest, PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsNode,
 };
 
 const MAX_ENTRIES: usize = 2000;
+
+/// 条目**一行说明**的字符上限。
+///
+/// 80 是「一眼读完、不换行」的经验值：再长模型也会跳过，只是白付字节。
+/// 完整说明仍可通过 `vdfs_stat` 读到 `description`。
+const DESC_MAX_CHARS: usize = 80;
+
+/// 节点 → 列表条目（**只挑模型要看的字段**）。
+///
+/// 这一段是 list 的**呈现契约**，单独成函数是为了能直接喂一个构造好的节点去测：
+/// 走真实磁盘的用例只能造出「没有 description / contract」的物理节点，回显逻辑
+/// 在那里永远测不到。
+fn entry_of(n: &VdfsNode) -> Value {
+    let mut entry = json!({
+        "name": n.name,
+        "type": if n.is_dir() { "directory" } else { "file" },
+        "size": n.size.unwrap_or(0),
+        "modified": n.updated_at.unwrap_or(0),
+    });
+    // 一行说明：模型列一次目录就知道每一项是干什么的，不必逐项 stat 去猜。
+    // 截断是刻意的——这是**发现线索**，不是文档；要看全文用 vdfs_stat。
+    if let Some(desc) = n
+        .description
+        .as_deref()
+        .and_then(|d| one_line(d, DESC_MAX_CHARS))
+    {
+        entry["description"] = json!(desc);
+    }
+    // 契约**只报有哪几面**，绝不内联正文：list 是每次调用都会走的最热路径，
+    // 把最贵的东西放在这里，重复的字节会稀释模型对当前任务的注意力。
+    if let Some(contract) = n.contract.as_deref() {
+        let faces = contract.faces();
+        if !faces.is_empty() {
+            entry["contract"] = json!(faces);
+        }
+    }
+    entry
+}
+
+/// 把说明压成一行并截断（超长补省略号）。
+///
+/// 压平换行是必需的一步：目录说明常写成多行小段，原样带进列表会让「一行一个
+/// 条目」的结构在读的时候散架。
+fn one_line(text: &str, max_chars: usize) -> Option<String> {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_empty() {
+        return None;
+    }
+    let total = flat.chars().count();
+    let mut out: String = flat.chars().take(max_chars).collect();
+    if total > max_chars {
+        out.push('…');
+    }
+    Some(out)
+}
 
 /// 列目录工具（工具端口执行体）
 pub struct ListTool {
@@ -35,7 +90,7 @@ impl ListTool {
     pub fn meta(&self) -> CapabilityMeta {
         tool(
             "vdfs_list",
-            "列出目录下的直接子项（文件与子目录）。每项返回 name / type（directory|file）/ size / modified；支持 ignore 按名称 glob 过滤（如 ['*.tmp','node_modules']）。系统资源类别挂接在虚拟目录 'vap://' 下——列 'vap://' 可枚举当前可访问的全部类别（如 plugin_manager/agent 等），列 'vap://<类别>/...' 深入具体资源。",
+            "列出目录下的直接子项（文件与子目录）。每项返回 name / type（directory|file）/ size / modified，可能还带 description（一行说明）与 contract（本节点的契约面名，如 [\"children\",\"body\"]）——要看契约全文用 vdfs_stat。支持 ignore 按名称 glob 过滤（如 ['*.tmp','node_modules']）。系统资源类别挂接在虚拟目录 'vap://' 下——列 'vap://' 可枚举当前可访问的全部类别（如 plugin_manager/agent 等），列 'vap://<类别>/...' 深入具体资源。",
             json!({
                 "type": "object",
                 "properties": {
@@ -104,12 +159,7 @@ impl ListTool {
             if ignore_globs.iter().any(|g| g.matches(&n.name)) {
                 continue;
             }
-            entries.push(json!({
-                "name": n.name,
-                "type": if n.is_dir() { "directory" } else { "file" },
-                "size": n.size.unwrap_or(0),
-                "modified": n.updated_at.unwrap_or(0),
-            }));
+            entries.push(entry_of(n));
             if entries.len() >= MAX_ENTRIES {
                 break;
             }
