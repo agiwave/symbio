@@ -315,6 +315,37 @@ impl AgentPlugin {
         }
     }
 
+    /// 参与方集合（`participants`）：本插件根的**只读投影**。
+    ///
+    /// 它不是一个会话，也不进根清单：读者按地址直接取子项面。投影规则
+    /// （只列顶层、跳过归档、停用的不列）只在 [`crate::group::participants`]。
+    pub(super) async fn participants_at(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
+        match req {
+            VdfsOp::Stat => Ok(VdfsReply::Stat(VdfsNode::dir(
+                symbio_plugin_api::participant::SEG,
+                "群聊参与方",
+                VdfsAccess::LIST_TRAVERSE,
+            ))),
+            VdfsOp::List => {
+                let list = crate::group::participants(self, ctx)
+                    .await
+                    .map_err(plugin_error_as_vdfs)?;
+                Ok(VdfsReply::list(
+                    list.iter().map(|participant| participant.node()),
+                ))
+            }
+            VdfsOp::Read => Err(VdfsError::invalid("参与方集合没有正文，读它的子项")),
+            VdfsOp::Write { .. } | VdfsOp::Delete => Err(VdfsError::Forbidden(
+                "群聊参与方由会话清单投影，不能直接改写".to_string(),
+            )),
+            VdfsOp::Action { .. } => Err(VdfsError::NotImplemented),
+        }
+    }
+
     /// 会话本体（`<id>`）：清单里是**叶子**，被当目录访问时是**智能体内部**视图。
     pub(super) async fn agent_at(
         &self,

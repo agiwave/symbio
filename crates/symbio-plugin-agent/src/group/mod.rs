@@ -23,7 +23,6 @@ use symbio_plugin_api::{
 use tokio::sync::Mutex;
 
 pub(crate) mod chat_protocol;
-pub(crate) mod members;
 pub(crate) mod rooms;
 pub(crate) mod round;
 pub(crate) mod tool;
@@ -418,14 +417,14 @@ pub(crate) struct GroupRuntime {
     tasks: Mutex<HashMap<(String, String), tokio::task::JoinHandle<()>>>,
 }
 
-/// 本插件在群聊里的成员清单（`participants/list`）。
+/// 本插件在群聊里的成员清单（`<来源>/participants` 只读集合）。
 ///
 /// 每个顶层 Agent 会话都是一名可邀请成员；子 Agent 不直接出现在群聊成员表里，
 /// 它们由父 Agent 通过 `agent_run` 委托。
 pub(crate) async fn participants(
     plugin: &AgentPlugin,
     _ctx: &Arc<dyn PluginInvokeRequest>,
-) -> Result<Vec<Value>, PluginError> {
+) -> Result<Vec<symbio_plugin_api::participant::Participant>, PluginError> {
     let root = root_addr();
     let store = plugin.convergence.get_store().await?;
     let agents = store.list_agents_window(None, None).await?;
@@ -439,20 +438,23 @@ pub(crate) async fn participants(
         if !agent.enabled {
             continue;
         }
-        out.push(json!({
-            "principal": {
-                "principal_adr": member_adr(&agent.id),
-                "title": agent.name,
+        out.push(symbio_plugin_api::participant::Participant {
+            name: agent.id.clone(),
+            principal_adr: member_adr(&agent.id),
+            title: agent.name.clone(),
+            description: agent.description.clone(),
+            avatar_ref: None,
+            detail_ref: symbio_plugin_api::join_addr(
+                &root,
+                &format!("{PLUGIN_ID_AGENT}/{}", agent.id),
+            ),
+            source_plugin: PLUGIN_ID_AGENT.to_string(),
+            membership: symbio_plugin_api::participant::Membership {
+                auto_join: false,
+                required: false,
+                removable: true,
             },
-            "source_plugin": PLUGIN_ID_AGENT,
-            "description": agent.description,
-            "detail_ref": symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID_AGENT}/{}", agent.id)),
-            "membership": {
-                "auto_join": false,
-                "required": false,
-                "removable": true,
-            }
-        }));
+        });
     }
     Ok(out)
 }
@@ -954,12 +956,14 @@ fn build_prompt(
          连续发言也有上限（同一条消息之后最多 16 条），到顶后 post_message 会被拒绝。\
          如果人把一件多步任务交给你负责（例如“你来安排”“你盯着完成”），把自己当负责人：先拆成几步，\
          按顺序一次派一件事给最合适的成员，收到回执再派下一步；卡住或需要决策时告诉人，不要自己重复同一件事。\
-         人明确要求多个角色（例如开发者、测试员）时，先逐项核对角色是否都已落实：邀请或创建任何成员之前先调用 chat_members 的 list；\
-         候选中有职责匹配的已有智能体就优先 invite，确实缺少该角色时才 create_and_invite。每个角色只落实一次，\
+         人明确要求多个角色（例如开发者、测试员）时，先逐项核对角色是否都已落实：邀请或创建任何成员之前先用 vdfs_read 读本房间地址，\
+         看 members（现有成员）与 participants（可加入候选，后端已排除现有成员）。候选中有职责匹配的已有智能体就优先邀请：\
+         用 vdfs_write 向 {room_adr}/members 写入正文 {{\"principal_adr\":\"<候选地址>\"}}；确实缺少该角色时才用 vdfs_write 新建会话（路径以新会话名结尾、create=true，\
+         正文写 title 与 metadata（description / instructions）），拿到完整 agent_adr 后再邀请它入群。每个角色只落实一次，\
          派活时按对方职责写清任务，不要把刚创建的测试员当成开发者，也不要把同一实现反复派给多人。\
          被点名接活时，这一轮就是把这件事做完：直接在工作目录里动手（写文件、跑命令），做完用 post_message 汇报；\
          群聊里的交接只走 post_message 的 mentions——不要另起私有子会话复制同样的活，那样结果不在房间里，也没人收到回执。\
-         chat_members 的 create_and_invite 必须写清 title、description、instructions；拿到完整 agent_adr 后再用 post_message 点名派活；\
+         新建会话必须写清 title、description、instructions（写进 vdfs_write 的正文 metadata）；拿到完整 agent_adr 后再用 post_message 点名派活；\
          不要重复创建职责相同的成员，也不要凭空编造成员地址。\
          同一个智能体可能同时参与多个群聊：每个群聊的消息分成独立轮次送达，
 \

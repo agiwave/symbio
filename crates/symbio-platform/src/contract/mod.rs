@@ -18,7 +18,7 @@ pub mod llm;
 pub mod merge_kernel;
 pub mod message_post;
 pub mod model_project_tools;
-pub mod participants_list;
+pub mod participant;
 pub mod plugin_registry;
 pub mod text;
 pub mod vdfs_delete;

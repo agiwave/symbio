@@ -152,6 +152,10 @@ VDFS 不是独立协议，也不是另一套地址。它是**任何 VAP 地址�
 `vdfs.export`。另有实现方自持的动作直接使用自己的 `ACTION_KEY`（如 `agent.stats`、
 `sandbox.grant`），落点仍是地址，不需要 VDFS 转译。
 
+**只读投影不造动作**：一份可列的投影（如来源插件根下的 `<根>/participants`）
+就是该地址的子项面，用 `vdfs.read` 读；不另定义动作键。没有这个子集合同义于
+「没有候选」，消费方不需要再分辨 `NotImplemented`。
+
 动作没有通用二次信封：动作名是请求标识，载荷直接进对应动作契约桶；回包统一为
 `action::Outcome { ok, message, data? }`，不在回包中回显动作名。
 

@@ -128,4 +128,13 @@ async fn write_kind_dir_creates_a_directory_and_refuses_a_body() {
         .expect("写文件应成功");
     assert_eq!(ok["created"], serde_json::json!(true));
     assert!(dir.path().join("notes/a.md").is_file());
+
+    // 5. `create` 是写意图位：带上它照常成功（物理层本来就地创建，凭据不报错）；
+    //    它的真实语义（就地创建 + 属主只收角色字段）由属主插件自持（见 agent 的会话创建）。
+    let ok =
+        run(serde_json::json!({ "path": "created/with-flag.txt", "text": "x", "create": true }))
+            .await
+            .expect("create=true 应成功");
+    assert_eq!(ok["created"], serde_json::json!(true));
+    assert!(dir.path().join("created/with-flag.txt").is_file());
 }

@@ -855,8 +855,8 @@ impl PluginManagerPlugin {
                     self.install(ctx, req.content).await
                 }
                 // 未实现的动作标识 = 「这里没有这个动词」，按惯例回 NotImplemented
-                // （与 skill 的根兜底同款）。跨插件的可选动作（如 chat 的
-                // `participants.list` 发现）据此静默跳过——此前这里回验证失败，
+                // （与 skill 的根兜底同款）。跨插件的可选读（如没有 `participants`
+                // 子集合的来源）据此认定「没有候选」——此前这里回验证失败，
                 // chat 把「没实现」当故障刷 WARN。
                 _ => Err(VdfsError::NotImplemented.into()),
             };

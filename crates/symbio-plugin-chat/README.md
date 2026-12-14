@@ -40,7 +40,7 @@ impl: done
 
 ## 参与方接入
 
-插件经父容器提供 `participants/list`，返回 `principal`、`source_plugin`、`detail_ref` 和成员策略。`principal` 只有身份呈现字段，不包含类型。`detail_ref` 是成员详情页的唯一地址来源。
+来源插件在根下投影一个只读子集合 `<根>/participants`（如 `vap://agent/participants`、`vap://profile/participants`）。chat 对每个来源发标准 `vdfs.read` 取子项，节点属性带 `principal_adr`、`source_plugin`、`detail_ref` 和成员策略；字段映射的唯一 owner 是契约模块 `participant`。没有这个子集合的来源没有候选，静默跳过。
 
 每条消息提交后，房间内各来源插件收到 `notify`。通知只携带 `room_adr`，成员通过房间地址上的 owner 动作读取历史并决定是否行动。通知异步且有界，单个来源故障或挂起不会阻塞消息提交；参与方发现也逐来源隔离。
 

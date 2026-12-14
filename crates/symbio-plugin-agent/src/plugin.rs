@@ -543,13 +543,9 @@ impl Plugin for AgentPlugin {
             let tool = super::group::tool::PostMessageTool::new(Arc::downgrade(&self), rooms);
             let meta = tool.meta();
             symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(tool)).await;
-            // 成员管理是**房间里的**操作：没有当前房间就没有对象，只在群聊轮出现。
-            if ctx.get(super::group::round::CHAT_ROOM_ADR).is_some() {
-                let members = super::group::members::ChatMembersTool::new(Arc::downgrade(&self));
-                let meta = members.meta();
-                symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(members))
-                    .await;
-            }
+            // 房间成员不再有专用工具：看成员 / 候选走 `vdfs_read` 房间地址，邀请走
+            // `vdfs_write` 到 `{房间}/members`，新建角色走 `vdfs_write` 具名地址（`create`）。
+            // 这三件事都是既有标准动作（房间成员是房间地址的一面，见 chat_protocol 模块头）。
         }
         // 选项收集：会话作为选项宿主贡献「自有选项」（工作目录 / 风险等级 /
         // 运行模式）。与其它插件同构——命中 available_options 时才注册，

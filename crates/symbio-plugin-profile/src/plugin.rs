@@ -28,34 +28,7 @@ struct Profile {
     avatar_ext: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Participant {
-    principal: Principal,
-    source_plugin: String,
-    description: String,
-    detail_ref: String,
-    membership: Membership,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Principal {
-    principal_adr: String,
-    title: String,
-    /// 头像地址；**没设置头像时为 `None`**
-    ///
-    /// 不能无条件给地址：前端拿到地址就会去读，读到「尚未设置头像」就是一次
-    /// 必然失败的请求（控制台里满屏 400）。「有没有头像」只有 provider 知道，
-    /// 所以由这里如实回答。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    avatar_ref: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Membership {
-    auto_join: bool,
-    required: bool,
-    removable: bool,
-}
+use symbio_plugin_api::participant::{Membership, Participant};
 
 pub struct ProfilePlugin {
     dir: PluginDir,
@@ -128,18 +101,21 @@ impl ProfilePlugin {
         let profile = self.load().await.map_err(PluginError::InternalError)?;
         let root = root_addr();
         Ok(Participant {
-            principal: Principal {
-                principal_adr: symbio_plugin_api::PRINCIPAL_USER.to_string(),
-                title: profile.name,
-                avatar_ref: (!profile.avatar_ext.trim().is_empty()).then(|| {
-                    symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID}/me/avatar"))
-                }),
-            },
-            source_plugin: PLUGIN_ID.to_string(),
+            name: "me".to_string(),
+            principal_adr: symbio_plugin_api::PRINCIPAL_USER.to_string(),
+            title: profile.name,
             description: profile.bio,
+            // 头像地址；**没设置头像时为 `None`**
+            //
+            // 不能无条件给地址：前端拿到地址就会去读，读到「尚未设置头像」就是一次
+            // 必然失败的请求（控制台里满屏 400）。「有没有头像」只有 provider 知道，
+            // 所以由这里如实回答。
+            avatar_ref: (!profile.avatar_ext.trim().is_empty())
+                .then(|| symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID}/me/avatar"))),
             // 资料条目本身就是表单资源：`me` 即详情地址（`me/profile.json` 仍可读，
             // 但那是兼容形态，UI 打开父目录 + 选中 `me` 才落在表单上）。
             detail_ref: symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID}/me")),
+            source_plugin: PLUGIN_ID.to_string(),
             membership: Membership {
                 auto_join: true,
                 required: true,
@@ -210,16 +186,17 @@ impl ProfilePlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.trim_matches('/');
         match ctx.payload_key().as_deref() {
-            // 跨插件动作：成员发现。地址是本插件根，动词在动作标识上——和资源动作
-            // 一样走这张表，不再在 route 入口按名字先分流。
-            Some(symbio_plugin_api::participants_list::ACTION_KEY) => {
-                respond(&vec![self.participant(ctx).await?])
-            }
             // 读一次给齐三面。根是目录（只给 `children`），其余是叶子（只给 `body`）。
             Some(vdfs_read::Request::ACTION_KEY) => {
                 let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 let node = match path {
                     "" => VdfsNode::dir("", "我的", VdfsAccess::LIST_TRAVERSE),
+                    // 参与方是根的**只读投影**：chat 读它拿到「我」这名固定成员。
+                    symbio_plugin_api::participant::SEG => VdfsNode::dir(
+                        symbio_plugin_api::participant::SEG,
+                        "群聊参与方",
+                        VdfsAccess::LIST_TRAVERSE,
+                    ),
                     "me" => profile_node(),
                     "me/profile.json" => {
                         let mut node =
@@ -236,14 +213,18 @@ impl ProfilePlugin {
                 let caps = node.access;
                 let mut out = vdfs_read::Response::at(path, node);
                 if req.wants(vdfs_read::Face::Children, caps) {
-                    // 只有根是导航结构：「我的」= 一张资料表，条目本身是表单资源，
-                    // 点一下就能改，不必先进入目录再点 `profile.json`。
+                    // 只有根和参与方集合是导航结构：「我的」= 一张资料表，条目本身
+                    // 是表单资源，点一下就能改，不必先进入目录再点 `profile.json`。
                     //
                     // `me` 是**文件**节点（表单），访问位里没有 `l`，所以它不给子项面
                     // ——它的旧子地址（`me/profile.json` / `me/avatar`）是兼容别名，
                     // 按地址仍可达，但不作为导航结构出现。
-                    out.children =
-                        Some(vdfs_read::Children::of(vec![VdfsItem::new(profile_node())]));
+                    let children = if path == symbio_plugin_api::participant::SEG {
+                        vec![VdfsItem::new(self.participant(ctx).await?.node())]
+                    } else {
+                        vec![VdfsItem::new(profile_node())]
+                    };
+                    out.children = Some(vdfs_read::Children::of(children));
                 }
                 if req.wants(vdfs_read::Face::Body, caps) {
                     out.body = Some(vdfs_read::Body::of(match path {
@@ -356,9 +337,8 @@ impl Plugin for ProfilePlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
         // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数）——
-        // 本插件地址面的动作（`vdfs.*`，含头像的标准写）与跨插件动作
-        // （`participants.list`）都在同一张表里；未知动作在那里报 `Unknown`,
-        // 不在这里用路径前缀猜。
+        // 本插件地址面的动作（`vdfs.*`，含头像的标准写）都在同一张表里；
+        // 未知动作在那里报 `Unknown`，不在这里用路径前缀猜。
         if ctx.payload_key().is_some() {
             return self.handle_actions(path, &ctx).await;
         }

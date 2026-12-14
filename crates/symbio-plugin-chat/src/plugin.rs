@@ -132,41 +132,70 @@ impl ChatPlugin {
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
         let mut participants = Vec::new();
         for source in self.source_names(ctx).await? {
-            // 参与方清单是**动作调用**：来源插件按动作标识应答，地址不再承载动词。
-            let call = ctx.fork();
-            call.clear_action();
-            call.set_payload(symbio_plugin_api::participants_list::ACTION_KEY)
-                .map_err(plugin_error_as_vdfs)?;
-            match router.clone().route(source.clone(), call).await {
-                Ok(response) => match response.get::<Vec<ParticipantDescriptor>>() {
-                    Ok(mut found) => {
-                        found.retain(|participant| {
-                            let adr = participant.principal.principal_adr.trim();
-                            let valid = symbio_plugin_api::principal::Principal::try_from_adr(adr)
-                                .is_some();
-                            if !valid {
-                                symbio_plugin_api::plugin_warn!(
-                                    "chat",
-                                    "忽略 {source} 返回的非法主体地址：{adr}"
-                                );
-                            }
-                            valid
-                        });
-                        participants.append(&mut found);
+            // 参与方是来源插件的**只读子集合**（`<来源>/participants`）：
+            // 一次标准 `vdfs.read` 取子项面，不再发专用动作。
+            let addr = symbio_plugin_api::join_addr(
+                symbio_plugin_api::VAP_SCHEME,
+                &format!("{source}/{}", symbio_plugin_api::participant::SEG),
+            );
+            let response =
+                match action_call(&router, &addr, vdfs_read::Request::children_only(), ctx).await {
+                    Ok(response) => response,
+                    // 「没有这个子集合」就是没有候选（可选语义天然成立）：
+                    // NotFound / NotImplemented 都静默跳过，不把「没实现」报成「收集失败」。
+                    Err(PluginError::NotFound(_) | PluginError::NotImplemented) => continue,
+                    Err(error) => {
+                        symbio_plugin_api::plugin_warn!(
+                            "chat",
+                            "收集 {source} 参与方失败：{error}"
+                        );
+                        continue;
                     }
-                    Err(error) => symbio_plugin_api::plugin_warn!(
+                };
+            let items = match symbio_plugin_api::vdfs_list_items(response) {
+                Ok(items) => items,
+                Err(error) => {
+                    symbio_plugin_api::plugin_warn!(
                         "chat",
                         "解析 {source} 参与方清单失败：{error}"
-                    ),
-                },
-                // `participants.list` 是**可选动作**：NotFound / NotImplemented 都是
-                // 「这里没有这个动词」的诚实回答，静默跳过。此前只跳 NotFound，
-                // 未实现该动作的来源（skill / sandbox / plugin_manager）每次读群聊
-                // 都刷一条「收集参与方失败」WARN——把「没实现」报成了「收集失败」。
-                Err(PluginError::NotFound(_) | PluginError::NotImplemented) => {}
-                Err(error) => {
-                    symbio_plugin_api::plugin_warn!("chat", "收集 {source} 参与方失败：{error}")
+                    );
+                    continue;
                 }
+            };
+            for item in items {
+                let Some(participant) =
+                    symbio_plugin_api::participant::Participant::from_item(&item)
+                else {
+                    symbio_plugin_api::plugin_warn!(
+                        "chat",
+                        "忽略 {source} 返回的缺主体地址的参与方节点：{}",
+                        item.node.name
+                    );
+                    continue;
+                };
+                let adr = participant.principal_adr.trim();
+                if symbio_plugin_api::principal::Principal::try_from_adr(adr).is_none() {
+                    symbio_plugin_api::plugin_warn!(
+                        "chat",
+                        "忽略 {source} 返回的非法主体地址：{adr}"
+                    );
+                    continue;
+                }
+                participants.push(ParticipantDescriptor {
+                    principal: PrincipalRef {
+                        principal_adr: participant.principal_adr,
+                        title: Some(participant.title).filter(|title| !title.is_empty()),
+                        avatar_ref: participant.avatar_ref,
+                    },
+                    source_plugin: source.clone(),
+                    description: participant.description,
+                    detail_ref: participant.detail_ref,
+                    membership: Membership {
+                        auto_join: participant.membership.auto_join,
+                        required: participant.membership.required,
+                        removable: participant.membership.removable,
+                    },
+                });
             }
         }
         participants.sort_by(|a, b| {

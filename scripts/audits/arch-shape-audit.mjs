@@ -326,12 +326,18 @@ const VOCAB_BASELINE = process.env.VOCAB_BASELINE
 // `chat_watermark_write` 的 2 格随专用动作退役（水位 = 直接读写成员状态资源）。
 // 2026-12-09（树形展开归调用层）：637 → 635，`vdfs_tree::Request`（depth / limit）随
 // 非原子动作退役——它只是逐层 `vdfs.list` 的组合，归调用方自己做。
+// 2026-12-14（参与方归地址面）：635 → 637，`participant::Participant`（8 格）与
+// `participant::Membership`（3 格）进入契约层，替换 `participants.list` 动作载荷与
+// chat / profile 两份私有同形结构（净 +11，同时清掉 9 格存量余量）。
+// core-shape-allow structFields:  参与方节点形状收进契约层是「谁 / 叫什么 / 怎么写 /
+// 成员策略」的最小映射：生产方（agent / profile）与消费方（chat）共用同一份，
+// 不再各写一份同形结构；字段全部是通用身份与策略，无业务词、无插件 id。
 const DATA_BASELINE = process.env.CORE_DATA_BASELINE
   ? (() => {
       const [structFields, enumVariants] = process.env.CORE_DATA_BASELINE.split(':').map((n) => Number(n))
       return { structFields, enumVariants }
     })()
-  : { structFields: 635, enumVariants: 249 }
+  : { structFields: 637, enumVariants: 249 }
 
 const CELL_LABEL = {
   traits: '`pub trait` 数（接缝数）',

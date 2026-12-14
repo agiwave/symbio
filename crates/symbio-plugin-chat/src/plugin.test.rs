@@ -46,6 +46,33 @@ const AGENT_OPTIONAL: &str = symbio_platform::vap_addr!("agent/optional");
 const AGENT_PEER: &str = symbio_platform::vap_addr!("agent/peer");
 const AGENT_OUTSIDER: &str = symbio_platform::vap_addr!("agent/outsider");
 
+/// 测试用参与方描述 → 来源插件集合里的节点（形状 owner 在契约层）。
+fn participant_node(p: &ParticipantDescriptor) -> VdfsItem {
+    VdfsItem::new(
+        symbio_plugin_api::participant::Participant {
+            name: p
+                .principal
+                .principal_adr
+                .rsplit('/')
+                .next()
+                .unwrap_or("member")
+                .to_string(),
+            principal_adr: p.principal.principal_adr.clone(),
+            title: p.principal.title.clone().unwrap_or_default(),
+            description: p.description.clone(),
+            avatar_ref: p.principal.avatar_ref.clone(),
+            detail_ref: p.detail_ref.clone(),
+            source_plugin: p.source_plugin.clone(),
+            membership: symbio_plugin_api::participant::Membership {
+                auto_join: p.membership.auto_join,
+                required: p.membership.required,
+                removable: p.membership.removable,
+            },
+        }
+        .node(),
+    )
+}
+
 fn participant(adr: &str, auto_join: bool, required: bool) -> ParticipantDescriptor {
     ParticipantDescriptor {
         principal: PrincipalRef {
@@ -180,8 +207,24 @@ impl Plugin for FakeRouter {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 容器根的读（`source_names` 经 `action_call` 发起）：回答资源清单
+        // 参与方是来源插件的只读子集合：一次标准 `vdfs.read`（子项面）。
         if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
+            if let Some(source) = path.strip_suffix("/participants") {
+                let source = source.trim_start_matches(symbio_plugin_api::VAP_SCHEME);
+                return match source {
+                    "broken" => Err(PluginError::InternalError("发现故障".into())),
+                    // 没这个子集合：NotFound / NotImplemented 都是「没有候选」，静默跳过
+                    "silent" => Err(PluginError::NotImplemented),
+                    _ => respond(
+                        &self
+                            .participants
+                            .iter()
+                            .map(participant_node)
+                            .collect::<Vec<_>>(),
+                    ),
+                };
+            }
+            // 容器根的读（`source_names` 经 `action_call` 发起）：回答资源清单
             return respond(&vec![
                 VdfsItem::new(VdfsNode::dir(
                     "broken",
@@ -195,16 +238,6 @@ impl Plugin for FakeRouter {
                 )),
                 VdfsItem::new(VdfsNode::dir("profile", "我的", VdfsAccess::LIST_TRAVERSE)),
             ]);
-        }
-        // 参与方清单是动作调用：地址是来源插件名，动词在动作标识上。
-        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::participants_list::ACTION_KEY) {
-            return match path.as_str() {
-                "broken" => Err(PluginError::InternalError("发现故障".into())),
-                // 可选动作没实现：诚实的「这里没有这个动词」，发现应静默跳过
-                "silent" => Err(PluginError::NotImplemented),
-                "profile" => Ok(PluginPayload::new(&self.participants)),
-                _ => Ok(PluginPayload::new(&json!({ "ok": true }))),
-            };
         }
         Ok(PluginPayload::new(&json!({ "ok": true })))
     }
@@ -1624,8 +1657,8 @@ async fn room_read_survives_a_broken_participant_source() {
     assert!(value["participants"].as_array().is_some(), "降级为空候选");
 }
 
-/// 未实现 `participants.list` 的来源（NotImplemented）静默跳过：发现不因此整条
-/// 失败，其它来源的参与方照常给出——「没实现」不是「收集故障」。
+/// 没有 `participants` 子集合的来源（NotImplemented）静默跳过：发现不因此整条
+/// 失败，其它来源的参与方照常给出——「没这个集合」不是「收集故障」。
 #[tokio::test]
 async fn discovery_skips_sources_that_dont_implement_the_action() {
     let dir = TestDir::new();

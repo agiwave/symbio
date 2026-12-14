@@ -163,7 +163,7 @@ pub static SPECS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "vdfs_write",
-        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。写前用 vdfs_read 的 node.contract 看 children / body 并按它组织内容（contract 某面是 {\"$ref\":\"<地址>\"} 时先读那个地址）；报错可能含字段级校验信息，可据此修正。",
+        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。create=true 时目标不存在就地创建（缺省覆盖）。写前用 vdfs_read 的 node.contract 看 children / body 并按它组织内容（contract 某面是 {\"$ref\":\"<地址>\"} 时先读那个地址）；报错可能含字段级校验信息，可据此修正。",
         schema: || {
             serde_json::json!({
                 "type": "object",
@@ -175,7 +175,8 @@ pub static SPECS: &[ToolSpec] = &[
                         "description": "节点类型：file（缺省）写文件，dir 建目录"
                     },
                     "text": { "type": "string", "description": "文本内容（与 b64 二选一；kind=dir 时不可用）" },
-                    "b64": { "type": "string", "description": "base64 内容（与 text 二选一；kind=dir 时不可用）" }
+                    "b64": { "type": "string", "description": "base64 内容（与 text 二选一；kind=dir 时不可用）" },
+                    "create": { "type": "boolean", "description": "目标不存在时允许就地创建（缺省 false = 覆盖）" }
                 },
                 "required": ["path"]
             })
@@ -208,6 +209,7 @@ pub static SPECS: &[ToolSpec] = &[
                         "kind 只能是 file 或 dir：{kind}"
                     )));
                 }
+                let create = args.get("create").and_then(|v| v.as_bool()).unwrap_or(false);
                 let content = if kind == "dir" {
                     // 目录没有正文：带 text / b64 是把两种节点混了，明说而不是静默忽略
                     // ——静默丢弃会让模型以为内容写进去了。
@@ -223,9 +225,15 @@ pub static SPECS: &[ToolSpec] = &[
                     }
                     symbio_plugin_api::VdfsContent::dir()
                 } else {
-                    super::content_of(&args)?
+                    let mut content = super::content_of(&args)?;
+                    // `create` 是 write 契约的写意图位（目标不存在时怎么办）。具名资源
+                    // 的就地创建语义由 provider 自持（如 agent 的会话创建）。
+                    if create {
+                        content = content.with_create();
+                    }
+                    content
                 };
-                let data = p.write(&ctx, &path, &content).await?;
+                let data = p.write(&ctx, &path, &content, create).await?;
                 let message = if kind == "dir" {
                     format!("已创建目录 {path}")
                 } else if data.created {

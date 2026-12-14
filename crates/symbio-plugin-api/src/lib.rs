@@ -123,7 +123,7 @@ pub use symbio_platform::kernel::vdfs::{
 // 门面按模块转出，插件只认 `symbio_plugin_api::{action}::…` 这一种写法。
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
-    action, chat_notify, message_post, model_project_tools, participants_list, plugin_registry,
+    action, chat_notify, message_post, model_project_tools, participant, plugin_registry,
     vdfs_delete, vdfs_export, vdfs_import, vdfs_read, vdfs_test, vdfs_write,
 };
 pub use symbio_platform::kernel::{
@@ -156,7 +156,7 @@ pub use symbio_platform::sdk::event_bus::{EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
     VdfsCaller, AGENT_PRINCIPAL, MODE, MODEL_ADR, PRINCIPAL_MAIN, PRINCIPAL_SCHEDULER,
     PRINCIPAL_USER, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ADR, TOOL_CALL_ID, TOOL_NODE_ID,
-    TRACE_ID, VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR,
+    TOOL_VDFS_WRITE, TRACE_ID, VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR,
 };
 pub use symbio_platform::sdk::llm::round::{llm_emit_message, llm_removed_frame, llm_short_id};
 pub use symbio_platform::sdk::plugin::{

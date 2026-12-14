@@ -194,11 +194,11 @@ async fn workdir_reaches_the_physical_layer() {
     ));
 
     // 写入 / 建目录 / 删除走同一条物理通道
-    vdfs.write(&ctx, "sub/new.txt", &VdfsContent::text("x"))
+    vdfs.write(&ctx, "sub/new.txt", &VdfsContent::text("x"), false)
         .await
         .unwrap();
     assert!(dir.join("sub/new.txt").exists());
-    vdfs.write(&ctx, "empty-dir", &VdfsContent::dir())
+    vdfs.write(&ctx, "empty-dir", &VdfsContent::dir(), false)
         .await
         .unwrap();
     assert!(dir.join("empty-dir").is_dir());

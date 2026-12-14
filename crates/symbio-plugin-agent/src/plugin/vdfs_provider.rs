@@ -241,11 +241,6 @@ impl AgentPlugin {
             // 「stats/changes」由哪个插件处理（地址即路由，见 DE-012 / DE-005）。
             Some(actions::stats::ACTION_KEY) => return self.handle_stats(ctx.clone()).await,
             Some(actions::changes::ACTION_KEY) => return self.handle_changes(ctx.clone()).await,
-            Some(symbio_plugin_api::participants_list::ACTION_KEY) => {
-                return Ok(PluginPayload::new(
-                    &crate::group::participants(self, ctx).await?,
-                ));
-            }
             Some(symbio_plugin_api::chat_notify::ACTION_KEY) => {
                 let notice: symbio_plugin_api::chat_notify::Request = ctx.payload()?;
                 let plugin = self.clone();
@@ -312,6 +307,11 @@ impl AgentPlugin {
         // 配置文件优先：`PLUGIN.yml` 是文档，不是会话
         if path == PLUGIN_FILE {
             return self.plugin_file_at(ctx, path, req).await;
+        }
+        // 参与方是根的**只读投影集合**（`<挂载>/participants`），不是会话。
+        // 它不进入根清单（那是给人看的会话列表），按地址直接可达。
+        if path == symbio_plugin_api::participant::SEG {
+            return self.participants_at(ctx, req).await;
         }
         match parse_agent_path(path)? {
             VdfsAgentPath::Root => self.root_at(ctx, path, req).await,

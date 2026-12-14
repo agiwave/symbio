@@ -270,7 +270,15 @@ export const WHITELIST_BASELINE = 0
 // 「正文」。让每个插件各写一份形状判别，就是让 14 家 provider 各自解释同一个信封。
 // 准入：不提能力名（纯形状解析）∧ 消费方 ≥2 条能力（chat / memory / agent /
 // heartbeat / local / tool / plugin_manager）。转的是**解析口径**，不是新增可写路径。
-export const SDK_BASELINE = 110
+// 110 → 111（chat_members 作废，create 走 vdfs_write）：`TOOL_VDFS_WRITE` 入 SDK 面。
+// 「这次创建来自 LLM 工具面」与宿主内部的完整创建（子智能体登记，含沙箱 / 模型 /
+// 主体）不是同一权限，不能共用一个凭据：工具面只放行角色字段，属主 own 的完整创建
+// 仍用 `TRUSTED_VDFS_WRITE`（agent 内部直连平台键，不经门面）。消费方：vdfs（工具面
+// 设窄凭据）+ agent（属主守卫读凭据）两个插件；E-009 禁扩展层直连平台、HS-001 禁源码
+// `symbio_platform::`，门面是唯一合法通道。键本身不提能力名（中性机制词汇），过 §5.1 两条准入。
+// 清除条件：会话创建守卫改用与凭据无关的判定（如纯 `VdfsCaller` + 请求形状）时，
+// 该键随守卫一起从门面撤掉。
+export const SDK_BASELINE = 111
 
 /**
  * 契约层基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，

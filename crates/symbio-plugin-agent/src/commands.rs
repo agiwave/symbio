@@ -41,7 +41,7 @@ use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequest, PluginIn
 use symbio_plugin_api::clock_now_ms;
 
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsResult};
-use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
+use symbio_platform::sdk::keys::{TOOL_VDFS_WRITE, TRUSTED_VDFS_WRITE, WORKDIR};
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{plugin_error_as_vdfs, VdfsCaller, VDFS_CALLER};
 
@@ -63,7 +63,10 @@ impl AgentPlugin {
         let manager = caller == Some(VdfsCaller::Manager);
         let internal_create =
             caller == Some(VdfsCaller::Model) && ctx.get(TRUSTED_VDFS_WRITE).is_some();
-        if !manager && !internal_create {
+        // 工具面创建：模型的 `vdfs_write(create=true)`（如群聊里增补角色）。
+        // 它只能新建具名会话且只写角色字段（见下面的白名单），运行姿态仍由本域定。
+        let tool_create = caller == Some(VdfsCaller::Model) && ctx.get(TOOL_VDFS_WRITE).is_some();
+        if !manager && !internal_create && !tool_create {
             return Err(VdfsError::Forbidden(
                 "只有管理界面或会话内部编排可以写会话 metadata".into(),
             ));
@@ -96,7 +99,7 @@ impl AgentPlugin {
         };
         if !manager && (existing.is_some() || !content.create || named.is_none()) {
             return Err(VdfsError::Forbidden(
-                "会话内部创建凭据只能新建具名会话，不能覆盖或匿名创建".into(),
+                "会话创建凭据只能新建具名会话，不能覆盖或匿名创建".into(),
             ));
         }
 
@@ -132,6 +135,20 @@ impl AgentPlugin {
             // `created_via` 缺省填充。而 `merge_metadata_object` 服务的是
             // **覆盖**分支的浅合并语义。
             if let Some(incoming) = obj.get("metadata").and_then(Value::as_object) {
+                // 工具面创建只收**角色字段**：沙箱 / 模型 / 风险 / 主体 / 工作目录
+                // 这些姿态不属于「加一个角色」的语义，模型写进来就是提权。
+                if tool_create {
+                    const ROLE_KEYS: &[&str] = &["title", "description", "instructions"];
+                    if let Some(bad) = incoming
+                        .keys()
+                        .find(|key| !ROLE_KEYS.contains(&key.as_str()))
+                    {
+                        return Err(VdfsError::Forbidden(format!(
+                            "会话内部创建不能写会话 metadata 的其他键（{bad}）：\
+                             只能给 title / description / instructions"
+                        )));
+                    }
+                }
                 for (k, v) in incoming {
                     meta.insert(k.clone(), v.clone());
                 }
@@ -147,6 +164,26 @@ impl AgentPlugin {
             }
             meta.entry("created_via".to_string())
                 .or_insert_with(|| Value::String("vdfs".to_string()));
+            // 模型经工具面新建的会话（如群聊里增补角色）没有别的来源知道
+            // 「默认启用、自动回复、沿用当前工作目录」这三件事：它们是群聊成员的
+            // 运行前提，而模型只说得出 title / description / instructions。
+            // 缺省在这里补齐（显式写了就照写），不交给调用方各自记。
+            if tool_create {
+                meta.insert("enabled".to_string(), Value::Bool(true));
+                meta.insert("auto_reply".to_string(), Value::Bool(true));
+                if let Some(workdir) = ctx.get(WORKDIR).filter(|w| !w.trim().is_empty()) {
+                    meta.insert("workdir".to_string(), Value::String(workdir.to_string()));
+                }
+            } else if internal_create {
+                meta.entry("enabled".to_string())
+                    .or_insert(Value::Bool(true));
+                meta.entry("auto_reply".to_string())
+                    .or_insert(Value::Bool(true));
+                if let Some(workdir) = ctx.get(WORKDIR).filter(|w| !w.trim().is_empty()) {
+                    meta.entry("workdir".to_string())
+                        .or_insert_with(|| Value::String(workdir.to_string()));
+                }
+            }
             agent.metadata = Value::Object(meta);
             agent.updated_at = clock_now_ms();
             self.save_agent(&agent)

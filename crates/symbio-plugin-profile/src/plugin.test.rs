@@ -104,12 +104,29 @@ async fn upload(
 }
 
 fn participant_ctx() -> Arc<dyn PluginInvokeRequest> {
-    // 参与方清单是动作调用：地址是本插件根，动词在动作标识上（不再是路径尾段）。
+    // 参与方是根下的只读子集合：读它的子项面（标准 `vdfs.read`）。
     // 根地址是静态声明，不需要假根插件应答。
     let ctx = PluginSimpleRequest::new(None, None);
-    ctx.set_payload(symbio_plugin_api::participants_list::ACTION_KEY)
+    ctx.set_payload(vdfs_read::Request::children_only())
         .unwrap();
     Arc::new(ctx)
+}
+
+/// 读参与方集合 → 契约形状（走与 chat 同一条还原路径）。
+async fn participants_of(
+    plugin: &Arc<ProfilePlugin>,
+    ctx: Arc<dyn PluginInvokeRequest>,
+) -> Vec<Participant> {
+    let payload = plugin
+        .clone()
+        .route(symbio_plugin_api::participant::SEG.to_string(), ctx)
+        .await
+        .unwrap();
+    symbio_plugin_api::vdfs_list_items(payload)
+        .unwrap()
+        .iter()
+        .filter_map(Participant::from_item)
+        .collect()
 }
 
 #[tokio::test]
@@ -208,17 +225,13 @@ async fn participant_is_a_fixed_required_member_with_live_profile_data() {
     .await
     .unwrap();
 
-    let payload = plugin.clone().route(String::new(), ctx).await.unwrap();
-    let participants: Vec<Participant> = payload.get().unwrap();
+    let participants = participants_of(&plugin, ctx).await;
     assert_eq!(participants.len(), 1);
     let participant = &participants[0];
+    assert_eq!(participant.principal_adr, symbio_plugin_api::PRINCIPAL_USER);
+    assert_eq!(participant.title, "开发者");
     assert_eq!(
-        participant.principal.principal_adr,
-        symbio_plugin_api::PRINCIPAL_USER
-    );
-    assert_eq!(participant.principal.title, "开发者");
-    assert_eq!(
-        participant.principal.avatar_ref, None,
+        participant.avatar_ref, None,
         "没设置头像就不该给地址：前端拿到地址就会去读，那是一次必然失败的请求"
     );
     assert_eq!(participant.source_plugin, "profile");
@@ -243,14 +256,8 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
     let ctx = participant_ctx();
     let plugin = plugin_with(&dir);
 
-    let before: Vec<Participant> = plugin
-        .clone()
-        .route(String::new(), ctx.clone())
-        .await
-        .unwrap()
-        .get()
-        .unwrap();
-    assert_eq!(before[0].principal.avatar_ref, None);
+    let before = participants_of(&plugin, ctx.clone()).await;
+    assert_eq!(before[0].avatar_ref, None);
 
     let b64 = BASE64.encode(b"\x89PNG\r\n\x1a\nrest");
     vdfs(
@@ -264,14 +271,9 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
     .await
     .unwrap();
 
-    let after: Vec<Participant> = plugin
-        .route(String::new(), ctx)
-        .await
-        .unwrap()
-        .get()
-        .unwrap();
+    let after = participants_of(&plugin, ctx).await;
     assert_eq!(
-        after[0].principal.avatar_ref.as_deref(),
+        after[0].avatar_ref.as_deref(),
         Some(
             symbio_plugin_api::join_addr(&root_addr(), &format!("{PLUGIN_ID}/me/avatar")).as_str()
         )

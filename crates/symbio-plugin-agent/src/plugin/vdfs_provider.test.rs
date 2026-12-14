@@ -673,6 +673,100 @@ async fn named_create_uses_the_address_as_the_agent_id() {
     );
 }
 
+/// 参与方是根的只读投影集合（`participants`）：按地址可列，节点属性带主体与
+/// 成员策略；归档备份不列，集合本身不可写。
+#[tokio::test]
+async fn participants_collection_projects_live_agents_and_is_read_only() {
+    let (_dir, p) = fixture();
+    p.save_agent(&Agent::new("member-a")).await.unwrap();
+    let mut packed = Agent::new("member-packed");
+    packed.metadata["packed"] = serde_json::json!(true);
+    p.save_agent(&packed).await.unwrap();
+
+    let items = vdfs_dispatch(&p, &vctx(), "participants", Req::List)
+        .await
+        .unwrap()
+        .into_list()
+        .unwrap();
+    assert_eq!(items.len(), 1, "归档备份不进候选：{items:?}");
+    let node = &items[0].node;
+    assert_eq!(node.name, "member-a");
+    assert_eq!(
+        node.attributes["principal_adr"],
+        serde_json::json!(crate::identity::agent_adr("member-a"))
+    );
+    assert_eq!(node.attributes["source_plugin"], serde_json::json!("agent"));
+    assert_eq!(node.attributes["removable"], serde_json::json!(true));
+
+    let err = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "participants",
+        Req::Write {
+            content: VdfsContent::text("{}"),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+}
+
+/// 工具面创建（`TOOL_VDFS_WRITE`）只收角色字段：沙箱 / 模型等姿态键是提权，
+/// 必须被拒且不留会话；角色字段则照常落，启用 / 自动回复 / 工作目录由属主补齐。
+#[tokio::test]
+async fn tool_face_create_accepts_role_fields_only() {
+    let (_dir, p) = fixture();
+    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
+    ctx.set(VDFS_CALLER, VdfsCaller::Model);
+    ctx.set(symbio_platform::sdk::keys::TOOL_VDFS_WRITE, ());
+    ctx.set(
+        symbio_platform::sdk::keys::WORKDIR,
+        "/workspace/toolface".to_string(),
+    );
+
+    let err = vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-forged",
+        Req::Write {
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"sandbox_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("sandbox/none")
+            ))
+            .with_create(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    assert!(
+        p.agent_of("member-forged").await.is_err(),
+        "被拒的创建不得落盘"
+    );
+
+    vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-ok",
+        Req::Write {
+            content: VdfsContent::text(
+                r#"{"title":"测试员","metadata":{"description":"验证","instructions":"你是测试员"}}"#,
+            )
+            .with_create(),
+        },
+    )
+    .await
+    .unwrap();
+    let agent = p.agent_of("member-ok").await.unwrap();
+    assert_eq!(agent.metadata["title"], serde_json::json!("测试员"));
+    assert_eq!(agent.metadata["enabled"], serde_json::json!(true));
+    assert_eq!(agent.metadata["auto_reply"], serde_json::json!(true));
+    assert_eq!(
+        agent.metadata["workdir"],
+        serde_json::json!("/workspace/toolface")
+    );
+}
+
 /// 匿名新建每次都建立独立 Agent；同一工作目录可以有多名成员。
 #[tokio::test]
 async fn anonymous_create_does_not_reuse_a_workspace_agent() {

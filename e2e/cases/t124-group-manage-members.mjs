@@ -1,5 +1,6 @@
 import './_selfrun.mjs';
-// T124 群聊自主扩编：主控先 list、邀请已有 developer、创建 tester 入群；
+// T124 群聊自主扩编：主控先 vdfs_read 读房间（成员 + 候选）、vdfs_write 邀请已有
+// developer、再 vdfs_write 具名地址（create=true）创建 tester 并邀请入群；
 // 人再发第二条需求后，主控按运行时地址分别派活。新成员不回放加入前历史。
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -11,33 +12,57 @@ import {
 
 const LEAD = agentAdr('lead');
 const DEVELOPER = agentAdr('developer');
+// 新角色由模型自己起名（路径末段即会话 id），地址静态可知。
+const TESTER = agentAdr('tester');
 const SETUP = '先扩编：查看候选，邀请开发者，再创建一名测试员。';
 const DELIVERY = '现在让开发者实现，再让测试员验证，最后收尾。';
+
+// 房间地址在用例运行时才产生：场景里先用占位，建好房间后整份替换。
+const ROOM = '__ROOM__';
 
 export default defineCase('T124 群聊成员发现、邀请与创建', async () => {
   const llm = await new MockLlm([
     {
       id: 'lead-list', matchSystem: 'agent/lead（主控，你', match: SETUP, once: true,
-      toolCalls: [{ id: 'list-1', name: 'chat_members', arguments: { action: 'list' } }],
+      toolCalls: [{ id: 'list-1', name: 'vdfs_read', arguments: { path: ROOM } }],
     },
     {
       id: 'lead-invite-existing', matchSystem: 'agent/lead（主控，你',
       once: true, afterTool: true,
       toolCalls: [{
-        id: 'invite-1', name: 'chat_members',
-        arguments: { action: 'invite', principal_adr: DEVELOPER },
+        id: 'invite-1', name: 'vdfs_write',
+        arguments: {
+          path: `${ROOM}/members`,
+          text: JSON.stringify({ principal_adr: DEVELOPER }),
+        },
       }],
     },
     {
       id: 'lead-create-tester', matchSystem: 'agent/lead（主控，你',
       once: true, afterTool: true,
       toolCalls: [{
-        id: 'create-1', name: 'chat_members',
+        id: 'create-1', name: 'vdfs_write',
         arguments: {
-          action: 'create_and_invite',
-          title: '测试员',
-          description: '负责验证页面并报告问题',
-          instructions: '你是测试员。只做被点名的验证工作，完成后用 post_message 汇报，不点名任何人。',
+          path: TESTER,
+          create: true,
+          text: JSON.stringify({
+            title: '测试员',
+            metadata: {
+              description: '负责验证页面并报告问题',
+              instructions: '你是测试员。只做被点名的验证工作，完成后用 post_message 汇报，不点名任何人。',
+            },
+          }),
+        },
+      }],
+    },
+    {
+      id: 'lead-invite-tester', matchSystem: 'agent/lead（主控，你',
+      once: true, afterTool: true,
+      toolCalls: [{
+        id: 'invite-2', name: 'vdfs_write',
+        arguments: {
+          path: `${ROOM}/members`,
+          text: JSON.stringify({ principal_adr: TESTER }),
         },
       }],
     },
@@ -126,13 +151,21 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
       content: { text: JSON.stringify({ title: '自主扩群', members: [LEAD] }) },
     });
     const room = trimAddr(created.adr);
+    const withRoom = (scenarios) => scenarios.map((scenario) => ({
+      ...scenario,
+      toolCalls: scenario.toolCalls?.map((call) => ({
+        ...call,
+        arguments: JSON.parse(JSON.stringify(call.arguments).replaceAll(ROOM, room)),
+      })),
+    }));
+    await llm.setPlan(withRoom(llm.plan.scenarios), llm.plan.fallback ?? null);
     await action(room, 'message.post', { text: SETUP, mentions: [LEAD] });
 
     let current;
     await waitFor(async () => {
       current = await snapshot(room);
       return current.messages.some((message) => message.text === '团队已组建。');
-    }, { what: 'list→invite→create_and_invite→组建完成', timeoutMs: 20_000 });
+    }, { what: '读房间→邀请开发者→创建并邀请测试员→组建完成', timeoutMs: 20_000 });
 
     let members = current.members.map((member) => member.principal.principal_adr).sort();
     console.error(`[t124] 扩编后成员：${members.join(', ')}`);
@@ -140,6 +173,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     let tester = members.find((address) => address.startsWith('vap://agent/')
       && ![LEAD, DEVELOPER].includes(address));
     assert(tester, `应存在第三个新建 agent：${members.join(',')}`);
+    assertEq(tester, TESTER, '模型用路径末段命名新会话');
 
     const testerId = tester.split('/').pop();
     const definitionPath = join(hd.homedir, 'agent', testerId, 'agent.json');

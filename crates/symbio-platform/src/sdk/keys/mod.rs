@@ -142,6 +142,31 @@ impl SymbioKey for TrustedVdfsWriteKey {
 }
 pub const TRUSTED_VDFS_WRITE: TrustedVdfsWriteKey = TrustedVdfsWriteKey;
 
+/// LLM 工具面发起「具名 + create」写时携带的窄凭据。
+///
+/// 与 [`TRUSTED_VDFS_WRITE`] 同形但**权限更窄**：它只说「这次创建来自模型的工具调用」,
+/// 属主插件（如 agent 的会话创建）据此只接受角色级字段（title / description /
+/// instructions），运行姿态（沙箱 / 模型 / 风险 / 主体）一律由属主定，不接受模型填写。
+/// 宿主内部的完整创建（如子智能体登记）仍用 [`TRUSTED_VDFS_WRITE`]。
+pub struct ToolVdfsWriteKey;
+impl SymbioKey for ToolVdfsWriteKey {
+    type Value = ();
+    const WIRE: bool = false;
+
+    fn name(&self) -> &'static str {
+        "tool_vdfs_write"
+    }
+
+    fn parse(&self, _s: &str) -> Option<Self::Value> {
+        None
+    }
+
+    fn format(&self, _v: &Self::Value) -> String {
+        self.name().to_string()
+    }
+}
+pub const TOOL_VDFS_WRITE: ToolVdfsWriteKey = ToolVdfsWriteKey;
+
 // 入站请求的**来源主体**（DE-001 §12 跨体承诺的「向谁宣告」）：调用方经请求
 // `metadata.source_principal` 声明「这条消息是谁发的」（完整主体地址，如
 // `agent:main`）；网关 `build_ctx` 把 metadata 落进 ctx，会话插件的收件箱入队口

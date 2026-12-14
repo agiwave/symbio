@@ -64,7 +64,6 @@ const ROOT = rootArg ? path.resolve(rootArg.slice('--root='.length)) : path.reso
  */
 const DEFAULT_BASELINE = [
   'agent_run',
-  'chat_members',
   'content_search',
   'glossary_define',
   'heartbeat',
