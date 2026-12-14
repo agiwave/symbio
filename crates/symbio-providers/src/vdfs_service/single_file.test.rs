@@ -513,12 +513,18 @@ fn import_guard_preserves_the_only_old_copy_when_rollback_fails() {
 async fn unsupported_ops_stay_not_implemented() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let err = call_unit(s.clone(), "d", vdfs_mkdir::ACTION_KEY)
-        .await
-        .unwrap_err();
+    let err = call_unit(
+        s.clone(),
+        "d",
+        vdfs_write::Request {
+            content: VdfsContent::dir(),
+        },
+    )
+    .await
+    .unwrap_err();
     assert!(
-        matches!(err, VdfsError::NotImplemented),
-        "单文件型条目没有「新建目录」语义：{err:?}"
+        matches!(err, VdfsError::Invalid(_)),
+        "单文件型条目没有目录语义（`kind=dir` 的写入必须被拒）：{err:?}"
     );
     let err = call_unit(s, "p1", vdfs_test::Request { payload: None })
         .await

@@ -450,7 +450,6 @@ impl AgentPlugin {
                     _ => Err(VdfsError::NotImplemented),
                 }
             }
-            _ => Err(VdfsError::NotImplemented),
         }
     }
 }

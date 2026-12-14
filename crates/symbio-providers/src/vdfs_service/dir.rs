@@ -25,7 +25,6 @@ use symbio_platform::kernel::vdfs::{
 use symbio_platform::sdk::vdfs::changes::vdfs_notify_change;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -401,6 +400,15 @@ impl DirVdfs {
         path: &str,
         content: &VdfsContent,
     ) -> VdfsResult<vdfs_write::Response> {
+        // 建目录与写正文是同一动作的两种载荷（`own` 面的 `kind`）
+        if content.is_dir_write() {
+            self.mkdir_node(path).await?;
+            return Ok(vdfs_write::Response {
+                adr: None,
+                name: None,
+                created: true,
+            });
+        }
         if content.binary {
             let (id, _) = entry::split_rel(path)
                 .ok_or_else(|| VdfsError::invalid("整包只能导入到挂载根下的条目地址"))?;
@@ -505,10 +513,6 @@ impl Plugin for DirVdfs {
             Some(vdfs_delete::Request::ACTION_KEY) => {
                 let req: vdfs_delete::Request = ctx.payload()?;
                 self.delete_node(addr, req.recursive).await?;
-                respond_empty()
-            }
-            Some(vdfs_mkdir::ACTION_KEY) => {
-                self.mkdir_node(addr).await?;
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词（如 export / import），本存储不接

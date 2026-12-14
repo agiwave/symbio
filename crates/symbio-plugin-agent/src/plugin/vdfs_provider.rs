@@ -26,7 +26,6 @@ use symbio_platform::kernel::vdfs::{VdfsError, VdfsNode, VdfsResult};
 use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -48,7 +47,6 @@ pub(crate) enum VdfsOp {
         content: VdfsContent,
     },
     Delete,
-    Mkdir,
     Action {
         action: String,
         payload: Option<Value>,
@@ -94,7 +92,6 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
         }),
         // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
         Some(vdfs_delete::Request::ACTION_KEY) => Ok(VdfsOp::Delete),
-        Some(vdfs_mkdir::ACTION_KEY) => Ok(VdfsOp::Mkdir),
         Some(symbio_plugin_api::message_post::ACTION_KEY) => {
             let request = ctx
                 .payload::<symbio_plugin_api::message_post::Request>()

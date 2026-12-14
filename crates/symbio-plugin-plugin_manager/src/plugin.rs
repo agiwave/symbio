@@ -59,7 +59,6 @@ use symbio_plugin_api::{creator_has, optional_plugins};
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -895,7 +894,7 @@ impl PluginManagerPlugin {
                 let req = ctx.payload::<vdfs_delete::Request>()?;
                 self.uninstall(ctx, name, req.recursive).await
             }
-            Some(vdfs_mkdir::ACTION_KEY) | Some(vdfs_list::Request::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 Err(VdfsError::invalid(format!("插件条目不是目录，没有子项：{path}")).into())
             }
             // 其余（未知动作）按未找到拒绝

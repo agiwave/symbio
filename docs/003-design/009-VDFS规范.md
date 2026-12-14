@@ -113,8 +113,9 @@ VDFS 不是独立协议，也不是另一套地址。它是**任何 VAP 地址�
 [当前事实表](../004-ref/006-当前事实表.md "RE-006-当前事实表") §2.2。一动作一模块，
 模块名是动作的资源域后缀，`ACTION_KEY` 是线上标识。
 
-原子动作：`vdfs.stat`、`vdfs.list`、`vdfs.read`、`vdfs.write`、`vdfs.mkdir`、
-`vdfs.delete`。
+原子动作：`vdfs.stat`、`vdfs.list`、`vdfs.read`、`vdfs.write`、`vdfs.delete`。
+**建目录不是独立动作**——它是 `vdfs.write` 的一种载荷（`content.attrs.kind = "dir"`），
+与写正文共用同一条校验、同一份变更广播、同一个审批目标。
 **树形展开、文件名搜索与精确替换都不是动作**——三者分别等于「递归 list」、
 「递归 list + Glob 过滤」与「read → 精确替换 → write」，均由调用层组合
 （`t` 位已在 `vdfs.list` 的子节点上声明，见 §3）。

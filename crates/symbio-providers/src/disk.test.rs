@@ -28,18 +28,6 @@ where
     payload_as(resp)
 }
 
-/// key-only 动作的空回包形态（mkdir 的成功路径）
-async fn call_key_unit(
-    fs: &PhysicalFs,
-    ctx: &Ctx,
-    addr: &str,
-    action: &'static str,
-) -> VdfsResult<()> {
-    ctx.set_payload(action).unwrap();
-    fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
-    Ok(())
-}
-
 /// 带负载动作（write / delete / list）：动作标识 + 载荷一次写入
 async fn call_req<T, P>(fs: &PhysicalFs, ctx: &Ctx, addr: &str, payload: P) -> VdfsResult<T>
 where
@@ -59,6 +47,19 @@ where
     ctx.set_payload(payload).unwrap();
     fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
     Ok(())
+}
+
+/// 建目录现在是一次 `kind=dir` 的写（`vdfs.mkdir` 已退场，同一能力不留第二个入口）
+async fn mkdir_unit(fs: &PhysicalFs, ctx: &Ctx, addr: &str) -> VdfsResult<()> {
+    call_req_unit(
+        fs,
+        ctx,
+        addr,
+        vdfs_write::Request {
+            content: VdfsContent::dir(),
+        },
+    )
+    .await
 }
 
 fn temp(tag: &str) -> PathBuf {
@@ -242,11 +243,7 @@ async fn unix_parent_symlink_escape_is_rejected_for_all_mutations() {
     )
     .await
     .is_err());
-    assert!(
-        call_key_unit(&fs, &ctx, "escape/created", vdfs_mkdir::ACTION_KEY)
-            .await
-            .is_err()
-    );
+    assert!(mkdir_unit(&fs, &ctx, "escape/created").await.is_err());
     assert!(!outside.join("created").exists());
     assert_eq!(
         std::fs::read_to_string(outside.join("sentinel")).unwrap(),
@@ -285,9 +282,7 @@ async fn unix_target_symlink_is_rejected_for_all_mutations() {
     )
     .await
     .is_err());
-    assert!(call_key_unit(&fs, &ctx, "link.txt", vdfs_mkdir::ACTION_KEY)
-        .await
-        .is_err());
+    assert!(mkdir_unit(&fs, &ctx, "link.txt").await.is_err());
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
 }
 
@@ -381,13 +376,7 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
             vdfs_delete::Request { recursive: false },
         )
         .await,
-        call_key_unit(
-            &fs,
-            &ctx,
-            "plugins/model/p1/provider.json",
-            vdfs_mkdir::ACTION_KEY,
-        )
-        .await,
+        mkdir_unit(&fs, &ctx, "plugins/model/p1/provider.json").await,
     ];
     for result in results {
         assert!(
@@ -450,11 +439,7 @@ async fn windows_junction_parent_escape_is_rejected() {
     )
     .await
     .is_err());
-    assert!(
-        call_key_unit(&fs, &ctx, "escape/new", vdfs_mkdir::ACTION_KEY)
-            .await
-            .is_err()
-    );
+    assert!(mkdir_unit(&fs, &ctx, "escape/new").await.is_err());
 }
 
 /// Windows：有权限创建符号链接时，目标链接同样不能绕过三种变更操作。
@@ -490,9 +475,7 @@ async fn windows_target_symlink_is_rejected_when_supported() {
     )
     .await
     .is_err());
-    assert!(call_key_unit(&fs, &ctx, "link.txt", vdfs_mkdir::ACTION_KEY)
-        .await
-        .is_err());
+    assert!(mkdir_unit(&fs, &ctx, "link.txt").await.is_err());
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
 }
 
@@ -554,7 +537,7 @@ async fn linked_base_or_base_ancestor_is_rejected_before_every_operation() {
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_key_unit(&fs, &ctx, "new-dir", vdfs_mkdir::ACTION_KEY).await,
+        mkdir_unit(&fs, &ctx, "new-dir").await,
         Err(VdfsError::Forbidden(_))
     ));
     assert_eq!(
@@ -987,7 +970,7 @@ async fn default_fs_rejects_outside_reads_and_mutations() {
         )
         .await
         .map(|_| ()),
-        call_key_unit(&fs, &ctx, &outside_addr, vdfs_mkdir::ACTION_KEY).await,
+        mkdir_unit(&fs, &ctx, &outside_addr).await,
         call_req_unit(
             &fs,
             &ctx,

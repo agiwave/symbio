@@ -1143,7 +1143,9 @@ async fn delete_room_removes_messages_and_listing() {
         &plugin,
         &vctx(),
         &format!("room/participant_data/{}", member_key(PERSON_LOCAL)),
-        vdfs_mkdir::ACTION_KEY,
+        vdfs_write::Request {
+            content: VdfsContent::dir()
+        },
     )
     .await
     .is_err());
@@ -1219,9 +1221,16 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
         );
     }
     for path in ["room/participant_data/.."] {
-        let error = vdfs(&plugin, &vctx(), path, vdfs_mkdir::ACTION_KEY)
-            .await
-            .unwrap_err();
+        let error = vdfs(
+            &plugin,
+            &vctx(),
+            path,
+            vdfs_write::Request {
+                content: VdfsContent::dir(),
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(
             matches!(
                 error,

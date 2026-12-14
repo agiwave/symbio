@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_stat;
@@ -294,6 +293,9 @@ impl ProfilePlugin {
             },
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;
+                if req.content.is_dir_write() {
+                    return Err(forbidden("资料目录由系统管理").into());
+                }
                 let _guard = self.mutation.lock().await;
                 // 头像是二进制资源：内容就是这次写入的 b64 + mime（标准 `vdfs.write`）。
                 if path == "me/avatar" {
@@ -345,7 +347,6 @@ impl ProfilePlugin {
             }
             // 「我的」是单例（`profile_node().undeletable()`）：删除恒被拒绝
             Some(vdfs_delete::Request::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
-            Some(vdfs_mkdir::ACTION_KEY) => Err(forbidden("资料目录由系统管理").into()),
             _ => Err(VdfsError::not_found(format!("未知动作：{path}")).into()),
         }
     }

@@ -17,7 +17,6 @@ use symbio_plugin_api::{
 use crate::actions;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -921,6 +920,36 @@ impl ChatPlugin {
         path: &str,
         content: &VdfsContent,
     ) -> VdfsResult<vdfs_write::Response> {
+        // 建目录与写正文是同一动作的两种载荷（`own` 面的 `kind`）。群聊只允许建
+        // 参与方扩展目录——其余目录由房间生命周期管理，不开放给调用方。
+        //
+        // 锁由**调用方**（`route` 的 write 分支）持有：本方法只是它的下半段，
+        // 在这里再加一次 `room_lock` 会重入同一把 tokio `Mutex` 并死锁。
+        if content.is_dir_write() {
+            let mut segments = path.split('/');
+            let room_id = segments.next().unwrap_or_default();
+            self.ensure_room_live(room_id).await?;
+            let rest: Vec<&str> = segments.collect();
+            if rest.first() != Some(&"participant_data") {
+                return Err(forbidden("只能创建参与方扩展目录"));
+            }
+            let target = self.store.root().join(room_id).join("participant_data");
+            for segment in rest.iter().skip(1) {
+                if !safe_segment(segment) {
+                    return Err(VdfsError::invalid("扩展目录名非法"));
+                }
+            }
+            let relative = rest[1..].join("/");
+            tokio::fs::create_dir_all(target.join(relative))
+                .await
+                .map_err(|e| VdfsError::internal(format!("创建扩展目录失败：{e}")))?;
+            vdfs_notify_change(&room_path_adr(path));
+            return Ok(vdfs_write::Response {
+                adr: None,
+                name: None,
+                created: true,
+            });
+        }
         if path == ROOT_FILE {
             let value: Value =
                 serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
@@ -1066,29 +1095,6 @@ impl ChatPlugin {
                     .await
                     .map_err(VdfsError::not_found)?;
                 drop(_guard);
-                vdfs_notify_change(&room_path_adr(path));
-                respond_empty()
-            }
-            Some(vdfs_mkdir::ACTION_KEY) => {
-                let lock = self.room_lock(room_of(path)).await;
-                let _guard = lock.lock().await;
-                let mut segments = path.split('/');
-                let room_id = segments.next().unwrap_or_default();
-                self.ensure_room_live(room_id).await?;
-                let rest: Vec<&str> = segments.collect();
-                if rest.first() != Some(&"participant_data") {
-                    return Err(forbidden("只能创建参与方扩展目录").into());
-                }
-                let target = self.store.root().join(room_id).join("participant_data");
-                for segment in rest.iter().skip(1) {
-                    if !safe_segment(segment) {
-                        return Err(VdfsError::invalid("扩展目录名非法").into());
-                    }
-                }
-                let relative = rest[1..].join("/");
-                tokio::fs::create_dir_all(target.join(relative))
-                    .await
-                    .map_err(|e| VdfsError::internal(format!("创建扩展目录失败：{e}")))?;
                 vdfs_notify_change(&room_path_adr(path));
                 respond_empty()
             }

@@ -67,7 +67,7 @@ export default defineCase(
         [outside, 'vdfs.stat'],
         [outside, 'vdfs.write', { content: { text: 'changed\n' } }],
         [outside, 'vdfs.delete', { recursive: false }],
-        [join(hd.homedir, 'outside-dir'), 'vdfs.mkdir'],
+        [join(hd.homedir, 'outside-dir'), 'vdfs.write', { content: { attrs: { kind: 'dir' } } }],
       ]) {
         deniedOutside(await physical(addr, action, body), `${action} 工作区外绝对地址`);
       }

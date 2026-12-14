@@ -33,7 +33,6 @@ use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -753,10 +752,6 @@ impl PhysicalFs {
                 self.do_delete(ctx, addr, req.recursive).await?;
                 respond_empty()
             }
-            vdfs_mkdir::ACTION_KEY => {
-                self.do_mkdir(ctx, addr).await?;
-                respond_empty()
-            }
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }
@@ -893,6 +888,17 @@ impl PhysicalFs {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         let mut resolved = self.guard_write(&base, &target).await?;
+
+        // 建目录与写正文是**同一个动作**的两种载荷：区别只在 `own` 面的 `kind`。
+        // 它不再是独立动作（`vdfs.mkdir` 已退场）——同一能力不留第二个入口。
+        if content.is_dir_write() {
+            self.do_mkdir(ctx, path).await?;
+            return Ok(vdfs_write::Response {
+                adr: None,
+                name: None,
+                created: true,
+            });
+        }
 
         let bytes: Vec<u8> = match (&content.text, &content.b64) {
             (Some(t), _) => t.as_bytes().to_vec(),
@@ -1036,7 +1042,7 @@ impl PhysicalFs {
         let target = join_target(&base, path);
         let resolved = self.guard_write(&base, &target).await?;
         if resolved.parent().is_none() {
-            return Err(VdfsError::Forbidden("不可删除文件系统根目录".to_string()));
+            return Err(VdfsError::Forbidden("不可创建文件系统根目录".to_string()));
         }
         tokio::fs::create_dir_all(&resolved)
             .await

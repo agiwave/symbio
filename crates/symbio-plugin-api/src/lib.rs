@@ -124,8 +124,8 @@ pub use symbio_platform::kernel::vdfs::{
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
     action, chat_notify, message_post, model_project_tools, participants_list,
-    plugin_registry, vdfs_delete, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read,
-    vdfs_stat, vdfs_test, vdfs_write,
+    plugin_registry, vdfs_delete, vdfs_export, vdfs_import, vdfs_list, vdfs_read, vdfs_stat,
+    vdfs_test, vdfs_write,
 };
 pub use symbio_platform::kernel::{
     ActorSpec, Entity, Event, EventDecl, FactRole, LatencyTier, Pattern, Scope, Verb,

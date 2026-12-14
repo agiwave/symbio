@@ -196,14 +196,19 @@ pub static SPECS: &[ToolSpec] = &[
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
                 let path = super::path_of(&args);
-                // 节点类型是写操作的第一个属性：`put(节点)` 必须先知道放进去的是什么。
-                // 缺省 file 让既有调用零改动；dir 走 mkdir 动作——协议层保留这个动词
-                // （它仍是前端「新建文件夹」的入口），收敛的是**模型工具面**，不是协议面。
+                // `kind` 是**节点自身的一个属性**（契约 `own` 面的 `kind`），不是写动作
+                // 的特殊分支：它原样进 `attrs`，与正文一起交给同一次 `vdfs.write`。
+                // 缺省 file 让既有调用零改动。
                 let kind = args
                     .get("kind")
                     .and_then(|v| v.as_str())
                     .unwrap_or("file");
-                if kind == "dir" {
+                if kind != "file" && kind != "dir" {
+                    return Err(PluginError::ValidationError(format!(
+                        "kind 只能是 file 或 dir：{kind}"
+                    )));
+                }
+                let content = if kind == "dir" {
                     // 目录没有正文：带 text / b64 是把两种节点混了，明说而不是静默忽略
                     // ——静默丢弃会让模型以为内容写进去了。
                     let has_body = ["text", "b64"].iter().any(|k| {
@@ -216,22 +221,14 @@ pub static SPECS: &[ToolSpec] = &[
                             "kind=dir 是建目录，不能带 text / b64：目录没有正文".to_string(),
                         ));
                     }
-                    p.mkdir(&ctx, &path).await?;
-                    return Ok(serde_json::json!({
-                        "success": true,
-                        "path": path,
-                        "created": true,
-                        "message": format!("已创建目录 {path}"),
-                    }));
-                }
-                if kind != "file" {
-                    return Err(PluginError::ValidationError(format!(
-                        "kind 只能是 file 或 dir：{kind}"
-                    )));
-                }
-                let content = super::content_of(&args)?;
+                    symbio_plugin_api::VdfsContent::dir()
+                } else {
+                    super::content_of(&args)?
+                };
                 let data = p.write(&ctx, &path, &content).await?;
-                let message = if data.created {
+                let message = if kind == "dir" {
+                    format!("已创建目录 {path}")
+                } else if data.created {
                     format!("已创建文件 {path}")
                 } else {
                     format!("已覆盖文件 {path}")

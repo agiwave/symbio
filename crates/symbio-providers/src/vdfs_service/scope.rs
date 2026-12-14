@@ -27,7 +27,6 @@ use symbio_platform::kernel::vdfs::{
 };
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -284,6 +283,15 @@ impl ScopeDirVdfs {
     ) -> VdfsResult<vdfs_write::Response> {
         let target = self.resolve(path)?;
         self.guard_write(&target).await?;
+        // 建目录与写正文是同一动作的两种载荷（`own` 面的 `kind`）
+        if content.is_dir_write() {
+            self.mkdir_node(path).await?;
+            return Ok(vdfs_write::Response {
+                adr: None,
+                name: None,
+                created: true,
+            });
+        }
         let bytes: Vec<u8> = match (&content.text, &content.b64) {
             (Some(t), _) => t.as_bytes().to_vec(),
             (None, Some(b)) => base64::engine::general_purpose::STANDARD
@@ -378,10 +386,6 @@ impl Plugin for ScopeDirVdfs {
             Some(vdfs_delete::Request::ACTION_KEY) => {
                 let req: vdfs_delete::Request = ctx.payload()?;
                 self.delete_node(addr, req.recursive).await?;
-                respond_empty()
-            }
-            Some(vdfs_mkdir::ACTION_KEY) => {
-                self.mkdir_node(addr).await?;
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词，作用域存储没有

@@ -129,12 +129,18 @@ fn replace_all_is_silent_set_and_remove_are_announced() {
 #[tokio::test]
 async fn unsupported_ops_stay_not_implemented() {
     let m = MemoryVdfs::new("model");
-    let err = call_unit(m.clone(), "d", vdfs_mkdir::ACTION_KEY)
-        .await
-        .unwrap_err();
+    let err = call_unit(
+        m.clone(),
+        "d",
+        vdfs_write::Request {
+            content: VdfsContent::dir(),
+        },
+    )
+    .await
+    .unwrap_err();
     assert!(
-        matches!(err, VdfsError::NotImplemented),
-        "内存条目没有目录语义：{err:?}"
+        matches!(err, VdfsError::Invalid(_)),
+        "内存条目没有目录语义（`kind=dir` 的写入必须被拒）：{err:?}"
     );
     let err = call_unit(m.clone(), "p1", vdfs_export::Request { payload: None })
         .await

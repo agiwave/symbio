@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -79,10 +78,6 @@ impl Plugin for Rec {
             Some(vdfs_stat::ACTION_KEY) => {
                 self.note(&path);
                 respond(&VdfsNode::file("a.txt", "a.txt", VdfsAccess::READ))
-            }
-            Some(vdfs_mkdir::ACTION_KEY) => {
-                self.note(&path);
-                respond_empty()
             }
             Some(vdfs_delete::Request::ACTION_KEY) => {
                 self.note(&path);
@@ -170,7 +165,9 @@ async fn workdir_reaches_the_physical_layer() {
         .await
         .unwrap();
     assert!(dir.join("sub/new.txt").exists());
-    vdfs.mkdir(&ctx, "empty-dir").await.unwrap();
+    vdfs.write(&ctx, "empty-dir", &VdfsContent::dir())
+        .await
+        .unwrap();
     assert!(dir.join("empty-dir").is_dir());
     vdfs.delete(&ctx, "sub/new.txt", false).await.unwrap();
     assert!(!dir.join("sub/new.txt").exists());

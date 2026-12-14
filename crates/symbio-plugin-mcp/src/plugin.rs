@@ -189,7 +189,6 @@ use symbio_plugin_api::{
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -444,6 +443,9 @@ impl McpPlugin {
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req = ctx.payload::<vdfs_write::Request>()?;
+                if req.content.is_dir_write() {
+                    return Err(VdfsError::invalid("叶子资源没有目录，不能按 kind=dir 写入").into());
+                }
                 let content = req.content;
                 let store = self.store();
                 // 二进制载荷**不再是创建通道**：整包导入已改走详情页动作
@@ -582,8 +584,6 @@ impl McpPlugin {
                     data: Some(data),
                 })
             }
-            // 叶子资源不提供 mkdir；其余（未知动作）按未找到拒绝
-            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "VDFS: 未知动作 {other:?}（地址 {path}）"
             ))),

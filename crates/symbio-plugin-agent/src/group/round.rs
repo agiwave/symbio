@@ -281,12 +281,15 @@ impl VdfsSink {
         ctx: Arc<dyn PluginInvokeRequest>,
         dir: String,
     ) -> Result<Self, String> {
-        // 房间扩展目录归群聊插件：先建目录（key-only mkdir 动作），再按既有
-        // 条目续号。`dir` 是含根名的绝对地址，地址本身就是分发键。
+        // 房间扩展目录归群聊插件：先按 `kind=dir` 写一次（建目录是 `vdfs.write`
+        // 的一种载荷，不再是独立动作），再按既有条目续号。`dir` 是含根名的
+        // 绝对地址，地址本身就是分发键。
         action_call(
             &router,
             &dir,
-            symbio_plugin_api::vdfs_mkdir::ACTION_KEY,
+            vdfs_write::Request {
+                content: VdfsContent::dir(),
+            },
             &ctx,
         )
         .await

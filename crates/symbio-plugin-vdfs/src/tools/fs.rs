@@ -29,9 +29,9 @@ use crate::response::{VdfsEditResponse, VdfsSearchResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, vdfs_delete, vdfs_list, vdfs_mkdir, vdfs_read, vdfs_stat,
-    vdfs_write, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt, Registry, VdfsContent,
-    VdfsItem, VdfsNode, VdfsResult, WORKDIR,
+    payload_as, plugin_error_as_vdfs, vdfs_delete, vdfs_list, vdfs_read, vdfs_stat, vdfs_write,
+    IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt, Registry, VdfsContent, VdfsItem,
+    VdfsNode, VdfsResult, WORKDIR,
 };
 
 /// 把路径归一成可做前缀比较的键（大小写、分隔符、Windows `\\?\` 前缀）。
@@ -192,12 +192,6 @@ impl ToolFs {
         recursive: bool,
     ) -> VdfsResult<()> {
         self.call_empty(ctx, path, vdfs_delete::Request { recursive }, "delete")
-            .await
-    }
-
-    /// 新建目录
-    pub async fn mkdir(&self, ctx: &Arc<dyn PluginInvokeRequest>, path: &str) -> VdfsResult<()> {
-        self.call_empty(ctx, path, vdfs_mkdir::ACTION_KEY, "mkdir")
             .await
     }
 

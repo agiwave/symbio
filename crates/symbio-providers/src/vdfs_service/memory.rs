@@ -23,7 +23,6 @@ use symbio_platform::sdk::clock::clock_now_ms;
 use symbio_platform::sdk::vdfs::changes::vdfs_notify_change;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -195,6 +194,11 @@ impl MemoryVdfs {
         if path.is_empty() {
             return Err(VdfsError::invalid("内存条目只能写到条目地址上"));
         }
+        if content.is_dir_write() {
+            return Err(VdfsError::invalid(
+                "内存型存储没有目录，不能按 kind=dir 写入",
+            ));
+        }
         if content.binary {
             return Err(VdfsError::invalid("内存型条目不支持整包导入"));
         }
@@ -245,9 +249,8 @@ impl Plugin for MemoryVdfs {
                 self.delete_node(addr)?;
                 respond_empty()
             }
-            // 内存条目是叶子：没有「新建目录」语义，也没有节点动作
-            Some(vdfs_mkdir::ACTION_KEY)
-            | Some(vdfs_export::Request::ACTION_KEY)
+            // 内存条目是叶子：没有节点动作
+            Some(vdfs_export::Request::ACTION_KEY)
             | Some(vdfs_import::Request::ACTION_KEY)
             | Some(vdfs_test::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(

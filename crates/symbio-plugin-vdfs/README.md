@@ -34,12 +34,24 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 
 ## 节点自述契约（`contract`）
 
-节点可以声明两份**数据契约**，对应树的两种能力：
+节点契约是**节点自身 schema 的三个投影**，不是三份独立声明：
 
-| 面 | 对应能力 | 回答 |
-|---|---|---|
-| `children` | `l`（可列） | 这个目录接受哪些子节点 |
-| `body` | `r` / `w`（可读写） | 本目录内叶子的正文长什么样 |
+| 面 | 在节点 schema 里的位置 | 回答 | 能力位 |
+|---|---|---|---|
+| `own` | 根（`properties.kind` / `properties.ext` / …） | 这个节点**自身**允许有哪些可写属性 | 无（恒可读） |
+| `body` | `properties.body` | 正文长什么样 | `r` / `w` |
+| `children` | `properties.children.items` | 子节点长什么样 | `l` |
+
+`body` 与 `children` 在逻辑上都是 `own` 的属性（「这个节点有一条正文」「有一批子节点」）。
+分面声明而不嵌套成一份完整 JSON Schema，是为了不重复机制的公共字段
+（`name` / `access` / `size` / `updated_at` …——它们由 `VdfsNode` 一处定义、所有节点同形）、
+让各面被各自的消费者按需取用（`children` 面只给面名，`body` 面给正文契约，`own` 面给写约束），
+以及保住 `$ref` 的粒度。因此 **`own` 面只声明差异**：这个 provider 接受什么 `kind`、
+什么 `ext`、有没有额外可写属性。
+
+**`kind` 不是特殊字段**：它是 `own.properties.kind` 的一个 enum 值（`file` / `dir`），
+写入时作为 `content.attrs.kind` 提交。建目录因此不需要独立动作——它是同一次
+`vdfs.write` 的另一种载荷。
 
 契约**从属于能力，不是能力的来源**：`VdfsAccess` 是权限门，契约是门牌。只读目录有
 `children` 而无 `w`，盲写目录有 `body` 而无 `l`——机制因此不从契约推断访问位，只允许
@@ -55,9 +67,9 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 三处协同（缺一不可）：
 
 - `vdfs_read` 的 **`children` 面**每项带 `description`（压成一行、80 字符截断）与 `contract`
-  （**只报面名** `["children","body"]`，绝不内联正文——children 是最热路径）；
+  （**只报面名** `["own","body","children"]`，绝不内联正文——children 是最热路径）；
 - `vdfs_read` 的 **`node` 面**给完整节点：小契约内联，大契约是 `{"$ref": …}`；
-- `vdfs_write` 的 `kind` 声明节点类型（`file` 缺省 / `dir`），`dir` 不带正文。
+- `vdfs_write` 的 `kind` 写进 `content.attrs.kind`（`file` 缺省 / `dir`），`dir` 不带正文。
 
 **读只有一个工具。** `vdfs_stat` / `vdfs_list` / `vdfs_read` 曾各占一个：模型拿到一个地址时
 并不知道它是「像文档一样有正文」还是「像目录一样有子项」，只能先猜一次、错了再换一个，

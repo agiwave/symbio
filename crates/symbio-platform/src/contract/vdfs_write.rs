@@ -29,6 +29,9 @@ pub struct Request {
 }
 
 /// 动作：写入 `path` 节点（`w` 位）。
+///
+/// `content.attrs.kind = "dir"` 时是**建目录**（无正文）——建目录不是独立动作，
+/// 它是同一能力的一种载荷，因此共用这条校验、这份变更广播与这个审批目标。
 pub const ACTION_KEY: &str = "vdfs.write";
 
 impl ActionRequest for Request {

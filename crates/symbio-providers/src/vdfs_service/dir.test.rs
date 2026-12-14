@@ -40,6 +40,18 @@ async fn call_unit(p: Arc<dyn Plugin>, addr: &str, payload: impl IntoPayload) ->
     Ok(())
 }
 
+/// 建目录现在是一次 `kind=dir` 的写（`vdfs.mkdir` 已退场）
+async fn mkdir_unit(p: Arc<dyn Plugin>, addr: &str) -> VdfsResult<()> {
+    call_unit(
+        p,
+        addr,
+        vdfs_write::Request {
+            content: VdfsContent::dir(),
+        },
+    )
+    .await
+}
+
 fn store_in(base: &Path) -> Arc<dyn Plugin> {
     Arc::new(DirVdfs::at(base, "skill", "SKILL.md").with_label("技能"))
 }
@@ -195,12 +207,8 @@ async fn mkdir_conflicts_on_existing_entry() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
     let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
-    call_unit(s.clone(), "demo", vdfs_mkdir::ACTION_KEY)
-        .await
-        .unwrap();
-    let err = call_unit(s.clone(), "demo", vdfs_mkdir::ACTION_KEY)
-        .await
-        .unwrap_err();
+    mkdir_unit(s.clone(), "demo").await.unwrap();
+    let err = mkdir_unit(s.clone(), "demo").await.unwrap_err();
     // 线上通道只有 PluginError 一种语言：Conflict 经 `From<VdfsError>` 收敛为
     // ValidationError（文案带「冲突：」前缀），翻回域侧即 `Invalid`。
     let VdfsError::Invalid(v) = err else {
@@ -347,7 +355,7 @@ async fn inner_operations_reject_preexisting_directory_links() {
         )
         .await
         .map(|_| ()),
-        call_unit(s.clone(), "demo/link/new-dir", vdfs_mkdir::ACTION_KEY).await,
+        mkdir_unit(s.clone(), "demo/link/new-dir").await,
         call_unit(s, "demo/link", vdfs_delete::Request { recursive: true }).await,
     ];
     for result in results {

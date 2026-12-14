@@ -72,9 +72,9 @@ fn tools_cover_all_ops() {
 
 /// `vdfs_write` 的两个 kind：`dir` 建目录且拒绝正文，其余落文件。
 ///
-/// 这是「mkdir 并入 write」之后**唯一的路径**：模型侧没有第二个建目录的工具了，
-/// 所以这两条判据必须钉在这里，不能只靠协议层（`vdfs.mkdir` 仍存在，但它不再是
-/// 模型能选的动作）。
+/// 这是建目录**唯一的路径**：模型侧没有第二个建目录的工具，协议侧也没有第二个
+/// 动作（`vdfs.mkdir` 已退场）。所以这两条判据必须钉在这里——它守的不只是工具面，
+/// 是整条写入链。
 #[tokio::test]
 async fn write_kind_dir_creates_a_directory_and_refuses_a_body() {
     use symbio_plugin_api::{

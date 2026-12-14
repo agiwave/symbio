@@ -35,7 +35,6 @@ use crate::grants::GrantStore;
 use crate::policy::Policy;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -747,6 +746,9 @@ impl SandboxPlugin {
                 ensure_management_context(ctx)?;
                 let req: vdfs_write::Request = ctx.payload()?;
                 let content = &req.content;
+                if content.is_dir_write() {
+                    return Err(VdfsError::invalid(format!("{LABEL}不接受建目录写入")).into());
+                }
                 if content.binary {
                     return Err(VdfsError::invalid(format!("{LABEL}不接受二进制写入")).into());
                 }
@@ -838,7 +840,6 @@ impl SandboxPlugin {
                     data: Some(serde_json::json!({ "adr": sandbox_adr(&new_id) })),
                 })
             }
-            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }

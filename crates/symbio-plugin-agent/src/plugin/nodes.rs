@@ -441,6 +441,14 @@ pub(crate) fn messages_dir_node(agent_id: &str) -> VdfsNode {
         // `_schema` 节点（hidden：是文档不是消息），需要时一次 `vdfs_read` 取回。
         .with_contract(Some(
             NodeContract::new()
+                // 自身面：本节点是**目录**，没有正文——写进来的一律落到子节点上。
+                // 这一句不是复述 `kind`，它回答的是模型真会问错的那个问题：
+                // 「我能不能往 messages 上直接写一段文本？」
+                .with_own(ContractFace::inline(serde_json::json!({
+                    "type": "object",
+                    "description": "本节点自身是目录：不接受往它身上写正文，只在它下面写子节点",
+                    "properties": { "kind": { "const": "dir" } }
+                })))
                 .with_children(ContractFace::reference(
                     format!(
                         "{}/{SEG_MESSAGES}/{SEG_MESSAGE_SCHEMA}",

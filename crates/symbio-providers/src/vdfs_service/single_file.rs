@@ -18,7 +18,6 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsContent, VdfsError, VdfsNode
 use symbio_platform::sdk::vdfs::changes::vdfs_notify_change;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -490,14 +489,17 @@ impl Plugin for SingleFileVdfs {
             Some(vdfs_read::ACTION_KEY) => respond(&self.read_content(addr).await?),
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;
+                if req.content.is_dir_write() {
+                    return Err(
+                        VdfsError::invalid("单文件型条目没有目录，不能按 kind=dir 写入").into(),
+                    );
+                }
                 respond(&self.write_content(addr, &req.content).await?)
             }
             Some(vdfs_delete::Request::ACTION_KEY) => {
                 self.delete_node(addr).await?;
                 respond_empty()
             }
-            // 单文件型条目没有「新建目录」语义
-            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             // 节点动作是 owner 插件的自持动词（如 export），本存储不接
             Some(vdfs_export::Request::ACTION_KEY)
             | Some(vdfs_import::Request::ACTION_KEY)

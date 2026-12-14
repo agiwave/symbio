@@ -949,6 +949,9 @@ impl ModelPlugin {
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req = ctx.payload::<vdfs_write::Request>()?;
+                if req.content.is_dir_write() {
+                    return Err(VdfsError::invalid("叶子资源没有目录，不能按 kind=dir 写入").into());
+                }
                 let content = req.content;
                 if content.binary {
                     return Err(VdfsError::invalid(format!("{LABEL}不支持整包导入（zip）")).into());
@@ -1187,8 +1190,6 @@ impl ModelPlugin {
             // [`ProjectToolsRequest`]（`names` 清单与元素类型由契约类型把关）。纯计算：
             // 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
             Some(ProjectToolsRequest::ACTION_KEY) => self.project_tool_names(ctx),
-            // 叶子资源不提供 mkdir；其余（未知动作）按未找到拒绝
-            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "VDFS: 未知动作 {other:?}（地址 {path}）"
             ))),
@@ -1210,7 +1211,6 @@ use symbio_plugin_api::model_project_tools::Request as ProjectToolsRequest;
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;

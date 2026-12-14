@@ -104,15 +104,16 @@ fn entries_carry_description_and_contract_faces_without_inlining() {
         .with_description("本会话的任务清单：一条任务一个文件")
         .with_contract(Some(
             NodeContract::new()
-                .with_children(ContractFace::inline(json!({ "type": "object" })))
-                .with_body(ContractFace::reference("vap://agent/x/todo/_schema", 1234)),
+                .with_own(ContractFace::inline(json!({ "type": "object" })))
+                .with_body(ContractFace::reference("vap://agent/x/todo/_schema", 1234))
+                .with_children(ContractFace::inline(json!({ "type": "object" }))),
         ));
     let e = entry_of(&node);
     assert_eq!(
         e["description"],
         json!("本会话的任务清单：一条任务一个文件")
     );
-    assert_eq!(e["contract"], json!(["children", "body"]));
+    assert_eq!(e["contract"], json!(["own", "body", "children"]));
     let text = e.to_string();
     assert!(
         !text.contains("$ref"),

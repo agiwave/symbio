@@ -81,7 +81,6 @@ use symbio_plugin_api::collectors::new_registry;
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
@@ -398,9 +397,6 @@ impl CompositeVdfs {
             Some(vdfs_read::ACTION_KEY) => {
                 Err(VdfsError::Forbidden("目录不是可读文件；请读取其子节点".to_string()).into())
             }
-            Some(vdfs_mkdir::ACTION_KEY) => {
-                Err(VdfsError::invalid("目录不是可操作节点，请给出 <子目录>/... 路径").into())
-            }
             _ => Err(VdfsError::invalid("目录不是可操作节点，请给出 <子目录>/... 路径").into()),
         }
     }
@@ -451,10 +447,7 @@ impl CompositeVdfs {
         // 写 / 建目录回执：`adr` 是**出口口径**的事实（写入节点的完整地址），属主
         // 作为树内 provider 只知道自己的相对位置、不知道根——由本层按展示口径回填
         // （与旧访问层同一条规则：有 `name` 就 `<地址>/<name>`，没有就是地址本身）。
-        if matches!(
-            key.as_deref(),
-            Some(a) if a == vdfs_write::Request::ACTION_KEY || a == vdfs_mkdir::ACTION_KEY
-        ) {
+        if key.as_deref() == Some(vdfs_write::Request::ACTION_KEY) {
             if let Some(serde_json::Value::Object(_)) = shape {
                 let mut r = payload_as::<vdfs_write::Response>(resp)?;
                 if r.adr.as_deref().map(str::is_empty).unwrap_or(true) {

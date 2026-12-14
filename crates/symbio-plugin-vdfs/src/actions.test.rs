@@ -271,16 +271,17 @@ impl Plugin for TestRoot {
             // 与生产容器同构：`rel` 为空 = 写在**挂载点目录自身**上（「新建」的
             // 机制形态），原样转发。回执里的名字也不加工——地址由调用方用
             // 自己的请求地址拼（`vdfs_write::Response::name`）。
-            Some(vdfs_write::Request::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
-            Some(vdfs_delete::Request::ACTION_KEY) => {
-                if rel.is_empty() {
-                    return Err(VdfsError::Forbidden("目录不可删除".to_string()).into());
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_write::Request>()?;
+                // 建目录是同一动作的一种载荷：写**挂载根自身**且要建目录 = 根已存在
+                if rel.is_empty() && req.content.is_dir_write() {
+                    return Err(VdfsError::invalid("目录已存在，无需创建").into());
                 }
                 Arc::clone(p).route(rel, ctx).await
             }
-            Some(vdfs_mkdir::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 if rel.is_empty() {
-                    return Err(VdfsError::invalid("目录已存在，无需创建").into());
+                    return Err(VdfsError::Forbidden("目录不可删除".to_string()).into());
                 }
                 Arc::clone(p).route(rel, ctx).await
             }
@@ -604,7 +605,9 @@ async fn delete_mkdir_and_dir_root_guards() {
         Err(PluginError::Forbidden(_))
     ));
 
-    let ctx = ctx_with(vdfs_mkdir::ACTION_KEY);
+    let ctx = ctx_with(vdfs_write::Request {
+        content: VdfsContent::dir(),
+    });
     assert!(matches!(
         dispatch(&fs, "vap://mem", &ctx).await,
         Err(PluginError::ValidationError(_))

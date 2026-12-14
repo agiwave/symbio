@@ -164,7 +164,16 @@ impl Plugin for FakeChild {
                 }
             }
             // 「目录已存在」是 child 自己的判定——容器不替子插件判类型。
-            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::invalid("目录已存在，无需创建").into()),
+            // 建目录是 `vdfs.write` 的一种载荷（`kind=dir`），不是独立动作。
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_write::Request>()?;
+                if req.content.is_dir_write() {
+                    Err(VdfsError::invalid("目录已存在，无需创建").into())
+                } else {
+                    // FakeChild 没实现「写正文」：容器照常转发，落到这里
+                    Err(VdfsError::NotImplemented.into())
+                }
+            }
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }
@@ -680,10 +689,16 @@ async fn guards_self_and_child_dir_roots() {
     );
     assert!(matches!(
         plugin_error_as_vdfs(
-            dispatch(&vdfs, "alpha", &ctx_with(vdfs_mkdir::ACTION_KEY))
-                .await
-                .map(|_| ())
-                .unwrap_err()
+            dispatch(
+                &vdfs,
+                "alpha",
+                &ctx_with(vdfs_write::Request {
+                    content: VdfsContent::dir()
+                })
+            )
+            .await
+            .map(|_| ())
+            .unwrap_err()
         ),
         VdfsError::Invalid(_)
     ));

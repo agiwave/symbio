@@ -11,7 +11,6 @@ use crate::contract::vdfs_delete;
 use crate::contract::vdfs_export;
 use crate::contract::vdfs_import;
 use crate::contract::vdfs_list;
-use crate::contract::vdfs_mkdir;
 use crate::contract::vdfs_read;
 use crate::contract::vdfs_stat;
 use crate::contract::vdfs_test;
@@ -30,7 +29,6 @@ fn action_key_set_is_the_operation_surface() {
         vdfs_read::ACTION_KEY,
         vdfs_write::Request::ACTION_KEY,
         vdfs_delete::Request::ACTION_KEY,
-        vdfs_mkdir::ACTION_KEY,
         vdfs_test::Request::ACTION_KEY,
         vdfs_import::Request::ACTION_KEY,
         vdfs_export::Request::ACTION_KEY,
@@ -43,7 +41,6 @@ fn action_key_set_is_the_operation_surface() {
             "vdfs.read",
             "vdfs.write",
             "vdfs.delete",
-            "vdfs.mkdir",
             "vdfs.test",
             "vdfs.import",
             "vdfs.export",

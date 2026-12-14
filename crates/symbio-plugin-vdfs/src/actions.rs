@@ -46,7 +46,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_stat;
@@ -254,7 +253,6 @@ pub async fn handle(
         Some(vdfs_read::ACTION_KEY) => read(fs, addr, ctx).await,
         Some(vdfs_write::Request::ACTION_KEY) => write(fs, addr, ctx).await,
         Some(vdfs_delete::Request::ACTION_KEY) => delete(fs, addr, ctx).await,
-        Some(vdfs_mkdir::ACTION_KEY) => mkdir(fs, addr, ctx).await,
         // 本层只实现**资源动作**。其它动作属于地址上的属主插件，由容器按地址
         // 分发——访问层不替任何人代发（那会让它变成路由的中间层）。
         Some(action) => Err(PluginError::NotFound(format!(
@@ -376,9 +374,14 @@ async fn write(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     let req: vdfs_write::Request = ctx.payload().unwrap_or_default();
-    // 机制级守卫：写入必须携带内容（语义级校验归实现方）
-    if req.content.text.is_none() && req.content.b64.is_none() {
-        return Err(VdfsError::invalid("写入需要 text 或 b64 之一作为内容").into());
+    // 机制级守卫：写入必须携带**内容或建目录意图**（语义级校验归实现方）。
+    // 建目录是 `kind = dir` 的载荷，没有正文——它不是「空写入」，不能按
+    // 「必须带 text / b64」拒掉。
+    if !req.content.is_dir_write() && req.content.text.is_none() && req.content.b64.is_none() {
+        return Err(VdfsError::invalid(
+            "写入需要 text / b64 之一作为内容，或用 attrs.kind=dir 建目录",
+        )
+        .into());
     }
     let mut r = payload_as::<vdfs_write::Response>(
         fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?,
@@ -409,22 +412,9 @@ async fn delete(
     })
 }
 
-async fn mkdir(
-    fs: &UnifiedFs,
-    addr: &str,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> PluginInvokeResponse<PluginPayload> {
-    fs.call(addr, ctx).await?;
-    respond(&vdfs_write::Response {
-        name: None,
-        adr: Some(addr.to_string()),
-        created: true,
-    })
-}
-
 // ==================== 组合操作（edit / search / tree）====================
 //
-// 实现方只出**原子动作**（list / stat / read / write / delete / mkdir / action）；
+// 实现方只出**原子动作**（list / stat / read / write / delete / action）；
 // 组合逻辑在访问层**只写一次**——前端协议入口用 [`handle`] 里的 handler，LLM 工具
 // 链路（`tools::ToolFs`）直接调用 `edit_via` / `search_via`，任何实现方都无需
 // 重复实现这些逻辑。
