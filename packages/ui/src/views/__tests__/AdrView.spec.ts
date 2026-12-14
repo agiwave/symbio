@@ -5,7 +5,7 @@ import { defineComponent, h, reactive } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
   route: {
-    params: { dir: 'model' },
+    params: { dir: 'model' as string | string[] },
     query: {} as Record<string, string>,
     fullPath: '/model',
     path: '/model',
@@ -31,10 +31,16 @@ vi.mock('vue-router', () => ({
 vi.mock('@/components/adr/AdrWorkbench.vue', () => ({
   default: defineComponent({
     name: 'AdrWorkbench',
-    setup(_props, { expose, slots, emit }) {
+    props: {
+      addr: { type: String, default: '' },
+      select: { type: String, default: null },
+    },
+    setup(props, { expose, slots, emit }) {
       expose({ confirmRouteLeave: hoisted.workbenchConfirm })
       return () =>
         h('div', { class: 'workbench-stub' }, [
+          // 绑定（绑哪个目录 + 选中哪一项）以属性落到 DOM，供用例断言
+          h('span', { class: 'stub-bind', 'data-addr': props.addr, 'data-select': props.select ?? '' }),
           slots['rail-header']?.(),
           slots['detail-bar']?.(),
           h(
@@ -146,5 +152,43 @@ describe('AdrView 专注详情弹层（detail effect）', () => {
 
     expect(document.querySelector('.detail-popup')).toBeNull()
     expect(hoisted.push).toHaveBeenCalledWith({ path: '/agent/s1', query: {} })
+  })
+})
+
+describe('AdrView 地址页绑定（打开的就是那个节点）', () => {
+  function bindOf() {
+    const el = wrapper!.find('.stub-bind')
+    return { addr: el.attributes('data-addr'), select: el.attributes('data-select') }
+  }
+
+  it('★ /agent/<id> 绑父目录 + 选中它：右栏是智能体对话页，不是它的第一个子目录', async () => {
+    hoisted.route.params.dir = ['agent', 'abc123']
+    hoisted.route.path = '/agent/abc123'
+    wrapper!.unmount()
+    wrapper = mount(AdrView)
+    await flushPromises()
+
+    expect(bindOf()).toEqual({ addr: '@vfs/agent', select: 'abc123' })
+  })
+
+  it('?dir=1 绑地址自身：明确要看它的内部', async () => {
+    hoisted.route.params.dir = ['agent', 'abc123']
+    hoisted.route.path = '/agent/abc123'
+    hoisted.route.query = { dir: '1' }
+    wrapper!.unmount()
+    wrapper = mount(AdrView)
+    await flushPromises()
+
+    expect(bindOf()).toEqual({ addr: '@vfs/agent/abc123', select: '' })
+  })
+
+  it('更深的内部地址（<id>/workdir）仍绑自身', async () => {
+    hoisted.route.params.dir = ['agent', 'abc123', 'workdir']
+    hoisted.route.path = '/agent/abc123/workdir'
+    wrapper!.unmount()
+    wrapper = mount(AdrView)
+    await flushPromises()
+
+    expect(bindOf()).toEqual({ addr: '@vfs/agent/abc123/workdir', select: '' })
   })
 })

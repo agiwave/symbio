@@ -141,9 +141,11 @@ export interface UseAdrOptions {
    *
    * 控件不持有浏览器路由：效果只说「去这个地址」，呈现方式（push 新页）由宿主决定。
    * `select` 非空时表示「打开该目录页并选中这一项」。`detail` 为真时宿主应
-   * 以**专注详情页**呈现（只铺表单 / 读数，不展开三栏资源浏览器）。
+   * 以**专注详情页**呈现（只铺表单 / 读数，不展开三栏资源浏览器）。`browse` 为真
+   * 表示「进入这个节点的**内部**」（`open-container`）：地址页的缺省语义是
+   * 「打开这一项」，钻进去是另一件事，宿主因此不能把两者混为一谈。
    */
-  onOpen?: (address: string, select?: string, detail?: boolean) => void
+  onOpen?: (address: string, select?: string, detail?: boolean, browse?: boolean) => void
 }
 
 export function useAdr(opts: UseAdrOptions) {
@@ -1204,14 +1206,18 @@ export function useAdr(opts: UseAdrOptions) {
           // 不必在声明里重复地址（声明是静态的，地址是运行时的）。
           // 带 `id` 时按地址代数打开它的**直接子项**：声明仍是静态的相对段名，
           // 前端只做拼地址这一件机制事，不认识那个段是什么业务。
-          if (effect.address) opts.onOpen?.(effect.address)
+          // 这条效果就是「进入下一级」：目标是**浏览**那个地址的内部，
+          // 不是「打开那一项」——两者的地址可以相同，语义不同。
+          if (effect.address) opts.onOpen?.(effect.address, undefined, false, true)
           else if (
             effect.id &&
             selectedNode.value &&
             !isAdrDraft(selectedNode.value)
           ) {
-            opts.onOpen?.(adrJoin(selectedNode.value.path, effect.id))
-          } else if (selectedNode.value) opts.onOpen?.(selectedNode.value.path)
+            opts.onOpen?.(adrJoin(selectedNode.value.path, effect.id), undefined, false, true)
+          } else if (selectedNode.value) {
+            opts.onOpen?.(selectedNode.value.path, undefined, false, true)
+          }
           break
         case 'reveal': {
           // 与 `open` 同一条相对地址规则：静态声明只给子段名，运行时按当前

@@ -23,7 +23,9 @@ import {
   isAdrDeepPage,
   shouldShowBack,
   adrAddrOf,
+  adrBindingOf,
   adrBrowserPathOf,
+  isAdrEntryAddr,
   ADR_HOME_PATH,
 } from '../adrAddress'
 import { setAdrRoot, resetAdrRoot } from '../adrRoot'
@@ -188,5 +190,53 @@ describe('shouldShowBack — 返回键「深地址 + 有来源 + 深过一级类
   it('带 query 的深地址仍按段数判定（route.fullPath 可直接传入）', () => {
     expect(shouldShowBack('/agent/abc123?select=x', true)).toBe(true)
     expect(shouldShowBack('/agent/abc123?select=x', false)).toBe(false)
+  })
+})
+
+describe('adrBindingOf — 地址页绑定（打开的就是那个节点）', () => {
+  it('★ 条目地址 → 父目录 + 选中这一项（/agent/<id> 要出对话页，不是它的第一个子目录）', () => {
+    expect(adrBindingOf('@vfs/agent/abc123')).toEqual({ addr: '@vfs/agent', select: 'abc123' })
+    expect(adrBindingOf('@vfs/model/Strata')).toEqual({ addr: '@vfs/model', select: 'Strata' })
+    expect(adrBindingOf('@vfs/chat/room-1')).toEqual({ addr: '@vfs/chat', select: 'room-1' })
+  })
+
+  it('?dir=1 → 浏览它的内部（open-container 的「进入下一级」）', () => {
+    expect(adrBindingOf('@vfs/agent/abc123', { dir: true })).toEqual({
+      addr: '@vfs/agent/abc123',
+      select: null,
+    })
+  })
+
+  it('深链已给选中项时以它为准', () => {
+    expect(adrBindingOf('@vfs/agent', { select: 'abc123' })).toEqual({
+      addr: '@vfs/agent',
+      select: 'abc123',
+    })
+    // 两者同时出现：选中项属于绑定地址的直接子项，地址本身不再被当作条目。
+    expect(adrBindingOf('@vfs/agent/abc123', { select: 'definition' })).toEqual({
+      addr: '@vfs/agent/abc123',
+      select: 'definition',
+    })
+  })
+
+  it('根 / 一级类别页 / 更深的内部地址 → 绑定地址自身', () => {
+    expect(adrBindingOf('@vfs')).toEqual({ addr: '@vfs', select: null })
+    expect(adrBindingOf('@vfs/agent')).toEqual({ addr: '@vfs/agent', select: null })
+    expect(adrBindingOf('@vfs/agent/abc123/workdir')).toEqual({
+      addr: '@vfs/agent/abc123/workdir',
+      select: null,
+    })
+  })
+
+  it('空选中项不算选中', () => {
+    expect(adrBindingOf('@vfs/agent', { select: '  ' })).toEqual({ addr: '@vfs/agent', select: null })
+  })
+
+  it('isAdrEntryAddr 只认恰好两级', () => {
+    expect(isAdrEntryAddr('@vfs/agent/abc123')).toBe(true)
+    expect(isAdrEntryAddr('@vfs/agent/abc123/')).toBe(true)
+    expect(isAdrEntryAddr('@vfs/agent')).toBe(false)
+    expect(isAdrEntryAddr('@vfs')).toBe(false)
+    expect(isAdrEntryAddr('@vfs/agent/abc123/workdir')).toBe(false)
   })
 })

@@ -36,7 +36,7 @@
   <AdrWorkbench
     ref="workbenchRef"
     :key="reloadKey"
-    :addr="addr"
+    :addr="boundAddr"
     :select="focus"
     :detail-only="detailOnly"
     @open="onOpen"
@@ -118,7 +118,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import AdrWorkbench from '@/components/adr/AdrWorkbench.vue'
 import HomedirEntry from '@/components/common/HomedirEntry.vue'
 import { useAgentsStore } from '@/stores/agents'
-import { adrAddrOf, adrBrowserPathOf, shouldShowBack } from '@/schemas/adrAddress'
+import { adrAddrOf, adrBindingOf, adrBrowserPathOf, shouldShowBack } from '@/schemas/adrAddress'
 
 const route = useRoute()
 const router = useRouter()
@@ -144,20 +144,38 @@ onBeforeRouteUpdate(() => workbenchRef.value?.confirmRouteLeave() ?? true)
 // 换算规则在 `schemas/adrAddress`（唯一来源）：路由宿主不该持有第二份，
 // 且那里才测得动（本文件依赖 vue-router / store / 子组件）。
 
-/** 绑定给控件的数据地址：`/` → `<根>`；`/<dir…>` → `<根>/<dir…>` */
+/** 浏览器地址对应的数据地址：`/` → `<根>`；`/<dir…>` → `<根>/<dir…>` */
 const addr = computed(() => adrAddrOf(route.params.dir as string | string[] | undefined))
 
 /**
  * 到达后要顺带选中的**末段名**（`?select=`）。
  *
- * 文件没有自己的地址页（详情在三栏的右栏），所以「打开文件」的地址形态是
- * 「父目录 + `?select=<文件名>`」。只接受字符串；数组 / 缺省一律视为不选——
- * 形状不对时宁可落到目录页，也不猜。
+ * 只接受字符串；数组 / 缺省一律视为不选——形状不对时宁可落到目录页，也不猜。
  */
-const focus = computed(() => {
+const querySelect = computed(() => {
   const s = route.query.select
   return typeof s === 'string' && s.trim() ? s : null
 })
+
+/** `?dir=1` = 明确要看这个地址的**内部**（`open-container` 那种「进入下一级」） */
+const browseDir = computed(() => route.query.dir === '1')
+
+/**
+ * 控件绑定：**绑哪个目录 + 选中哪一项**（规则在 `schemas/adrAddress.adrBindingOf`）。
+ *
+ * 关键一条：`/agent/<id>`、`/model/<名字>` 这类**条目地址**绑的是它的父目录 +
+ * 这一项本身，所以右栏是这一项自己的详情（智能体 = 对话页，模型 = 配置表单），
+ * 而不是「把条目当目录打开，露出一个空页」。`?dir=1` 才浏览它的内部。
+ */
+const binding = computed(() =>
+  adrBindingOf(addr.value, { select: querySelect.value, dir: browseDir.value }),
+)
+
+/** 绑定给控件的数据地址 */
+const boundAddr = computed(() => binding.value.addr)
+
+/** 到达后要选中的项：深链优先，其次是「打开这条地址本身」 */
+const focus = computed(() => querySelect.value ?? binding.value.select)
 
 /**
  * 专注详情页（`?detail=1`）：只铺一项的详情，不展开三栏浏览器。
@@ -174,7 +192,7 @@ const detailOnly = computed(() => route.query.detail === '1')
  * 带 `select` 时（打开文件）也把选中项写进 URL——刷新/返回后仍是同一个视图；
  * 路径与选中项都相同则不 push（避免同一地点在历史里叠两条）。
  */
-function onOpen(target: string, select?: string, detail?: boolean) {
+function onOpen(target: string, select?: string, detail?: boolean, browse?: boolean) {
   if (detail) {
     detailPopup.value = { addr: target, select: select ?? null }
     return
@@ -182,14 +200,18 @@ function onOpen(target: string, select?: string, detail?: boolean) {
   const path = adrBrowserPathOf(target)
   const query: Record<string, string> = {}
   if (select) query.select = select
-  if (path === route.path && (select ?? null) === focus.value) return
+  // 钻入容器 = 浏览这一层，不是「打开这一项」；地址页的缺省语义是后者。
+  if (browse) query.dir = '1'
+  const same =
+    path === route.path && querySelect.value === (select ?? null) && browseDir.value === Boolean(browse)
+  if (same) return
   void router.push({ path, query })
 }
 
 /** 弹层里再打开一个地址：先收起弹层，再走正常地址页（深链仍是一个新页面）。 */
-function onPopupOpen(target: string, select?: string, detail?: boolean) {
+function onPopupOpen(target: string, select?: string, detail?: boolean, browse?: boolean) {
   detailPopup.value = null
-  onOpen(target, select, detail)
+  onOpen(target, select, detail, browse)
 }
 
 /**

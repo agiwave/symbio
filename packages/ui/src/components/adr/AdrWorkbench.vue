@@ -392,7 +392,7 @@ const emit = defineEmits<{
    * 地址页（三栏的右栏才是详情），于是给「父目录 + `select`」，宿主据此 push
    * 一个「父目录地址页 + 选中项」。
    */
-  (e: 'open', addr: string, select?: string, detail?: boolean): void
+  (e: 'open', addr: string, select?: string, detail?: boolean, browse?: boolean): void
 }>()
 
 const {
@@ -454,8 +454,8 @@ const {
 } = useAdr({
   addr: computed(() => props.addr),
   select: computed(() => props.select ?? null),
-  onOpen: (address: string, select?: string, detail?: boolean) => {
-    guardLeave(() => emit('open', address, select, detail))
+  onOpen: (address: string, select?: string, detail?: boolean, browse?: boolean) => {
+    guardLeave(() => emit('open', address, select, detail, browse))
   },
 })
 
@@ -717,7 +717,8 @@ function onItemClick(n: AdrItem) {
     if (selectedId.value === n.id) return void select(n)
     return guardLeave(() => void select(n))
   }
-  guardLeave(() => emit('open', n.path))
+  // 钻入目录 = 浏览那一层的内部（`browse`）；不带它，地址页会按「打开这一项」处理。
+  guardLeave(() => emit('open', n.path, undefined, false, true))
 }
 
 /**

@@ -1419,6 +1419,41 @@ describe('useAdr 后续动作 reveal：文件详情落在父目录 + 选中项',
   })
 })
 
+describe('useAdr 后续动作 open：进下一级是「浏览内部」，不是「打开这一项」', () => {
+  it('★ open-container 带 browse 交给宿主（地址页缺省语义是打开这一项）', async () => {
+    const agent: AdrItem = {
+      path: '@vfs/agent/s1',
+      name: 's1',
+      title: '助手',
+      kind: 'agent',
+      status: 'active',
+      access: 'rw',
+      ext: 'agent',
+    }
+    mocks.listAdr.mockResolvedValue({
+      path: '@vfs/agent',
+      node: {
+        path: '@vfs/agent',
+        name: 'agent',
+        title: '智能体',
+        kind: 'dir',
+        status: 'active',
+        access: 'l',
+      },
+      items: [agent],
+    })
+    const onOpen = vi.fn()
+    const { api, wrapper } = mountHost('@vfs/agent', undefined, { onOpen })
+    await settle()
+    await api.select(agent)
+
+    await api.applyEffects([{ kind: 'open' }])
+
+    expect(onOpen).toHaveBeenCalledWith('@vfs/agent/s1', undefined, false, true)
+    wrapper.unmount()
+  })
+})
+
 describe('useAdr 节点视图就地收敛（智能体运行态）', () => {
   const AGENT_DIR = '@vfs/agent'
 
