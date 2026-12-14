@@ -115,7 +115,7 @@ async fn node_name_is_the_mount_name_not_the_physical_name() {
     let n = m.node(&node_spec()).await;
     assert_eq!(n.name, MOUNT_FILE, "挂载列表里的名字必须是 WORKSPACE.md");
     assert_eq!(n.title, SEGMENT_TITLE);
-    assert_eq!(n.kind, "workspace", "场景 kind 只承载语义");
+    assert_eq!(n.seg(), Some("workspace"), "场景语义只挂 seg，不占 kind");
 }
 
 /// 片段规格 = 本层的全部「个性」：标题 / 地址 / 互属说明 / 空提示

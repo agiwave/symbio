@@ -236,7 +236,8 @@ export interface AdrNewType {
  * 虚拟文件系统节点（文件或目录）——**一份自述，不含地址**。
  *
  * 目录与文件不做类型区分：`access.list` 为真即可列（目录），`access.read` 为真
- * 即可读（文件）。`kind` 只承载场景语义，不得用于能力判定。
+ * 即可读（文件）。[`AdrNode.kind`] 只是这个形态的**词面投影**（`file` / `dir`），
+ * 不得用于能力判定；「这是哪一类东西」是场景语义，读 {@link adrSegOf}。
  *
  * ## 为什么这里没有 `path`
  *
@@ -253,6 +254,7 @@ export interface AdrNode {
   name: string
   title: string
   description?: string
+  /** **机制形态位**：只认 `file` / `dir`（形态判据看 `access`，不是这里） */
   kind: string
   status: string
   /** 访问位紧凑表示（如 'rw' / 'lt'），由 adrAccessOf 解析 */
@@ -783,34 +785,40 @@ export function isAdrUnder(path: string | null | undefined, dir: string): boolea
   return path === dir || path.startsWith(`${dir}/`)
 }
 
-// ==================== 会话集合的类型词（方案由运行期发现） ====================
+// ==================== 会话集合的场景语义（方案由运行期发现） ====================
 //
 // 会话在 VDFS 上是「叶子 + 内部集合」：叶子地址由节点 `path` / 写入回执 `adr`
-// 给出，集合段名（转写 / 收件箱）由 provider 决定、按 `kind` 认出来
+// 给出，集合段名（转写 / 收件箱）由 provider 决定、按节点的**场景语义**认出来
 // （`services/adrScheme`）。前端**不拼接、不解析**智能体内部地址——一律原样
 // 使用完整地址。
+//
+// ## 为什么不是 `kind`
+//
+// 后端的 `kind` 已收敛成**机制形态位**（只认 `file` / `dir`）：形态判据本来只看
+// 访问位，`kind` 只是它的词面投影。「这是转写段」「这是收件箱」是**场景语义**，
+// 挂节点的 `seg` 键（`attributes` flatten 到顶层，字段名不变）。
 
-/** 转写列表的场景类型（后端 `VDFS_KIND_MESSAGES`）。
+/** 转写列表的场景语义（后端 `KIND_MESSAGES`，挂节点的 `seg`）。
  *
  * 稳定 ASCII 协议词：**与展示名解耦**——段名可以随文案调整，
- * `kind` 才是对外承诺的标识。跨栈一致性由 `scripts/audits/protocol-mirror-audit.mjs`
- * 的 X-002 组校验。 */
-export const VDFS_KIND_MESSAGES = 'messages'
+ * `seg` 才是对外承诺的标识。跨栈一致性由
+ * `scripts/audits/protocol-mirror-audit.mjs` 的 A 组校验。 */
+export const VDFS_SEG_VALUE_MESSAGES = 'messages'
 
 /**
- * 收件箱的场景类型（后端 `VDFS_KIND_INBOX`）。
+ * 收件箱的场景语义（后端 `KIND_INBOX`，挂节点的 `seg`）。
  *
- * 与 [`VDFS_KIND_MESSAGES`] 同款：段名是展示名（随后端文案可变），`kind`
+ * 与 [`VDFS_SEG_VALUE_MESSAGES`] 同款：段名是展示名（随后端文案可变），`seg`
  * 才是对外承诺的标识。前端按它把收件箱从智能体内部的若干并列集合里认出来。
  */
-export const VDFS_KIND_INBOX = 'inbox'
+export const VDFS_SEG_VALUE_INBOX = 'inbox'
 
 /**
  * 智能体地址方案（**运行期数据**）。
  *
  * - `mountDir`    挂载目录地址（如 `<根>/agent`、`agent/<id>/agent`）
  * - `messagesSeg` 转写列表的段名（展示名，随后端下发）
- * - `inboxSeg`    收件箱的段名（同上，按 `VDFS_KIND_INBOX` 认出）
+ * - `inboxSeg`    收件箱的段名（同上，按 `VDFS_SEG_VALUE_INBOX` 认出）
  *
  * 解析见 `services/adrScheme.ensureAgentScheme()`。之所以是值而不是
  * 常量：`schemas/` 不允许反向依赖 `services/`，而这几项是列目录才能拿到的。
@@ -895,6 +903,18 @@ export function chimeKindOfOutcome(outcome?: AgentOutcome): CompletionKind {
   if (outcome === OUTCOME_ABORTED) return 'aborted'
   if (outcome === OUTCOME_FAILED) return 'failed'
   return 'completed'
+}
+
+/**
+ * 节点自报的**场景语义**（后端 `NODE_KEY_SEG`，经 `attributes` flatten 到顶层）。
+ *
+ * 与 {@link AdrNode.kind} 的分工是硬的：`kind` 只答**形态**（`file` / `dir`），
+ * 本函数答**是哪一类东西**（转写段 / 收件箱 / 子智能体清单…）。机制不读它，
+ * 读它的是消费方——因此后端加一种场景，前端不必改内核，只需在这里认。
+ */
+export function adrSegOf(node: Record<string, unknown> | null | undefined): string | undefined {
+  const seg = node?.seg
+  return typeof seg === 'string' && seg ? seg : undefined
 }
 
 /** 生效的呈现扩展名：显式 ext 优先，否则由 name 推导 */

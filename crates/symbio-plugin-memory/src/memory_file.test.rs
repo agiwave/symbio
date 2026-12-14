@@ -340,7 +340,7 @@ async fn node_shape_is_shared_by_list_and_stat() {
 
     assert_eq!(n.name, FILE_NAME, "节点名 = 真实文件名");
     assert_eq!(n.title, "工作区记忆");
-    assert_eq!(n.kind, "work");
+    assert_eq!(n.seg(), Some("work"));
     assert_eq!(n.size, Some("内容".len() as u64));
     assert!(n.updated_at.is_some());
     assert_eq!(n.access, VdfsAccess::READ_WRITE, "记忆恒可读写");

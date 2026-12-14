@@ -380,7 +380,10 @@ export const CONTRACT_BASELINE = 50
 // gateway / agent 插件要写它、宿主读侧（ingress / supervisor）读它，各写一份字面量会静默
 // 漂移；插件不得直依赖内核（HS-001），故经门面转出键名。转的是**键名**，不是新增的
 // 可写路径（与 `NODE_KEY_ICON` 同类）。
-export const GRAMMAR_BASELINE = 112
+// 112 → 111（kind 归位）：`NODE_KEY_SEG` 曾随「场景语义挂 attributes」一同出门面，
+// 但插件侧一律走 `VdfsNode::with_seg` / `::seg` 两个方法，常量本身在插件生产代码里
+// 零引用（HS-003：报不出消费方即空转条目）。键名留在内核 `node.rs` 一处，门面撤出。
+export const GRAMMAR_BASELINE = 111
 
 /**
  * 模块级转发的基线：**只许不涨**（）。

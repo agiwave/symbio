@@ -25,21 +25,18 @@ use symbio_plugin_api::{join_addr, EVENT_BUS_KIND_VDFS};
 use self::fs_watcher::FsWatcher;
 use super::types::Agent;
 
-/// 工作目录树节点的 kind（场景自定；机制层仅透传，不参与能力判定）
-pub const TREE_KIND: &str = "dir";
-
-/// 智能体内部：子智能体清单的 kind（`<aid>/subagent` 自身，不是它里面的树节点）。
+/// 智能体内部：子智能体清单的**场景语义**（`<aid>/subagent` 自身，不是它里面的树节点）。
 ///
 /// 与 `KIND_MESSAGES` /
 /// `KIND_INBOX` 同一手法：
-/// `name` / `title` 是展示名，`kind` 是**协议词**。侧栏与卡片按它取图标，
+/// `name` / `title` 是展示名，挂到节点 `seg` 上的是**协议词**。侧栏与卡片按它取图标，
 /// 因此不必把段名（`subagent`）写进任何消费方的判据里。
 pub const KIND_SUB_AGENTS: &str = "subagent";
-/// 智能体内部：工作目录树的 kind（`<aid>/workdir` 自身）。
+/// 智能体内部：工作目录树的**场景语义**（`<aid>/workdir` 自身）。
 ///
-/// 复用 [`TREE_KIND`]：工作目录里展开就是一棵树，消费者按同一个词发现它们，
-/// 「树根」与「树节点」是同一类资源在同一场景下的两种位置。
-pub const KIND_WORKDIR: &str = TREE_KIND;
+/// 与 [`KIND_SUB_AGENTS`] 同款：它是段语义，不是形态——工作目录节点的形态由
+/// 构造器（`VdfsNode::dir`）给，这里是「这一段是什么」。
+pub const KIND_WORKDIR: &str = "workdir";
 
 /// 子类别的项级分发键（保持兼容；图标已改由节点 `plugin_icon` 自述）。
 const ATTR_CONFIG_TYPE: &str = "config_type";
@@ -66,15 +63,14 @@ pub const TITLE_WORKDIR: &str = "工作目录";
 /// 日志与文件名，不受编码 / 输入法影响。段名与展示名的配对因此与段本身同处——
 /// 新增一类集合不必在两处同步改字符串。
 pub fn sub_agents_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
-    let mut n = symbio_platform::kernel::vdfs::VdfsNode::dir(
+    symbio_platform::kernel::vdfs::VdfsNode::dir(
         SEG_SUB_AGENTS,
         TITLE_SUB_AGENTS,
         symbio_platform::kernel::vdfs::VdfsAccess::LIST,
     )
     .with_icon(ICON_SUB_AGENTS)
-    .with_description("子智能体清单：本会话派出的下代会话");
-    n.kind = KIND_SUB_AGENTS.to_string();
-    n
+    .with_description("子智能体清单：本会话派出的下代会话")
+    .with_seg(KIND_SUB_AGENTS)
 }
 
 /// 工作目录树根节点（`list` 与 `stat` 共用同一份形状）。理由同上。
@@ -84,15 +80,14 @@ pub fn sub_agents_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
 /// 该目录地址调用 `vdfs.read`；`t` 声明这棵目录值得按树浏览，不触发整棵子树预取。
 /// `w` 不给：目录的写由具体文件节点承载。
 pub fn workdir_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
-    let mut n = symbio_platform::kernel::vdfs::VdfsNode::dir(
+    symbio_platform::kernel::vdfs::VdfsNode::dir(
         SEG_WORKDIR,
         TITLE_WORKDIR,
         symbio_platform::kernel::vdfs::VdfsAccess::LIST_TRAVERSE,
     )
     .with_icon(ICON_DIRECTORY)
-    .with_description("工作目录：本会话可读写的磁盘目录树（相对路径从这里起算）");
-    n.kind = KIND_WORKDIR.to_string();
-    n
+    .with_description("工作目录：本会话可读写的磁盘目录树（相对路径从这里起算）")
+    .with_seg(KIND_WORKDIR)
 }
 
 /// 从会话元数据取工作目录（缺失/为空 = 该会话无 tree 数据）
@@ -212,6 +207,8 @@ pub async fn list_children(
 /// 不读，用户看到的就是空文件。纯文本编辑器对各语言一视同仁，不按后缀分支。
 fn tree_node(name: &str, meta: &std::fs::Metadata) -> VdfsNode {
     let is_dir = meta.is_dir();
+    // 形态**由构造器给**（`dir` / `file` 各自带对的 `kind`），这里不再覆写：
+    // 覆写成同一个词会让文件节点自称目录，而 `kind` 正是形态的词面投影。
     let mut n = if is_dir {
         VdfsNode::dir(name, name, VdfsAccess::LIST_TRAVERSE).with_icon(ICON_DIRECTORY)
     } else {
@@ -220,7 +217,6 @@ fn tree_node(name: &str, meta: &std::fs::Metadata) -> VdfsNode {
         f.ext = Some("text".to_string());
         f
     };
-    n.kind = TREE_KIND.to_string();
     n.updated_at = meta
         .modified()
         .ok()

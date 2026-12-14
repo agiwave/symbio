@@ -99,7 +99,7 @@ fn node_carries_presentation_differential() {
     let n = node_of(&sample(), Some(123));
     assert_eq!(n.name, "openai-1");
     assert_eq!(n.title, "我的 OpenAI");
-    assert_eq!(n.kind, PLUGIN_ID_MODEL);
+    assert_eq!(n.seg(), Some(PLUGIN_ID_MODEL));
     assert_eq!(n.ext.as_deref(), Some(VDFS_EXT_FORM));
     assert_eq!(n.status, VDFS_STATUS_ACTIVE);
     assert_eq!(n.description.as_deref(), Some("gpt-4o"));

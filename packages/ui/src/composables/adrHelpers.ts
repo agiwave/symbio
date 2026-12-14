@@ -82,6 +82,9 @@ export function affects(dir: string, changePath: string): boolean {
  *
  * 其余呈现字段留空——「还没有的东西」不该假装有内容（用户第 2 点：新建时
  * 详情页是缺 id / 名字的，选中一项后才是带内容的那一页）。
+ *
+ * `kind` 是**机制形态位**（`file` / `dir`），不是渲染器键：草稿是一个还没落盘的
+ * 条目，落成后是文件，因此这里给 `file`。它**不参与任何判定**（形态看 `access`）。
  */
 export function draftNodeOf(type: AdrNewType): AdrItem {
   return {
@@ -89,7 +92,7 @@ export function draftNodeOf(type: AdrNewType): AdrItem {
     path: '',
     name: '',
     title: '',
-    kind: type.ext,
+    kind: 'file',
     status: VDFS_STATUS_ACTIVE,
     access: 'w',
     ext: type.node_ext || type.ext,

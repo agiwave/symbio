@@ -89,7 +89,7 @@ fn message_node_carries_declared_recovery_actions() {
 }
 
 /// 智能体节点：`ext = agent`（前端据此选聊天工作区渲染器）、
-/// kind / 状态 / 更新时间 / 摘要与 `agent_node` 的单点形状同源
+/// 场景语义 / 状态 / 更新时间 / 摘要与 `agent_node` 的单点形状同源
 #[test]
 fn agent_node_carries_renderer_ext_and_presentation() {
     let mut s = Agent::new("abc");
@@ -98,7 +98,12 @@ fn agent_node_carries_renderer_ext_and_presentation() {
     let idle = agent_node(&AgentSummary::of(&s), &AgentRuntime::idle());
     assert_eq!(idle.name, "abc");
     assert_eq!(idle.effective_ext().as_deref(), Some("agent"));
-    assert_eq!(idle.kind, PLUGIN_ID_AGENT);
+    assert_eq!(
+        idle.seg(),
+        Some(PLUGIN_ID_AGENT),
+        "「这是智能体」挂 seg，不在 kind 上"
+    );
+    assert_eq!(idle.kind, "file", "kind 是形态位：会话是文件");
     assert_eq!(idle.status, VDFS_STATUS_ACTIVE);
     assert_eq!(idle.updated_at, Some(1_700_000_000_000));
     assert_eq!(idle.access.flags(), "rw", "会话可读可写");
@@ -320,7 +325,7 @@ fn inbox_item_node_reuses_message_shape() {
     };
     let n = inbox_item_node(&item);
     assert_eq!(n.name, "i1", "条目 id 就是地址末段");
-    assert_eq!(n.kind, KIND_INBOX);
+    assert_eq!(n.seg(), Some(KIND_INBOX));
     assert_eq!(
         n.effective_ext().as_deref(),
         Some("message"),
@@ -383,17 +388,19 @@ fn vdfs_internal_dirs_conditional() {
     );
     assert_eq!(without[0].title, TITLE_MESSAGES, "展示名才是中文");
     assert_eq!(
-        without[0].kind, KIND_MESSAGES,
-        "转写列表的 kind 是稳定协议词，不随段名 / 展示名变化"
+        without[0].seg(),
+        Some(KIND_MESSAGES),
+        "转写列表的 seg 是稳定协议词，不随段名 / 展示名变化"
     );
     assert_eq!(without[1].name, SEG_INBOX, "收件箱恒在（消息的入队面）");
     assert_eq!(without[1].title, TITLE_INBOX, "展示名才是中文");
     assert_eq!(
-        without[1].kind, KIND_INBOX,
-        "收件箱的 kind 是稳定协议词（与会话转写消息区分开）"
+        without[1].seg(),
+        Some(KIND_INBOX),
+        "收件箱的 seg 是稳定协议词（与会话转写消息区分开）"
     );
     // 左栏只列**用户要浏览的资源**：转写已在会话正文显示，收件箱是内部机制，
-    // 两者都不该在导航里再出现一次。`hidden` 只挡清单，寻址与 kind 发现照常。
+    // 两者都不该在导航里再出现一次。`hidden` 只挡清单，寻址与 seg 发现照常。
     assert!(
         without[0].hidden && without[1].hidden,
         "转写 / 收件箱不进导航（hidden 只影响清单）"
@@ -409,9 +416,9 @@ fn vdfs_internal_dirs_conditional() {
     assert_eq!(without[4].name, workdir::SEG_SUB_AGENTS);
     assert_eq!(without[4].title, "子智能体", "展示名才是中文");
     assert_eq!(
-        without[4].kind,
-        workdir::KIND_SUB_AGENTS,
-        "子智能体区段的 kind 是稳定协议词，不随段名变化"
+        without[4].seg(),
+        Some(workdir::KIND_SUB_AGENTS),
+        "子智能体区段的 seg 是稳定协议词，不随段名变化"
     );
     assert!(
         without
@@ -427,9 +434,9 @@ fn vdfs_internal_dirs_conditional() {
     assert_eq!(with[4].name, workdir::SEG_WORKDIR);
     assert_eq!(with[5].name, workdir::SEG_SUB_AGENTS);
     assert_eq!(
-        with[4].kind,
-        workdir::KIND_WORKDIR,
-        "工作目录区段的 kind 与目录树节点同词（同一类资源的两种位置）"
+        with[4].seg(),
+        Some(workdir::KIND_WORKDIR),
+        "工作目录区段的 seg 自报「这一段是工作目录」"
     );
     assert!(
         with[4].is_dir() && !with[4].access.write,

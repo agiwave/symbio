@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 use symbio_platform::kernel::capability::Registry;
 use symbio_platform::kernel::plugin::{Plugin, PluginError, PluginInvokeRequest};
-use symbio_platform::kernel::vdfs::{VdfsItem, VdfsNode, VDFS_KIND_DIR};
+use symbio_platform::kernel::vdfs::{VdfsItem, VdfsNode};
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
     action_call, capability_vdfs_root, declared_addr_root, join_addr, vdfs_list_items, VAP_SCHEME,
@@ -92,7 +92,9 @@ pub(crate) async fn list_resource_tree(
             dir.path.clone()
         };
         // 目录列不出来（不可列 / 属主没应答）⇒ 只列目录名，不猜里面有什么。
-        let entries = if dir.node.kind == VDFS_KIND_DIR {
+        // 判据是**访问位**（`is_dir()`），不是 `kind` 的词面——与 VDFS 规范
+        // §1 不变量 2「能力只认访问位」同一条。
+        let entries = if dir.node.is_dir() {
             list_dir(&root, ctx, &addr).await.unwrap_or_default()
         } else {
             Vec::new()

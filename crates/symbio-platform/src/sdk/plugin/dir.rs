@@ -769,8 +769,8 @@ impl PluginConfigFile {
     /// 不是某个保留地址段。`ext` 显式声明为 `form`，覆盖由文件名推导出的 `yml`
     /// （这正是 `ext` 的用途：呈现方式由声明决定，不由文件名猜）。
     pub fn node(&self) -> VdfsNode {
-        let mut n = VdfsNode::file(PLUGIN_FILE, &self.label, VdfsAccess::READ_WRITE);
-        n.kind = self.dir.name().to_string();
+        let mut n = VdfsNode::file(PLUGIN_FILE, &self.label, VdfsAccess::READ_WRITE)
+            .with_seg(self.dir.name());
         n.ext = Some(VDFS_EXT_FORM.to_string());
         n.schema = serde_json::to_value(&self.definition).ok();
         n

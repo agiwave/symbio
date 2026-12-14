@@ -119,9 +119,9 @@ fn anchor_raises_the_baseline_so_a_fire_is_not_repeated() {
 
 /// 清单里的**非会话项**不参与判定（本插件是按名字取数的外来读者）。
 #[test]
-fn agent_view_only_accepts_agent_kind_nodes() {
+fn agent_view_only_accepts_agent_seg_nodes() {
     let mut node = VdfsNode::file("s-1", "智能体", VdfsAccess::READ_WRITE)
-        .with_kind(PLUGIN_ID_AGENT)
+        .with_seg(PLUGIN_ID_AGENT)
         .with_attribute("agent_adr", json!(adr("s-1")))
         .with_attribute("metadata", hb_meta(true, 60, "巡检"));
     node.updated_at = Some(1_234);
@@ -132,12 +132,12 @@ fn agent_view_only_accepts_agent_kind_nodes() {
     assert_eq!(v.updated_at, Some(1_234));
     assert!(!v.working, "status 缺席不等于在跑");
 
-    // 别的 kind（挂载根、消息、收件箱）一律跳过
-    let other = VdfsNode::dir("inbox", "收件箱", VdfsAccess::LIST).with_kind("dir");
+    // 别的 seg（挂载根、消息、收件箱）一律跳过
+    let other = VdfsNode::dir("inbox", "收件箱", VdfsAccess::LIST).with_seg("inbox");
     assert!(!AgentView::is_agent_kind(&other));
 
     // owner 没给完整地址的节点不是智能体项：本插件不拿 name 拼地址
-    let no_adr = VdfsNode::file("s-2", "智能体", VdfsAccess::READ_WRITE).with_kind(PLUGIN_ID_AGENT);
+    let no_adr = VdfsNode::file("s-2", "智能体", VdfsAccess::READ_WRITE).with_seg(PLUGIN_ID_AGENT);
     assert!(!AgentView::is_agent_kind(&no_adr));
 }
 
@@ -145,7 +145,7 @@ fn agent_view_only_accepts_agent_kind_nodes() {
 #[test]
 fn agent_view_reads_the_working_status() {
     let node = VdfsNode::file("s-1", "智能体", VdfsAccess::READ_WRITE)
-        .with_kind(PLUGIN_ID_AGENT)
+        .with_seg(PLUGIN_ID_AGENT)
         .with_attribute("agent_adr", json!(adr("s-1")))
         .with_status(VDFS_STATUS_WORKING);
     assert!(AgentView::of(&node).working);
@@ -155,7 +155,7 @@ fn agent_view_reads_the_working_status() {
 #[test]
 fn agent_view_tolerates_a_node_without_metadata() {
     let node = VdfsNode::file("s-1", "智能体", VdfsAccess::READ_WRITE)
-        .with_kind(PLUGIN_ID_AGENT)
+        .with_seg(PLUGIN_ID_AGENT)
         .with_attribute("agent_adr", json!(adr("s-1")));
     assert_eq!(AgentView::of(&node).metadata, json!({}));
 }

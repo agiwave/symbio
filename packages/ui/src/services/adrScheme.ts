@@ -14,9 +14,9 @@
  *   发一次 `Stat("")` 取 `new_type`），会话 provider 声明的是
  *   `AdrNewType::new(VDFS_EXT_AGENT, …)` ⇒ 列虚拟根，找 `new_type.ext`
  *   等于 `'agent'` 的子节点即可。
- * - **集合段**：智能体内部的子目录里，转写列表的 `kind` 是 `VDFS_KIND_MESSAGES`、
- *   收件箱的 `kind` 是 `VDFS_KIND_INBOX`（稳定 ASCII 协议词，与展示名解耦）
- *   ⇒ 列任一会话，找 `kind` 命中的子节点。
+ * - **集合段**：智能体内部的子目录里，转写列表的 `seg` 是 `VDFS_SEG_VALUE_MESSAGES`、
+ *   收件箱的 `seg` 是 `VDFS_SEG_VALUE_INBOX`（稳定 ASCII 协议词，与展示名解耦）
+ *   ⇒ 列任一会话，找 `seg` 命中的子节点。
  *
  * ## 挂载目录**不是唯一的一份**，因此按它缓存
  *
@@ -48,8 +48,8 @@ import { listAdr, statAdr } from './adr'
 import { READBACK_REASON } from './readback'
 import {
   VDFS_EXT_AGENT,
-  VDFS_KIND_INBOX,
-  VDFS_KIND_MESSAGES,
+  VDFS_SEG_VALUE_INBOX,
+  VDFS_SEG_VALUE_MESSAGES,
   isAdrSystemAddr,
   adrJoin,
   adrParent,
@@ -136,7 +136,7 @@ export async function findMountDirByNewTypeExt(ext: string): Promise<string | nu
  * 为什么需要它：智能体节点的 `ext` 也是 `agent`，但它是**叶子**。若把
  * `<挂载目录>/<id>` 当成"空间"，后续每一次寻址（清单 / 转写 / 收件箱 / 工作目录）
  * 都会按 `<挂载目录>/<id>/…` 拼，得到的是一串
- * 「智能体内部不存在该路径」「没有 kind=messages 的子节点」。
+ * 「智能体内部不存在该路径」「没有 seg=messages 的子节点」。
  * 目录节点的 `new_type` 只有挂载目录才有，因此 stat 一次即可分辨。
  *
  * @returns `true` / `false` = 后端明确回答；`null` = 读不到自述（IPC 抖动 / 节点刚
@@ -168,7 +168,7 @@ const AGENT_SPACE_MAX_DEPTH = 8
  * `<挂载目录>/<父会话>/subagent/<子>`，它和父会话住在**同一个空间**里，只是
  * 寻址路径长了两段。若把「父目录」当成空间（机械切分地址末两段
  * 就是这样），后续每一次寻址（清单 / 转写 / 收件箱 / 工作目录 / 发消息）都会
- * 按一个**不存在的空间**拼，得到一串「智能体内部不存在该路径」「没有 kind=messages
+ * 按一个**不存在的空间**拼，得到一串「智能体内部不存在该路径」「没有 seg=messages
  * 的子节点」「该路径不可写入」。
  *
  * 判据因此是**节点自述**：从条目所在目录开始逐级向上，第一个自述为
@@ -233,11 +233,12 @@ export async function ensureAdrAgentScheme(): Promise<AdrAgentScheme> {
 }
 
 /**
- * 集合段：列一个会话的内部子项，取 `kind` 命中 `VDFS_KIND_MESSAGES` /
- * `VDFS_KIND_INBOX` 的那两个。
+ * 集合段：列一个会话的内部子项，取 `seg` 命中 `VDFS_SEG_VALUE_MESSAGES` /
+ * `VDFS_SEG_VALUE_INBOX` 的那两个。
  *
- * 按 `kind` 而不是名字——段名是**展示名**（可能随文案调整），`kind` 才是对外
- * 承诺的标识。这也是后端给这些目录显式声明 kind 的唯一理由。
+ * 按 `seg`（场景语义）而不是名字——段名是**展示名**（可能随文案调整），`seg`
+ * 才是对外承诺的标识。这也是后端给这些目录声明 seg 的唯一理由。
+ * 不按 `kind`：它已收敛成机制形态位（`file` / `dir`），认不出「这是哪一段」。
  *
  * 两个段**一次列目录同时取**：它们住在同一个父下，分两次解析就是两次 IPC
  * 换同一份列表。
@@ -257,10 +258,10 @@ async function resolveSegs(mountDir: string): Promise<{ messagesSeg: string; inb
   const messages = children.find(isMessagesSeg)
   const inbox = children.find(isInboxSeg)
   if (!messages) {
-    throw new Error(`转写段未找到：${agentPath} 下没有 kind=${VDFS_KIND_MESSAGES} 的子节点`)
+    throw new Error(`转写段未找到：${agentPath} 下没有 seg=${VDFS_SEG_VALUE_MESSAGES} 的子节点`)
   }
   if (!inbox) {
-    throw new Error(`收件箱段未找到：${agentPath} 下没有 kind=${VDFS_KIND_INBOX} 的子节点`)
+    throw new Error(`收件箱段未找到：${agentPath} 下没有 seg=${VDFS_SEG_VALUE_INBOX} 的子节点`)
   }
   return { messagesSeg: messages.name, inboxSeg: inbox.name }
 }

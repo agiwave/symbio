@@ -378,9 +378,7 @@ impl SingleFileVdfs {
 
     /// 条目节点（缺省呈现：名字 = id、`ext` 由主文件名推导）
     pub fn node_of(&self, e: &entry::Entry) -> VdfsNode {
-        let mut n = e.node(&self.manifest);
-        n.kind = self.kind.clone();
-        n
+        e.node(&self.manifest).with_seg(self.kind.clone())
     }
 
     fn announce(&self, id: &str, _created: bool) {

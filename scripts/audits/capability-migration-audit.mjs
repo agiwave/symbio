@@ -621,7 +621,14 @@ export function capabilityNameHits(file, ids = [], toolNames = []) {
     }
     for (const name of toolNames) {
       const re = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`)
-      if (re.test(code)) out.push({ path: file.path, line: raw.trim(), what: `工具名 \`${name}\`` })
+      if (!re.test(code)) continue
+      // 契约模块接线不是通道：契约模块名与工具名同词（`vdfs_read` 模块承载
+      // `vdfs.read` 动作），`use crate::contract::vdfs_read;` / `payload_as::<
+      // vdfs_read::Response>(p)` 只是把模块引进来、按它的类型取面——与
+      // `USE_ONLY_LINE` / `MOD_DECL_ONLY_LINE` 的「接线不算机制」同一条口径。
+      // 只豁免纯接线形状；同一行仍带分支 / 字符串字面量则照旧判。
+      if (CONTRACT_WIRING_LINE.test(code)) continue
+      out.push({ path: file.path, line: raw.trim(), what: `工具名 \`${name}\`` })
     }
   }
   return out
@@ -648,6 +655,20 @@ const USE_LIST_CONTINUATION =
  * 若把转发行算成新增，净零搬迁会被记成净增 1 行而永远判红（`` 红 3 的另一半）。
  */
 const USE_ONLY_LINE = /^\s*(?:pub(?:\s*\(\s*[^)]*\s*\))?\s+)?use\s[^;]+;\s*$/
+/**
+ * 契约模块接线不是通道：契约模块名与工具名同词（`vdfs_read` 模块承载 `vdfs.read`
+ * 动作），于是「新增行里出现工具名」会把三种纯接线形态误判成通道：
+ *
+ * - `use crate::contract::vdfs_read;` —— import，把模块引进来；
+ * - `let req: vdfs_read::Request = …;` —— 只声明载荷类型；
+ * - `payload_as::<vdfs_read::Response>(p).map(…)` / `return payload_as::<…>(p)?` ——
+ *   按契约类型取面，不选行为。
+ *
+ * 与 `USE_ONLY_LINE` / `MOD_DECL_ONLY_LINE` 的「接线不算机制」同一条口径。只豁免
+ * 这三种纯形状；同一行仍带分支 / 字符串字面量 / 行为选择则照旧判。
+ */
+const CONTRACT_WIRING_LINE =
+  /^\s*(?:pub(?:\s*\(\s*[^)]*\s*\))?\s+)?use\s[^;]*;?\s*$|^\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:let|const|static)\s+[\w:]+\s*:\s*[\w:]*::[\w:]+\s*(?:=[^;]*)?;\s*$|^\s*(?:return\s+)?[A-Za-z_][\w]*(?:\s*::\s*<[\w:]+>)?\s*\(\s*[\w:]+(?:\s*,\s*[\w:]+)*\s*(?:,[^()]*)?\)\s*(?:\?|\.map\([^)]*\)\s*[\w.?()]*)?;?\s*$/
 /**
  * 一整行只是一条模块声明（`mod x;` / `pub mod x;`）：它声明一个文件的存在，
  * 和 `use` 一样是**接线**而不是机制面。搬迁必然要在宿主的模块树上加这么一行。

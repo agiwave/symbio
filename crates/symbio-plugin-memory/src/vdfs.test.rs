@@ -163,7 +163,7 @@ async fn root_lists_both_memory_files() {
     .unwrap();
     assert_eq!(nodes.len(), 1, "没选工作区 → 只有智能体记忆");
     assert_eq!(nodes[0].node.name, MEMORY_FILE);
-    assert_eq!(nodes[0].node.kind, PLUGIN_ID_MEMORY);
+    assert_eq!(nodes[0].node.seg(), Some(PLUGIN_ID_MEMORY));
 
     // 选了工作区：两份都在
     let nodes = items_of(
@@ -187,7 +187,7 @@ async fn root_lists_both_memory_files() {
         Some("md"),
         "挂载名即呈现扩展名"
     );
-    assert_eq!(nodes[1].node.kind, "workspace");
+    assert_eq!(nodes[1].node.seg(), Some("workspace"));
 }
 
 /// 工作区记忆没有工作区 = 资源不存在（不是「空文件」）

@@ -18,10 +18,11 @@ import {
   VDFS_EXT_READING,
   VDFS_EXT_ROOM,
   VDFS_EXT_TEXT,
-  VDFS_KIND_INBOX,
-  VDFS_KIND_MESSAGES,
+  VDFS_SEG_VALUE_INBOX,
+  VDFS_SEG_VALUE_MESSAGES,
   isAdrDir,
   adrExtOf,
+  adrSegOf,
   type AdrNode,
 } from '../schemas/adr'
 
@@ -124,14 +125,18 @@ export function isAgentNode(node: AdrNode): boolean {
   return isAgentExt(adrExtOf(node))
 }
 
-/** 智能体内部的转写段（按 `kind` 认，不按展示段名）。 */
-export function isMessagesSeg(node: { kind?: string }): boolean {
-  return node.kind === VDFS_KIND_MESSAGES
+/**
+ * 智能体内部的转写段（按节点的**场景语义** `seg` 认，不按展示段名）。
+ *
+ * `kind` 不认：它已收敛成机制形态位（`file` / `dir`），「这是转写段」住在 `seg` 上。
+ */
+export function isMessagesSeg(node: AdrNode): boolean {
+  return adrSegOf(node) === VDFS_SEG_VALUE_MESSAGES
 }
 
 /** 智能体内部的收件箱段（同上）。 */
-export function isInboxSeg(node: { kind?: string }): boolean {
-  return node.kind === VDFS_KIND_INBOX
+export function isInboxSeg(node: AdrNode): boolean {
+  return adrSegOf(node) === VDFS_SEG_VALUE_INBOX
 }
 
 /**

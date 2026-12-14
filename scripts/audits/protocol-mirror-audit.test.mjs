@@ -160,7 +160,7 @@ const CONTRACT_MOD_RS_SRC = [
 /** 后端 vdfs 词表（A 组的另一常量源；词表常量住在 `vdfs/words.rs`） */
 const VDFS_WORDS_RS_SRC = [
   'pub const VDFS_LIST: &str = "vdfs/list";',
-  'pub const VDFS_KIND_MESSAGES: &str = "messages";',
+  'pub const VDFS_SEG_VALUE_MESSAGES: &str = "messages";',
   'pub const VDFS_EXT_AGENT: &str = "agent";',
   'pub const VDFS_EXT_MESSAGE: &str = "message";',
 ].join('\n')
@@ -190,7 +190,7 @@ const VDFS_TS_SRC = [
   "export const VDFS_LIST = 'vdfs/list'",
   "export const VDFS_ACT_LIST = 'vdfs.list'",
   "export const VDFS_EVENT_KIND = 'vdfs'",
-  "export const VDFS_KIND_MESSAGES = 'messages'",
+  "export const VDFS_SEG_VALUE_MESSAGES = 'messages'",
   "export const VDFS_EXT_AGENT = 'agent'",
   "export const VDFS_EXT_MESSAGE = 'message'",
   '',
@@ -549,23 +549,23 @@ test('真实仓库当前状态通过（防本守卫在真仓库上误报）', ()
 
 // ==================== A 组：常量镜像 ====================
 
-test('后端改了转写列表的 kind、前端没跟 → 变红', () => {
+test('后端改了转写列表的场景语义、前端没跟 → 变红', () => {
   const r = mirror({
     'crates/symbio-platform/src/kernel/vdfs/words.rs': [
-      'pub const VDFS_KIND_MESSAGES: &str = "transcript";',
+      'pub const VDFS_SEG_VALUE_MESSAGES: &str = "transcript";',
       'pub const VDFS_EXT_AGENT: &str = "agent";',
       'pub const VDFS_EXT_MESSAGE: &str = "message";',
     ].join('\n'),
   })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /VDFS_KIND_MESSAGES/)
+  assert.match(r.stdout, /VDFS_SEG_VALUE_MESSAGES/)
   assert.match(r.stdout, /取值不一致/)
 })
 
 test('后端改了会话 ext、前端没跟 → 变红', () => {
   const r = mirror({
     'crates/symbio-platform/src/kernel/vdfs/words.rs': [
-      'pub const VDFS_KIND_MESSAGES: &str = "messages";',
+      'pub const VDFS_SEG_VALUE_MESSAGES: &str = "messages";',
       'pub const VDFS_EXT_AGENT: &str = "conversation";',
       'pub const VDFS_EXT_MESSAGE: &str = "message";',
     ].join('\n'),

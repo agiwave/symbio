@@ -159,7 +159,7 @@ pub struct MemoryNodeSpec<'a> {
     /// 物理文件同名（都叫 `MEMORY.md`）时，挂载里的名字必须能区分「这份记忆是谁的」
     /// ——挂载名是模型与界面的寻址面，物理名是磁盘上的文件名，两者不必相同。
     pub name: Option<&'a str>,
-    /// 场景类型（`kind` 只承载场景语义，不参与机制判定）
+    /// 场景语义（挂到节点的 `seg` 上，不参与机制判定）
     pub kind: &'a str,
     /// 语义描述
     pub description: &'a str,
@@ -344,8 +344,7 @@ impl MemoryFile {
             .map(String::from)
             .or_else(|| self.file_name().map(String::from))
             .unwrap_or_default();
-        let mut n = VdfsNode::file(name, spec.title, VdfsAccess::READ_WRITE);
-        n.kind = spec.kind.to_string();
+        let mut n = VdfsNode::file(name, spec.title, VdfsAccess::READ_WRITE).with_seg(spec.kind);
         n.size = Some(self.size().await);
         n.updated_at = self.updated_at().await;
         n.description = Some(spec.description.to_string());

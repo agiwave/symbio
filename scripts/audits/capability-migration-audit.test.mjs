@@ -708,6 +708,33 @@ test('capabilityNameHits：真正的分支行仍按工具名判红', () => {
   assert.equal(capabilityNameHits(file, [], ['chat_send']).length, 1)
 })
 
+test('capabilityNameHits：契约模块名与工具名同词时，纯接线不算能力定制', () => {
+  // `vdfs_read` 既是工具名也是契约模块名（承载 `vdfs.read` 动作）。把模块引进来、
+  // 按它的类型取面，是接线不是通道——与 `USE_ONLY_LINE` / `MOD_DECL_ONLY_LINE` 同口径。
+  const file = {
+    path: CORE,
+    added: [
+      'use crate::contract::vdfs_read;',
+      'let req: vdfs_read::Request = sub.payload().unwrap_or_default();',
+      'payload_as::<vdfs_read::Response>(p).map(|r| r.node)',
+      'return payload_as::<vdfs_read::Response>(p)?',
+    ],
+  }
+  assert.deepEqual(capabilityNameHits(file, [], ['vdfs_read']), [])
+})
+
+test('capabilityNameHits：契约词只出现在分支 / 字面量里仍判红', () => {
+  // 豁免只认纯接线形状：同一行带分支、字符串字面量或行为选择，照旧判。
+  const file = {
+    path: CORE,
+    added: [
+      'if vdfs_read::ACTION_KEY == key { do_thing(); }',
+      'let tool = "vdfs_read".to_string();',
+    ],
+  }
+  assert.equal(capabilityNameHits(file, [], ['vdfs_read']).length, 2)
+})
+
 test('supplementErrors：注释里提到插件 id 与工具名 ⇒ 绿（判的是代码）', () => {
   assert.deepEqual(
     supp('feat: 端口\n\nCore-Change: EX-007 共享类型只能住机制层', [

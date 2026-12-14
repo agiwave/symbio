@@ -252,8 +252,7 @@ fn redacted_server_url(raw: &str) -> VdfsResult<String> {
 }
 
 fn node_of(id: &str, raw: Option<&str>) -> VdfsNode {
-    let mut n = VdfsNode::file(id, id, VdfsAccess::READ_WRITE);
-    n.kind = PLUGIN_ID_MCP.to_string();
+    let mut n = VdfsNode::file(id, id, VdfsAccess::READ_WRITE).with_seg(PLUGIN_ID_MCP);
     n.ext = Some(VDFS_EXT_FORM.to_string());
     n.schema = Some(detail_definition());
     let Some(server) = raw.and_then(|c| serde_json::from_str::<McpServerConfig>(c).ok()) else {

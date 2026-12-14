@@ -10,6 +10,22 @@ use super::words::{VDFS_KIND_DIR, VDFS_KIND_FILE, VDFS_STATUS_ACTIVE};
 /// 前端 `iconForNode` 只读这一处（见 `packages/ui/src/registry/adrIcons.ts`）。
 pub const NODE_KEY_ICON: &str = "plugin_icon";
 
+/// 场景语义键：节点在 [`VdfsNode::kind`] 之外**自报的那一类东西**。
+///
+/// `kind` 收敛成**机制形态位**（只认 [`VDFS_KIND_DIR`] / [`VDFS_KIND_FILE`]）之后，
+/// 「这是转写段」「这是收件箱」「这是子智能体清单」这类**场景**语义就没有地方住了
+/// ——它们不是机制要判的东西，但消费者（前端段发现、心跳认领）确实要认。
+///
+/// 于是它们一律挂在这里：一个键、一个字符串值，线上经 [`VdfsNode::attributes`]
+/// 的 `flatten` 落在节点顶层（消费方读到的字段名不变，变的只是「值从哪来」）。
+///
+/// ## 为什么不归 `ext`
+///
+/// `ext` 是**详情渲染器键**（`agent` / `form` / `message` / `dir` …一整套），
+/// 场景语义塞进去会与渲染器分派撞车：同一个词既被当「怎么画」又被当「这是什么」。
+/// 两者是两件事，因此各有一个键。
+pub const NODE_KEY_SEG: &str = "seg";
+
 // ==================== 可接受的新建类型 ====================
 
 /// 目录**可接受的新建元素类型**——「新建」入口的类型。
@@ -382,8 +398,9 @@ impl NodeAttrs {
 
 /// 虚拟文件系统节点（文件或目录）——**一份自述，不含地址**。
 ///
-/// 目录与文件共用同一结构：由 [`VdfsAccess`] 的 `l`（可列）与 `r`（可读）区分形态；
-/// `kind` 只承载**场景语义**（如 `agent` / `model`），不参与机制判定。
+/// 目录与文件共用同一结构：由 [`VdfsAccess`] 的 `l`（可列）与 `r`（可读）区分形态。
+/// [`VdfsNode::kind`] 是它的**词面投影**（只认 `dir` / `file`），同样不参与判定；
+/// 「这是哪一类东西」是场景语义，挂 [`NODE_KEY_SEG`]（见 [`VdfsNode::seg`]）。
 ///
 /// ## 为什么这里没有 `path`
 ///
@@ -407,7 +424,11 @@ pub struct VdfsNode {
     /// 语义描述
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// 场景类型（`dir` / `file` / `mount` / 场景自定义）
+    /// **机制形态位**：只认 [`VDFS_KIND_DIR`] / [`VDFS_KIND_FILE`] 两个词。
+    ///
+    /// 「这是哪一类东西」（转写段 / 收件箱 / 子智能体清单…）是**场景语义**，
+    /// 挂 [`NODE_KEY_SEG`]，不住在这里——混进来的代价是消费端分不清一个字面值
+    /// 该不该当形态判据，而形态判据本来只看 [`VdfsAccess`]。
     #[serde(default = "default_kind")]
     pub kind: String,
     /// 运行状态（`active` / `working` / `disabled` / `error` / `unknown`）
@@ -523,7 +544,9 @@ pub struct VdfsNode {
     /// 是全系统数量最多的类型，内联等于让每个消息节点白背两个 `Option`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract: Option<Box<NodeContract>>,
-    /// 场景扩展字段（flatten）
+    /// 场景扩展字段（flatten 到节点顶层；含 [`NODE_KEY_SEG`] 与 [`NODE_KEY_ICON`]）
+    ///
+    /// 机制**不解释**这些键的内容，只透传；因此加一种场景语义不必改内核。
     #[serde(flatten)]
     pub attributes: serde_json::Map<String, Value>,
 }
@@ -618,11 +641,6 @@ impl VdfsNode {
         self
     }
 
-    pub fn with_kind(mut self, kind: impl Into<String>) -> Self {
-        self.kind = kind.into();
-        self
-    }
-
     pub fn with_status(mut self, status: impl Into<String>) -> Self {
         self.status = status.into();
         self
@@ -653,6 +671,22 @@ impl VdfsNode {
         self
     }
 
+    /// 声明本节点的**场景语义**（「这是转写段」「这是收件箱」这类；见 [`NODE_KEY_SEG`]）
+    ///
+    /// 与 [`VdfsNode::kind`] 的分工是硬的：`kind` 只答**形态**（`file` / `dir`），
+    /// 本方法答**是哪一类东西**。机制不读这个键——读它的是消费方
+    /// （前端段发现、心跳认领），因此加一种场景不必改内核。
+    pub fn with_seg(mut self, seg: impl Into<String>) -> Self {
+        self.attributes
+            .insert(NODE_KEY_SEG.to_string(), Value::String(seg.into()));
+        self
+    }
+
+    /// 本节点自报的场景语义（未声明 ⇒ `None`）
+    pub fn seg(&self) -> Option<&str> {
+        self.attributes.get(NODE_KEY_SEG)?.as_str()
+    }
+
     /// 声明本节点**不可删除**（单例资源：删了也没有意义）
     ///
     /// 只影响机制补的那一个删除动作（见 [`VdfsNode::deletable`]）：访问层不再
@@ -662,7 +696,7 @@ impl VdfsNode {
         self
     }
 
-    /// 是否为目录形态（机制判定只看访问位）
+    /// 是否为目录形态（**机制判定只看访问位**，不看 [`VdfsNode::kind`]）
     pub fn is_dir(&self) -> bool {
         self.access.list
     }

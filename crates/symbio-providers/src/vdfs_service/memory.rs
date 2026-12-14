@@ -149,8 +149,8 @@ impl MemoryVdfs {
         Ok(table
             .iter()
             .map(|(id, e)| {
-                let mut n = VdfsNode::file(id.clone(), id.clone(), VdfsAccess::READ_WRITE);
-                n.kind = self.kind.clone();
+                let mut n = VdfsNode::file(id.clone(), id.clone(), VdfsAccess::READ_WRITE)
+                    .with_seg(self.kind.clone());
                 n.size = Some(e.text.len() as u64);
                 n.updated_at = Some(e.updated_at);
                 VdfsItem::new(n)
@@ -169,8 +169,8 @@ impl MemoryVdfs {
         let e = table
             .get(&id)
             .ok_or_else(|| VdfsError::NotFound(format!("未找到条目「{id}」")))?;
-        let mut n = VdfsNode::file(id.clone(), id, VdfsAccess::READ_WRITE);
-        n.kind = self.kind.clone();
+        let mut n =
+            VdfsNode::file(id.clone(), id, VdfsAccess::READ_WRITE).with_seg(self.kind.clone());
         n.size = Some(e.text.len() as u64);
         n.updated_at = Some(e.updated_at);
         Ok(n)

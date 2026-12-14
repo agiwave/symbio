@@ -4,8 +4,8 @@
  * 这三项以前是前端写死的常量（`VDFS_AGENT_DIR` / `VDFS_SEG_MESSAGES`），
  * 现在改成按数据认出来。本单测锁住「按什么认」：
  * - 挂载目录按 `new_type.ext = agent` 认（provider 的自述，不是名字）；
- * - 转写段按 `kind = VDFS_KIND_MESSAGES` 认（稳定协议词，不是展示名）；
- * - 收件箱段按 `kind = VDFS_KIND_INBOX` 认（同款）。
+ * - 转写段按节点的场景语义 `seg = VDFS_SEG_VALUE_MESSAGES` 认（稳定协议词，不是展示名）；
+ * - 收件箱段按 `seg = VDFS_SEG_VALUE_INBOX` 认（同款）。
  *
  * 之所以值得测：「认错」不报错，只会静默地把转写 / 发言写到错的地址上——
  * 那是灾难级且难查的失败。
@@ -34,8 +34,8 @@ import {
 } from '../adrScheme'
 import {
   VDFS_EXT_AGENT,
-  VDFS_KIND_INBOX,
-  VDFS_KIND_MESSAGES,
+  VDFS_SEG_VALUE_INBOX,
+  VDFS_SEG_VALUE_MESSAGES,
   type AdrNode,
 } from '@/schemas/adr'
 import { setAdrRoot } from '@/schemas/adrRoot'
@@ -72,8 +72,8 @@ function agentListing() {
 /** 智能体内部：两个集合段都靠 `kind` 认，与 `subagent` / `workdir` 并列 */
 function agentChildren() {
   return [
-    node({ name: 'message', kind: VDFS_KIND_MESSAGES }),
-    node({ name: 'inbox', kind: VDFS_KIND_INBOX }),
+    node({ name: 'message', seg: VDFS_SEG_VALUE_MESSAGES }),
+    node({ name: 'inbox', seg: VDFS_SEG_VALUE_INBOX }),
     node({ name: 'subagent', kind: 'dir' }),
     node({ name: 'workdir', kind: 'dir' }),
   ]
@@ -117,7 +117,7 @@ describe('ensureAgentMountDir：按 new_type 认挂载点', () => {
   })
 })
 
-describe('ensureAgentScheme：按 kind 认两个集合段', () => {
+describe('ensureAgentScheme：按 seg 认两个集合段', () => {
   beforeEach(() => {
     resetAdrAgentScheme()
     vdfs.listAdr.mockReset()
@@ -154,8 +154,8 @@ describe('ensureAgentScheme：按 kind 认两个集合段', () => {
         node: node({ name: 's1' }),
         // 段名换成别的（后端改文案），kind 不变
         items: [
-          node({ name: 'transcript', kind: VDFS_KIND_MESSAGES }),
-          node({ name: 'pending', kind: VDFS_KIND_INBOX }),
+          node({ name: 'transcript', seg: VDFS_SEG_VALUE_MESSAGES }),
+          node({ name: 'pending', seg: VDFS_SEG_VALUE_INBOX }),
           node({ name: 'subagent' }),
         ],
       })
@@ -185,7 +185,7 @@ describe('ensureAgentScheme：按 kind 认两个集合段', () => {
         items: [node({ name: 'subagent' })],
       })
 
-    await expect(ensureAdrAgentScheme()).rejects.toThrow(/没有 kind=messages/)
+    await expect(ensureAdrAgentScheme()).rejects.toThrow(/没有 seg=messages/)
   })
 
   it('有转写段但没有收件箱段时也抛错（半个方案不能用：发言会写到错的地址）', async () => {
@@ -195,10 +195,10 @@ describe('ensureAgentScheme：按 kind 认两个集合段', () => {
       .mockResolvedValueOnce({
         path: '@vfs/agent/s1',
         node: node({ name: 's1' }),
-        items: [node({ name: 'message', kind: VDFS_KIND_MESSAGES }), node({ name: 'workdir' })],
+        items: [node({ name: 'message', seg: VDFS_SEG_VALUE_MESSAGES }), node({ name: 'workdir' })],
       })
 
-    await expect(ensureAdrAgentScheme()).rejects.toThrow(/没有 kind=inbox/)
+    await expect(ensureAdrAgentScheme()).rejects.toThrow(/没有 seg=inbox/)
   })
 })
 
@@ -222,8 +222,8 @@ describe('按挂载目录缓存：子智能体空间是另一份方案', () => {
         path: `${SUB}/sub-1`,
         node: node({ name: 'sub-1' }),
         items: [
-          node({ name: 'transcript', kind: VDFS_KIND_MESSAGES }),
-          node({ name: 'pending', kind: VDFS_KIND_INBOX }),
+          node({ name: 'transcript', seg: VDFS_SEG_VALUE_MESSAGES }),
+          node({ name: 'pending', seg: VDFS_SEG_VALUE_INBOX }),
         ],
       })
 

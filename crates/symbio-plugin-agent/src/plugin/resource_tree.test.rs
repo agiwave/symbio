@@ -7,7 +7,7 @@
 //! 依赖真实能力表，交给端到端用例钉（见 e2e 的 `resource_tree_enabled` 判据）。
 
 use super::*;
-use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsItem, VdfsNode, VDFS_KIND_DIR};
+use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsItem, VdfsNode};
 use symbio_plugin_api::VAP_SCHEME;
 
 /// 夹具里的根名：取协议常量，不写字面量（S-010：方案根只归平台协议常量）。
@@ -147,13 +147,14 @@ fn entries_over_cap_are_truncated_with_remainder_count() {
     assert!(!out.contains("还有"), "恰好上限不该出截断行：{out}");
 }
 
-/// 非目录节点（`kind != dir`）不展开条目——枚举侧只展开目录。
+/// 非目录节点不展开条目——枚举侧只展开目录，判据是**访问位**不是 `kind`。
 #[test]
 fn non_dir_nodes_are_not_expanded() {
     let mut node = file_node("note", "随手记");
     node.children = Some(7);
-    // 枚举侧的判据是 `kind == VDFS_KIND_DIR`；文件节点即使声明了 children 也不展开。
-    assert_ne!(node.kind, VDFS_KIND_DIR);
+    // 文件节点即使声明了 `children` 也不展开：`is_dir()` 只看 `l` 位。
+    assert!(!node.is_dir());
+    assert!(dir_node("model", "模型列表").is_dir());
 }
 
 /// 目录里的条目为空时，目录行仍出现（「有这个域，只是空」也要让智能体知道）。

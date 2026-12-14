@@ -113,8 +113,7 @@ fn prefs_owner() -> Option<&'static str> {
 }
 
 fn section_node(s: &SectionSpec, owner: &str) -> VdfsNode {
-    let mut n = VdfsNode::file(s.id, s.label, VdfsAccess::READ_WRITE);
-    n.kind = owner.to_string();
+    let mut n = VdfsNode::file(s.id, s.label, VdfsAccess::READ_WRITE).with_seg(owner);
     n.ext = Some(s.id.to_string());
     n.status = symbio_plugin_api::VDFS_STATUS_NONE.to_string();
     // 用户不会用内部的 `appearance` / 「界面」称呼这个面板，他们说的是「外观」「主题」
@@ -250,8 +249,8 @@ fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
         title = entry.name.clone();
     }
 
-    let mut n = VdfsNode::file(entry.name.clone(), title, VdfsAccess::READ_WRITE);
-    n.kind = PLUGIN_ID_MANAGER.to_string();
+    let mut n = VdfsNode::file(entry.name.clone(), title, VdfsAccess::READ_WRITE)
+        .with_seg(PLUGIN_ID_MANAGER);
     n.ext = Some(VDFS_EXT_FORM.to_string());
     // 注册表身份已经过规范化；投影节点前再调用同一函数，避免其它合法构造
     // `PluginEntry` 的路径绕过收口。非法值不带该属性，由前端走类别兜底。

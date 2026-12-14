@@ -135,8 +135,7 @@ fn detail_definition() -> serde_json::Value {
 }
 
 fn node_of(id: &str, raw: Option<&str>) -> VdfsNode {
-    let mut n = VdfsNode::file(id, id, VdfsAccess::READ_WRITE);
-    n.kind = PLUGIN_ID_SKILL.to_string();
+    let mut n = VdfsNode::file(id, id, VdfsAccess::READ_WRITE).with_seg(PLUGIN_ID_SKILL);
     n.ext = Some(VDFS_EXT_FORM.to_string());
     n.schema = Some(detail_definition());
     n.status = VDFS_STATUS_ACTIVE.to_string();

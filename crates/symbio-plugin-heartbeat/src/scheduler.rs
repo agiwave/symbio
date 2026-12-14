@@ -103,8 +103,11 @@ impl AgentView {
     /// `agent` 挂载根的清单里只有智能体（provider 自己保证），但本插件是按名字取数的
     /// 外来读者——把「不是我认的形状就跳过」写成代码，而不是写成对别人的信任，
     /// 更不拿 `name` 自己拼 `<根>/agent/<id>`。
+    ///
+    /// 认的是节点自报的**场景语义**（`seg`）加完整地址，不是 `kind`：
+    /// `kind` 收敛成形态位（`file` / `dir`）之后，「这是智能体」只挂在 `seg` 上。
     fn is_agent_kind(node: &VdfsNode) -> bool {
-        node.kind == PLUGIN_ID_AGENT
+        node.seg() == Some(PLUGIN_ID_AGENT)
             && node
                 .attributes
                 .get("agent_adr")

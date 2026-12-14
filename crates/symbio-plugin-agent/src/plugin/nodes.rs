@@ -130,7 +130,8 @@ pub(crate) fn agent_node_readonly(s: &AgentSummary, rt: &AgentRuntime) -> VdfsNo
 
 fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -> VdfsNode {
     let mut n = VdfsNode::file(&s.id, s.title.clone(), VdfsAccess::file(writable));
-    n.kind = PLUGIN_ID_AGENT.to_string();
+    // 形态是 `file`（构造器已给）；「这是智能体」是场景语义，挂 `seg`
+    n = n.with_seg(PLUGIN_ID_AGENT);
     n.ext = Some(EXT_AGENT.to_string());
     n.status = rt.status().to_string();
     n.updated_at = Some(s.updated_at);
@@ -463,7 +464,7 @@ pub(crate) fn messages_dir_node(agent_id: &str) -> VdfsNode {
                     "description": "条目正文：文本类是纯文本；工具调用与回合节点是 JSON 视图（完整结构）"
                 }))),
         ));
-    node.kind = KIND_MESSAGES.to_string();
+    node = node.with_seg(KIND_MESSAGES);
     // **不进导航**：转写已经在会话正文里显示，左栏再列一段「消息」是同一份数据的
     // 第二个入口。`hidden` 只影响清单（导航），按 `<aid>/message` 的寻址照常，
     // 带 `with_hidden`（`vdfs_list::Request` 契约载荷）的那次 list 也照常看得见。
@@ -508,7 +509,7 @@ pub(crate) fn inbox_dir_node() -> VdfsNode {
     let mut node = VdfsNode::dir(SEG_INBOX, TITLE_INBOX, VdfsAccess::LIST)
         .with_icon(ICON_INBOX)
         .with_description("待消费的用户消息队列：收到但还没进入本轮的消息，消费后才落成转写");
-    node.kind = KIND_INBOX.to_string();
+    node = node.with_seg(KIND_INBOX);
     // **不进导航**：收件箱是**内部机制**（待消费的用户消息队列，被消费才落库），
     // 不是用户要浏览的一份资源。隐藏只影响清单：写入 `<aid>/inbox/<iid>` 照常可入队，
     // 带 `with_hidden`（`vdfs_list::Request` 契约载荷）的那次 list 仍看得见。
@@ -659,11 +660,10 @@ pub(crate) fn trigger_declaration(message: &cm::ChatNode) -> VdfsResult<Option<i
 ///
 /// 形状**就是消息节点的形状**（[`message_node`]）：条目本来就是一条用户消息，
 /// 再造一套"待发消息"的字段只会让同一件事有两种读法。差别只有两处，且都在
-/// `kind` / 说明上——`kind = inbox` 让消费者分清"待发"与"已发生"，摘要前缀
+/// 场景语义 / 说明上——`seg = inbox` 让消费者分清"待发"与"已发生"，摘要前缀
 /// 让列表里一眼看出这条还没被消费。
 pub(crate) fn inbox_item_node(item: &InboxItem) -> VdfsNode {
-    let mut n = message_node(&item.message);
-    n.kind = KIND_INBOX.to_string();
+    let mut n = message_node(&item.message).with_seg(KIND_INBOX);
     n.description = Some(match n.description {
         Some(d) => format!("待消费 · {d}"),
         None => "待消费".to_string(),

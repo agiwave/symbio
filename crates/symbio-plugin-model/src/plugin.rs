@@ -459,8 +459,8 @@ fn with_local_attributes(mut node: VdfsNode, p: &ModelProviderConfig) -> VdfsNod
 }
 
 fn node_of(p: &ModelProviderConfig, updated_at: Option<i64>) -> VdfsNode {
-    let mut n = VdfsNode::file(&p.id, p.name.clone(), VdfsAccess::READ_WRITE);
-    n.kind = PLUGIN_ID_MODEL.to_string();
+    let mut n =
+        VdfsNode::file(&p.id, p.name.clone(), VdfsAccess::READ_WRITE).with_seg(PLUGIN_ID_MODEL);
     n.ext = Some(VDFS_EXT_FORM.to_string());
     n.schema = Some(detail_definition());
     n.status = if p.enabled {

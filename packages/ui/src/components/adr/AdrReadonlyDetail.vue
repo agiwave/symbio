@@ -21,7 +21,8 @@
     <details class="technical-info">
       <summary>技术信息</summary>
       <dl class="meta">
-        <div class="meta-row"><dt>类型</dt><dd>{{ node.kind }}</dd></div>
+        <div class="meta-row"><dt>形态</dt><dd>{{ node.kind }}</dd></div>
+        <div v-if="seg" class="meta-row"><dt>场景</dt><dd>{{ seg }}</dd></div>
         <div class="meta-row"><dt>路径</dt><dd><code>{{ node.path }}</code></dd></div>
         <div class="meta-row"><dt>状态</dt><dd>{{ node.status }}</dd></div>
         <div class="meta-row"><dt>访问位</dt><dd><code>{{ node.access || '—' }}</code> {{ accessText }}</dd></div>
@@ -55,7 +56,7 @@
 import { computed } from 'vue'
 import DetailShell from './DetailShell.vue'
 import type { AdrRendererProps } from './rendererContract'
-import { adrAccessOf, type DetailAction } from '@/schemas/adr'
+import { adrAccessOf, adrSegOf, type DetailAction } from '@/schemas/adr'
 import { declaredActionsOf } from '@/schemas/adrForm'
 import { formatDateTime } from '@/utils/time'
 
@@ -95,10 +96,16 @@ const accessText = computed(() => {
 
 const updatedText = computed(() => formatDateTime(props.node.updated_at))
 
+/** 场景语义（节点自报的 `seg`；未声明 ⇒ 不显示这一行） */
+const seg = computed(() => adrSegOf(props.node))
+
 /** 场景扩展字段（协议保留字段之外的项，即 flatten 到顶层的 attributes） */
 const RESERVED = new Set([
   'path', 'name', 'title', 'description', 'kind', 'status', 'access',
   'ext', 'size', 'updated_at', 'children', 'binary', 'schema', 'new_type',
+  // `seg` 是节点的**场景语义**（后端 `NODE_KEY_SEG`），与机制字段同格显示——
+  // 它回答「这是哪一类东西」，不放进扩展字段里当陌生键。
+  'seg', 'plugin_icon',
 ])
 const attributes = computed(() =>
   Object.entries(props.node)

@@ -153,10 +153,14 @@ const TS_CONST_FILES = [VDFS_TS, MESSAGE_POST_TS]
  * 的键"，后端则按契约把动作标识命名为各模块的 `ACTION_KEY`；名字不同 ⇒ 自动发现看不见它们，
  * 因此必须显式登记。
  *
- * 会话域的四条（`VDFS_KIND_MESSAGES` / `VDFS_KIND_INBOX` / `VDFS_EXT_AGENT` /
+ * 会话域的四条（`VDFS_SEG_VALUE_MESSAGES` / `VDFS_SEG_VALUE_INBOX` / `VDFS_EXT_AGENT` /
  * `VDFS_EXT_MESSAGE`）属另一类：会话词表已**下沉**到会话插件
  * （`crates/symbio-plugin-agent/src/plugin/words.rs`，内核词表不再持有），前端仍按旧名镜像它们。
  * 指向那个文件即**继续受本组逐字比对**——下沉不该让镜像失去看守。
+ *
+ * 前两条的前端名带 `_VALUE_`：后端的 `kind` 已收敛成机制形态位（`file` / `dir`），
+ * 「转写段 / 收件箱」是**场景语义**，挂节点的 `seg` 键。前端常量因此叫
+ * `VDFS_SEG_VALUE_*`（`seg` 的取值），不再叫 `VDFS_KIND_*`。
  */
 const ALIASES = [
   // —— 「地址 + 动作」信封（2026-12）：动作键的单一真相在 contract，
@@ -294,14 +298,14 @@ const ALIASES = [
     what: '总线背压指令：通道曾满，消费端请重读作用域（不是一条变更）',
   },
   {
-    ts: 'VDFS_KIND_MESSAGES',
+    ts: 'VDFS_SEG_VALUE_MESSAGES',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'KIND_MESSAGES' },
-    what: '会话转写列表的场景类型（消费端按它发现转写，不硬编码段名）',
+    what: '会话转写列表的场景语义（消费端按节点的 `seg` 发现转写，不硬编码段名）',
   },
   {
-    ts: 'VDFS_KIND_INBOX',
+    ts: 'VDFS_SEG_VALUE_INBOX',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'KIND_INBOX' },
-    what: '会话收件箱的场景类型（待发消息与已发生消息靠它区分）',
+    what: '会话收件箱的场景语义（待发消息与已发生消息靠它区分）',
   },
   {
     ts: 'VDFS_EXT_AGENT',
@@ -356,8 +360,11 @@ const LOCAL_ONLY = []
  * 前端**不得再出现**的常量。
  *
  * 智能体地址段已改为运行期发现（`services/adrScheme.ts`）：挂载段按「挂载点声明
- * 可新建 `ext = agent`」认出来，转写段按 `kind = VDFS_KIND_MESSAGES` 认出来。
+ * 可新建 `ext = agent`」认出来，转写段按节点的 `seg` 认出来。
  * 前端持有它们就是第二份真相——这两条防止它们悄悄回来。
+ *
+ * 第二条防的是**旧名回潮**：`kind` 收敛成形态位之后，场景语义改挂 `seg` 键，
+ * 前端现名是 `VDFS_SEG_VALUE_*`（取值镜像）。旧名回来即是第二份真相。
  */
 const ABSENT = [
   {
@@ -367,7 +374,7 @@ const ABSENT = [
   },
   {
     name: 'VDFS_SEG_MESSAGES',
-    what: '转写段常量（应由 adrScheme 按 kind 发现）',
+    what: '转写段常量旧名（应由 adrScheme 按节点 seg 运行期发现；现名 VDFS_SEG_VALUE_MESSAGES）',
     pattern: /\bVDFS_SEG_MESSAGES\b/,
   },
   {

@@ -397,7 +397,7 @@ async fn list_has_entries_then_ui_entry_without_duplicates() {
     assert!(!names.contains(&"about"), "「关于」不是插件，已从清单移除");
 
     // 条目是定义驱动的表单文档，不是目录
-    assert_eq!(items[0].node.kind, PLUGIN_ID_MANAGER);
+    assert_eq!(items[0].node.seg(), Some(PLUGIN_ID_MANAGER));
     assert_eq!(items[0].node.ext.as_deref(), Some(VDFS_EXT_FORM));
     assert!(!items[0].node.is_dir(), "条目是文档，不是目录");
 
@@ -919,7 +919,8 @@ async fn ui_entry_is_leaf_belonging_to_ui_prefs() {
     let s = stat(&p, &vctx(), "appearance").await;
     assert!(!s.is_dir(), "入口是叶子文档");
     assert_eq!(
-        s.kind, TEST_PREFS_OWNER,
+        s.seg(),
+        Some(TEST_PREFS_OWNER),
         "节点归属界面偏好入口（由它自报的角色给出）"
     );
     assert_eq!(s.status, VDFS_STATUS_NONE, "静态入口没有「运行中」可言");
@@ -1025,7 +1026,10 @@ async fn missing_container_view_reports_internal_but_sections_still_work() {
         "取不到容器视图是内部状态问题，不是「路径不对」"
     );
 
-    assert!(stat(&p, &vctx(), "appearance").await.kind == TEST_PREFS_OWNER);
+    assert_eq!(
+        stat(&p, &vctx(), "appearance").await.seg(),
+        Some(TEST_PREFS_OWNER)
+    );
 }
 
 // ==================== 配置声明通道 ====================

@@ -143,7 +143,11 @@ async fn node_shape_comes_from_the_shared_impl() {
     let n = m.node(&node_spec()).await;
     assert_eq!(n.name, MEMORY_FILE, "节点名 = 真实文件名");
     assert_eq!(n.title, SEGMENT_TITLE);
-    assert_eq!(n.kind, PLUGIN_ID_MEMORY, "场景标签用所属插件的场景名");
+    assert_eq!(
+        n.seg(),
+        Some(PLUGIN_ID_MEMORY),
+        "场景语义用所属插件的场景名"
+    );
     assert_eq!(n.size, Some("内容".len() as u64));
     assert!(n.updated_at.is_some(), "节点要用它做排序");
     assert_eq!(n.access, VdfsAccess::READ_WRITE, "记忆文件恒可读写");

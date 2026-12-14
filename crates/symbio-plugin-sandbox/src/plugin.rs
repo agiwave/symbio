@@ -471,8 +471,7 @@ impl SandboxPlugin {
         } else {
             VdfsAccess::READ_WRITE
         };
-        let mut node = VdfsNode::file(id, cfg.name.clone(), access);
-        node.kind = PLUGIN_ID_SANDBOX.to_string();
+        let mut node = VdfsNode::file(id, cfg.name.clone(), access).with_seg(PLUGIN_ID_SANDBOX);
         node.status = VDFS_STATUS_NONE.to_string();
         node.ext = Some(VDFS_EXT_FORM.to_string());
         // 与 mcp / skill 同形：把描述下发到列表卡片与右栏副标题。

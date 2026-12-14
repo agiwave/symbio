@@ -204,7 +204,7 @@ impl DirVdfs {
     pub fn node_of(&self, e: &entry::Entry) -> VdfsNode {
         let mut n = VdfsNode::dir(e.id.clone(), e.id.clone(), VdfsAccess::dir(true, true));
         n.access.read = true;
-        n.kind = self.kind.clone();
+        n = n.with_seg(self.kind.clone());
         n.updated_at = e.updated_at;
         n
     }

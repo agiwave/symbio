@@ -12,7 +12,8 @@ use tempfile::TempDir;
 #[test]
 fn workdir_root_declares_traverse_for_tree_walk() {
     let node = workdir_dir_node();
-    assert_eq!(node.kind, KIND_WORKDIR);
+    assert_eq!(node.seg(), Some(KIND_WORKDIR));
+    assert_eq!(node.kind, "dir", "kind 是形态位：这一段是目录");
     assert_eq!(node.access.flags(), "lt");
     assert!(
         node.access.traverse,
