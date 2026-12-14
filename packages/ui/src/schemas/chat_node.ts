@@ -148,7 +148,7 @@ export const NODE_KIND_NOTICE = 'notice'
  * （`registry/messageRouting.requestViewOf`，不落存储），与返回子节点同一套机制。
  */
 export const NODE_KIND_SKELETON = 'skeleton'
-/** 等待用户回应（ask_user 提问 / 工具确认） */
+/** 等待用户回应（历史提问载荷 / 工具确认） */
 export const NODE_KIND_INTERACTION = 'interaction'
 /** 进行中占位（前端合成，见 []） */
 export const NODE_KIND_TYPING = 'typing'
@@ -277,7 +277,7 @@ export const RESUME_ACTION_APPROVE = 'approve'
 export const RESUME_ACTION_REJECT = 'reject'
 /** 补充参数后重跑工具（与原 args 浅合并） */
 export const RESUME_ACTION_SUPPLY = 'supply'
-/** 回答 `ask_user` 提问 */
+/** 回答历史提问载荷（保留兼容；生产工具已移除） */
 export const RESUME_ACTION_ANSWER = 'answer'
 /** 重跑**这一次压缩**：删除失败压缩节点 → 重新压缩（不动历史） */
 export const RESUME_ACTION_RETRY_COMPACTION = 'retry_compaction'

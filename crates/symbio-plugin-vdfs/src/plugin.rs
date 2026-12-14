@@ -108,14 +108,24 @@ impl Plugin for VdfsPlugin {
             let path_facts: symbio_plugin_api::collectors::FactsOf = Arc::new(
                 |args: &serde_json::Value,
                  ctx: &std::sync::Arc<dyn symbio_plugin_api::PluginInvokeRequest>| {
-                    match args.get("path").and_then(|v| v.as_str()) {
-                        Some(path) => vec![path_intent_fact(
+                    let Some(path) = args.get("path").and_then(|v| v.as_str()) else {
+                        return Vec::new();
+                    };
+                    // 协议分类只有一份实现（crate::protocols）：http/https 走
+                    // 网络只读分支，产出 url 事实供沙箱按出站规则裁决；本地/虚拟
+                    // 路径才走 vdfs_path 目录黑白名单。两条分支不共用事实键。
+                    if crate::protocols::is_outbound_url(path) {
+                        vec![symbio_plugin_api::SandboxFact::new(
+                            "url",
+                            symbio_providers::net::normalized_url_fact(path),
+                        )]
+                    } else {
+                        vec![path_intent_fact(
                             path,
                             ctx.get(symbio_plugin_api::WORKDIR)
                                 .as_deref()
                                 .unwrap_or_default(),
-                        )],
-                        None => Vec::new(),
+                        )]
                     }
                 },
             );

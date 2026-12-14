@@ -24,6 +24,7 @@
 //!
 use crate::actions::{edit_via, protected_roots, search_via};
 use crate::fs::UnifiedFs;
+use crate::protocols::ReadOutcome;
 use crate::response::{VdfsEditResponse, VdfsSearchResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -157,13 +158,17 @@ impl ToolFs {
         self.call(ctx, path, vdfs_stat::ACTION_KEY, None).await
     }
 
-    /// 读取内容（`r` 位）
+    /// 读取内容（`r` 位）。
+    ///
+    /// 协议层可能附加网络读取回执（`status` / `content_type` / `truncated`）；
+    /// 本地与虚拟分支没有这些格，读工具看到的仍是普通 `VdfsContent` 形状。
     pub async fn read(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
-    ) -> VdfsResult<VdfsContent> {
-        self.call(ctx, path, vdfs_read::ACTION_KEY, None).await
+    ) -> VdfsResult<ReadOutcome> {
+        let content: VdfsContent = self.call(ctx, path, vdfs_read::ACTION_KEY, None).await?;
+        Ok(ReadOutcome::local(content))
     }
 
     /// 写入内容（`w` 位）

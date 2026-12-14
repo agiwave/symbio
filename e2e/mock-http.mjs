@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Mock HTTP 端点（web 外取工具的本地靶子）。
+// Mock HTTP 端点（`vdfs_read` URL 分支 / `web_search` 的本地靶子）。
 //
 // ## 为什么需要一个「本地 HTTP 服务」当靶子
 //
-// `web_fetch` / `http_request` 是**真的会发网络请求**的工具。让 e2e 打真外网有
+// `vdfs_read` 的 URL 分支与 `web_search` 是**真的会发网络请求**的能力。让 e2e 打真外网有
 // 三个致命问题：CI 无网（红成一片且与代码无关）、内容会变（断言今天绿明天红）、
 // 以及**被测系统之外**的故障（对方限流、DNS 抖动）会被误诊成产品缺陷。
 // 本地靶子把「网络」这一层换成**确定性的**读数：状态码、`content-type`、正文、
@@ -22,7 +22,7 @@
 // |---|---|
 // | `GET /page` | 200 `text/html`，正文含随机标记（每次启动生成） |
 // | `GET /json` | 200 `application/json`，回 `{ok:true,marker}` |
-// | `GET /big` | 200，正文 > 1 MiB（逼出 `web_fetch` 的截断分支） |
+// | `GET /big` | 200，正文 > 1 MiB（逼出 `vdfs_read` URL 分支的截断分支） |
 // | `GET /slow` | 延迟 `--slow-ms`（默认 3000）后 200 —— 配合 `web_timeout` 逼出超时 |
 // | `GET /missing` | 404 `text/plain`，正文含标记 |
 // | `ANY /echo` | 200，回 `{method, path, contentType, body, headers}`（验请求真的带上去了） |

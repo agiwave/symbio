@@ -17,17 +17,20 @@ impl: done
 机制规范（权威、跨模块）在 [`docs/003-design/009-VDFS规范.md`](../../docs/003-design/009-VDFS规范.md "DE-009-VDFS规范")；
 本文件只写插件自身的落位。
 
-## 一棵树的两半，各自归谁
+## 按协议分派，各自归谁
 
-判别只有一条：**地址是否落在方案根之下**（`vap://…`）。但是判别与落地**都不在本插件**：
+地址协议在 `src/protocols/` 判定一次，三条实现回答同一组 VDFS 动作形状：
 
-| 半 | 地址形态 | 落点（owner） |
-|----|----------|------|
-| 虚拟半 | `vap://` · `vap://<子挂载>/…` | 组合容器（`crates/symbio-plugin-composite/src/vdfs.rs`）：按首段分发、回答根、统一回填条目地址 |
-| 物理半 | `README.md`（工作目录相对） · `/docs`（文件系统绝对：POSIX 根 / Windows 盘根） · `<盘符>:/tmp/a.txt`（绝对） | `symbio-providers::disk`（磁盘读写 + 路径守卫），容器与工具链**共用同一份实现** |
+| 协议 | 地址形态 | 落点（owner） |
+|---|---|---|
+| http | `http://` · `https://` | `protocols/http.rs`：只读 GET，SSRF / DNS / 重定向与 `web_search` 共用 `symbio_providers::net`；其它动作显式拒绝 |
+| vap | `vap://` · `vap://<子挂载>/…` | `protocols/vap.rs` → parent（组合容器 `crates/symbio-plugin-composite/src/vdfs.rs`）：按首段分发、回答根、回填条目地址 |
+| local（缺省） | `README.md`（工作目录相对） · `/docs`（文件系统绝对） · `<盘符>:/tmp/a.txt` | `protocols/local.rs` → `symbio-providers::disk`（磁盘读写 + 路径守卫），容器与工具链共用 |
 
-`vap://` 下有多少子目录、叫什么，由容器与各 provider 的注册决定——新增一类资源
-不需要改动本插件任何一行。
+`vap://` 下有什么由容器与 provider 注册决定；新增协议（ftp / s3 / …）加一个
+`AddressKind` 分支和一个实现方并挂到 Router 上，工具层与前端链路不变。
+URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragment 对 URL 有意义，
+不能被文件路径规则折叠或当成 `..` 穿越拒绝。
 
 ## 两条链路，同一批 provider
 
@@ -46,7 +49,8 @@ impl: done
 
 | 文件 | 职责 |
 |------|------|
-| `fs.rs` | `UnifiedFs`——工具链路的门面：按「是否落在方案根之下」分流，虚拟半交容器、物理半交 `providers::disk` |
+| `protocols/` | 协议层：唯一分类入口 + Http / Vap / Local 三个实现 + Router；新增协议只改这里 |
+| `fs.rs` | `UnifiedFs`——薄门面：规范化入口与协议 Router，前端与工具共用 |
 | `actions.rs` | 动作实现：`list` / `tree` / `edit` / `search` 等组合与事件投递（本插件被直接寻址时才由 `route` 用到） |
 | `physical`（别名） | 物理文件层已迁出：实现住 `symbio-providers/src/disk.rs`，容器与工具链共用 |
 | `tools/fs.rs` | `ToolFs`：工具链路的权限闸、审计与统一 FS 调用 |

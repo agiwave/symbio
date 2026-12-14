@@ -1,18 +1,12 @@
 //! Web Tools 插件实现
 
-use super::net_guard::normalized_url_fact;
 pub use super::web_config::WebConfig;
-use super::{
-    http_request::HttpRequestTool, web_fetch::WebFetchTool, web_search::upstream_url,
-    web_search::WebSearchTool,
-};
-// 审批闸门住在能力注册收口点（`sdk/collectors/approval.rs`）；本插件只交声明，
-// 不再有第二条路径去判闸——`http_request` 声明 `High` 而「风险只是宣传语」
-// 的第二个洞随 `route` 执行分支一起消失。
+use super::{web_search::upstream_url, web_search::WebSearchTool};
 use crate::PLUGIN_ID_WEB;
 use async_trait::async_trait;
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::collectors::{ApprovalEffect, ApprovalSummary, FactsOf};
+use symbio_plugin_api::collectors::ApprovalSummary;
+use symbio_plugin_api::collectors::FactsOf;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
@@ -24,6 +18,7 @@ use symbio_plugin_api::{
     VdfsResult, PLUGIN_FILE, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField};
+use symbio_providers::net::normalized_url_fact;
 use tokio::sync::RwLock;
 
 // ==================== 配置文档（`<根>/web/PLUGIN.yml`） ====================
@@ -39,7 +34,7 @@ fn config_definition() -> DetailDefinition {
             DetailField::number(
                 "web_timeout",
                 "Web 超时（秒）",
-                "单次网络请求超时（web_fetch、web_search 与 http_request 共用）",
+                "单次网络请求超时（web_search 共用）",
                 1.0,
                 300.0,
                 serde_json::json!(d.web_timeout),
@@ -60,11 +55,6 @@ fn config_definition() -> DetailDefinition {
                 "search_api_base",
                 "搜索上游基址",
                 "留空 = 各供应商官方端点；e2e / 自建代理填基址（路径形状按供应商契约保留）",
-            ),
-            DetailField::list(
-                "http_allowed_domains",
-                "HTTP 出站域名白名单",
-                "http_request 允许访问的域名（`*` = 不限制；`*.example.com` = 裸域名或子域）",
             ),
         ],
     )
@@ -113,27 +103,12 @@ impl WebPlugin {
     }
 
     pub fn new(parent: Option<Weak<dyn Plugin>>, config: WebConfig, dir: PluginDir) -> Self {
-        // 三个工具共享同一份配置锁，每次调用现读：保存后立即生效，无需重载插件。
+        // 工具共享同一份配置锁，每次调用现读：保存后立即生效，无需重载插件。
         // （构造期快照会让「面板上改了、工具还在用旧值」，且没有任何提示。）
         let config_lock = Arc::new(RwLock::new(config));
 
-        let web_fetch = Arc::new(WebFetchTool::new(Arc::clone(&config_lock)));
         let web_search = Arc::new(WebSearchTool::new(Arc::clone(&config_lock)));
-        let http_request = Arc::new(HttpRequestTool::new(Arc::clone(&config_lock)));
 
-        let url_facts: FactsOf = Arc::new(
-            |args: &serde_json::Value, _ctx: &Arc<dyn symbio_plugin_api::PluginInvokeRequest>| {
-                args.get("url")
-                    .and_then(|value| value.as_str())
-                    .map(|raw| {
-                        vec![symbio_plugin_api::SandboxFact::new(
-                            "url",
-                            normalized_url_fact(raw),
-                        )]
-                    })
-                    .unwrap_or_default()
-            },
-        );
         // FactsOf 是同步回调，不能用会在 async runtime 里 panic 的 blocking_read。
         // 正常路径现读当前配置；若正逢极短写锁窗口，退到稳定官方 endpoint，并共享实际 URL 投影。
         // WHY：回调无法 await，宁可交稳定 URL 让规则显式裁决，也不把模型 query 冒充上游。
@@ -152,32 +127,13 @@ impl WebPlugin {
                 )]
             },
         );
-        // 三个工具都是**静态档**：风险交 `register_tool` 的 `None` 分支兜底。
-        let tool_impls: Vec<ToolEntry> = vec![
-            ToolEntry {
-                meta: web_fetch.meta(),
-                facts: Some(url_facts.clone()),
-                approval: None,
-                executor: web_fetch,
-            },
-            ToolEntry {
-                meta: web_search.meta(),
-                facts: Some(search_facts),
-                approval: None,
-                executor: web_search,
-            },
-            ToolEntry {
-                meta: http_request.meta(),
-                facts: Some(url_facts),
-                approval: Some(ApprovalSummary::targeted(
-                    "发送网络请求",
-                    ApprovalEffect::NETWORK_SEND,
-                    "url",
-                    "目标地址",
-                )),
-                executor: http_request,
-            },
-        ];
+        // 工具是**静态档**：风险交 `register_tool` 的 `None` 分支兜底。
+        let tool_impls: Vec<ToolEntry> = vec![ToolEntry {
+            meta: web_search.meta(),
+            facts: Some(search_facts),
+            approval: None,
+            executor: web_search,
+        }];
 
         Self {
             config: config_lock,

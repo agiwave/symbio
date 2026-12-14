@@ -186,8 +186,9 @@ const DECLARED = new Set(DECLARED_PORTS.map((p) => p.port))
  * **会发 HTTP 的端口**（J8 的左边）。
  *
  * 判据是「这一条 `sent` 背后必然有一次模型往返」，所以名单只收 `model` 声明的两个
- * 端口：主往返 `model` 与一次性问答 `model.assist`。`tool` 会发网络请求（web_fetch
- * 等），但它的调用不是**模型**往返，日志里也没有 `[LLM] 请求发起`。
+ * 端口：主往返 `model` 与一次性问答 `model.assist`。`tool` 会发网络请求
+ * （`vdfs_read` 的 URL 分支 · `web_search`），但它的调用不是**模型**往返，
+ * 日志里也没有 `[LLM] 请求发起`。
  */
 const MODEL_PORTS = new Set(['model', 'model.assist'])
 

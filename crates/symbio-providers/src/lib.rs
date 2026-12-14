@@ -60,6 +60,7 @@
 // 实现源码随所有者迁入本 crate 的私有模块；出口仍是原来的 `symbio_providers::`
 // 平铺面，模块路径只保留给需要深引的装配代码。
 pub mod disk;
+pub mod net;
 pub mod orchestrator;
 pub mod vdfs_service;
 

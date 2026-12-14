@@ -3,7 +3,7 @@
 //!
 //! 这一段是「继续会话」中断可见性的全部落点：模型在上下文里看到的一定是
 //! 「上次输出 → 中断说明 → 用户新消息」的连贯序列，而不是半截输出或一条
-//! 没有结果的 `tool_call`。事故历史（e2e `t27-approval-resume` 的恢复轮、
+//! 没有结果的 `tool_call`。事故历史（e2e `_retired-t27-ask-user-resume` 的恢复轮、
 //! `t38-transcript-tool-projection` 的跨轮工具结果）都落在这里，它们的具名判据
 //! 走 `flatten_chat_messages` 这个入口测（`message_builder.test.rs`）——
 //! 补件与扔件都只在整包形状上才看得出对错。
@@ -22,7 +22,7 @@ use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus};
 /// **为什么必须有**：请求包出现「有 `tool_call` 无 `tool_result`」会让 provider 直接 400，
 /// 一整轮恢复不了；占位文本让模型看得见「这个工具被打断了」，而不是让它自己猜。
 /// 调用点必须在聚合遍内把它收进 `tool_results`（先于 [`clean_request`] 的孤儿剔除），
-/// 否则它会被当作孤儿 tool 结果误删——这条顺序是 e2e `t27-approval-resume` 依赖的形状。
+/// 否则它会被当作孤儿 tool 结果误删——这条顺序是 e2e `_retired-t27-ask-user-resume` 依赖的形状。
 pub(super) fn placeholder_tool_result(tool_name: &str, wire_id: Option<String>) -> NativeMessage {
     NativeMessage {
         role: NodeRole::Tool,

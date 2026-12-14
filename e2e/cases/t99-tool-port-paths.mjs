@@ -55,8 +55,8 @@ const REPLY_AFTER = '工具缺失已如实回报，本轮收尾（T99）';
 /** 停用后应从工具面消失的代表工具（local / web 各取代表）。
  *  skill 不再有工具面贡献（执行能力已移除），停用与否都不影响工具面。 */
 const GONE_TOOLS = [
-  'web_search', 'web_fetch', 'http_request', // web
-  'content_search', 'todo_write', 'ask_user', // local
+  'web_search', // web
+  'content_search', 'todo_write', // local
 ];
 
 /** 停用后**应仍在**工具面的会话级原语：agent_run 由 agent 注册，

@@ -164,7 +164,7 @@ define_string_key!(ToolCallIdKey, TOOL_CALL_ID, "tool_call_id");
 // `TOOL_CALL_ID` 跨轮可被网关复用，不是节点的地址；卡的 id 格与 `meta.tool_call_id`
 // 是两个值）。转写树的挂靠锚（子智能体转播、工具卡子节点）一律用本键。
 define_string_key!(ToolNodeIdKey, TOOL_NODE_ID, "tool_node_id");
-// 会话运行模式：auto（无人值守，失败不弹交互）| interactive（人在环，失败可交互，但 confirm/ask_user 仍不弹框）
+// 会话运行模式：auto（无人值守，失败不弹交互）| interactive（人在环，审批卡等待用户，但不再有结构化提问工具）
 define_string_key!(ModeKey, MODE, "mode");
 // 会话选定的模型配置地址（model owner 生产的完整 VDFS 地址）。
 // LLM 适配器注册名与 PortProvider::provider_id 不属于这个跨会话选择键。

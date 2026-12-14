@@ -1,12 +1,10 @@
 //! 网络工具插件模块
 //!
-//! 提供 Web 搜索、网络请求等网络相关工具
+//! 提供 Web 搜索工具。出站 SSRF 守卫在共享层 `symbio_providers::net`，
+//! 与 vdfs_read 的 http/https 读取共用同一份判据。
 
-mod http_request;
-mod net_guard;
 mod plugin;
 mod web_config;
-mod web_fetch;
 mod web_search;
 
 /// 探针端口（仅测试编译）：钉住「新增一个世界端口 = 0 个架构改动」（ / PTS-007）。

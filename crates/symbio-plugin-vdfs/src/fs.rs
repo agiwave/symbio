@@ -57,17 +57,13 @@
 //! 新增一类资源不需要改动这里任何一行。
 
 use super::physical::PhysicalFs;
+use super::protocols::{local::LocalFs, Router};
 use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_has_parent_segment;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_normalize_path;
-use symbio_plugin_api::vdfs_path_within;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::{
-    respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsError, VdfsItem, VdfsNode, VdfsResult,
-    VDFS_PARENT_ADDR,
+    Plugin, PluginInvokeRequest, PluginInvokeResponse, PluginPayload, VdfsError, VdfsResult,
 };
 
 /// 虚拟根目录的字面名字：系统资源统一在此目录之下。
@@ -84,15 +80,6 @@ use symbio_plugin_api::{
 /// 根名同时经 `AddrRootDecl` 静态声明（编译期随二进制生效，容器装配子插件
 /// 前即可读取）。
 pub const VAP_ADDR_ROOT: &str = symbio_plugin_api::VAP_SCHEME;
-
-/// 规范化后的地址落在哪一半
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Half {
-    /// 虚拟层：树内相对路径（`""` = 根目录）
-    Virtual(String),
-    /// 物理层：`""` = 工作目录根；相对段从工作目录起算；`/` 打头 = 文件系统绝对
-    Physical(String),
-}
 
 /// 规范化地址：折叠空段与 `.`、拒绝 `..` 穿越、**保留首部绝对锚点**。
 ///
@@ -117,20 +104,6 @@ pub fn normalize_addr(raw: &str) -> VdfsResult<String> {
     Ok(vdfs_normalize_path(raw))
 }
 
-/// 规范化地址 → 那一半
-///
-/// 根名是方案前缀：任何以 `vap://` 打头的地址都是虚拟地址（与 `http://` 同类）。
-/// 锚点地址（`/` 打头）同理永不虚拟——根名前面还有斜杠，`strip_prefix` 必然落空，
-/// 于是走物理分支；这正是要的：`/vap://x` 说的是磁盘上的目录，不是系统资源。
-fn half_of(addr: &str) -> Half {
-    let addr = vdfs_normalize_path(addr);
-    if vdfs_path_within(&addr, VAP_ADDR_ROOT) {
-        Half::Virtual(symbio_plugin_api::strip_vap_scheme(&addr).to_string())
-    } else {
-        Half::Physical(addr)
-    }
-}
-
 /// 虚拟层树内口径 → 对外展示地址（`agent/x` → `<根>/agent/x`）
 ///
 /// 拼接规则复用机制层的那一份（`join_addr`），本插件只提供根名——「根 + 相对」
@@ -140,17 +113,12 @@ pub fn to_display(root_rel: &str) -> String {
     symbio_plugin_api::join_addr(VAP_ADDR_ROOT, root_rel)
 }
 
-/// 统一文件系统：虚拟根 + 物理磁盘，对外是一张脸
+/// 统一文件系统：一张脸，背后是按协议分派的实现表
+///
+/// 本门面自己不再实现任何协议。构造时把三个实现装进 [`Router`]，调用时只做
+/// 「交给谁」这一件事；虚拟根的生命周期约束仍在调用方（按请求构造，不缓存）。
 pub struct UnifiedFs {
-    /// 虚拟层根（组合容器；`None` = 无容器登记，降级为空目录）
-    ///
-    /// 门面由 `resolve_fs` **按请求**构造（一次调用即丢弃），不跨插件重建存活；
-    /// 根实例来自能力行 / 父容器，不是缓存的兄弟引用（清除条件：门面若改为长驻，
-    /// 须改为调用时取根）。
-    // plugin-entry-allow E-007: 同上——按请求构造，不跨插件重建存活。
-    virtual_root: Option<Arc<dyn Plugin>>,
-    /// 物理层（磁盘真实文件）
-    physical: Arc<PhysicalFs>,
+    router: Router,
 }
 
 impl UnifiedFs {
@@ -167,87 +135,22 @@ impl UnifiedFs {
 
     /// 显式注入物理层（测试可换成内存实现）
     pub fn with_physical(virtual_root: Option<Arc<dyn Plugin>>, physical: Arc<PhysicalFs>) -> Self {
+        let local: LocalFs = physical;
         Self {
-            virtual_root,
-            physical,
+            router: Router::new(virtual_root, local),
         }
     }
 
-    /// 唯一入口：按地址前缀分流（虚拟 / 物理），动作标识与载荷都在 ctx 上。
+    /// 唯一入口：按地址协议分流，动作标识与载荷都在 ctx 上。
+    ///
+    /// 协议判定（含 URL 的早于路径规范化的特殊规则）住在 [`crate::protocols`]；
+    /// 前端动作链与 LLM 工具链共用这里，不存在第二套分流。
     pub async fn call(
         &self,
         addr: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let addr = normalize_addr(addr)?;
-        match half_of(&addr) {
-            // VAP：**完整地址原样交给父容器**，本层不剥方案前缀、也不拆插件段。
-            // 容器是唯一知道拓扑的一层，它按 `vap://<插件>/<相对地址>` 转发；
-            // 工具与访问层因此不再持有「剥掉 `vap://` 再拼相对路径」的第二套规则。
-            Half::Virtual(v) => self.call_virtual(&addr, &v, ctx).await,
-            Half::Physical(p) => self.physical.call(&p, ctx).await,
-        }
-    }
-
-    /// 树内口径 → 展示口径（`agent/x` → `vap://agent/x`）。
-    ///
-    /// **只改非空 `path`**：空 `path` 是「实现方未填」的信号，由访问层
-    /// （`actions::fill_paths`）按请求地址回填成 `<父地址><子名>`；若在这里把它
-    /// 补成 `vap://`，信号即被破坏，子节点会被错认成根。
-    ///
-    /// 地址落在**条目**上（[`VdfsItem`]），节点本身是纯自述——本函数因此只碰
-    /// `it.path`。
-    fn retag(&self, items: &mut [VdfsItem]) {
-        for it in items.iter_mut() {
-            if !it.path.is_empty() {
-                it.path = to_display(&it.path);
-            }
-        }
-    }
-
-    /// 虚拟半的派发：树内相对地址递给根插件（组合容器）。
-    async fn call_virtual(
-        &self,
-        addr: &str,
-        rel: &str,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        let action = ctx.payload_key().unwrap_or_default();
-        // 虚拟层降级用的空语义（无容器登记时）：自身目录可列出（内容为空）、
-        // 可 stat，其余地址一律 `NotFound`——「系统没有资源」与「资源为空」表现
-        // 一致，消费者无需为「没有容器」写第二条分支。
-        let Some(root) = self.virtual_root.clone() else {
-            return match action.as_str() {
-                vdfs_list::Request::ACTION_KEY if rel.is_empty() => {
-                    respond(&Vec::<VdfsItem>::new())
-                }
-                vdfs_stat::ACTION_KEY if rel.is_empty() => {
-                    respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE))
-                }
-                _ => Err(VdfsError::not_found(rel).into()),
-            };
-        };
-
-        // 地址是**绝对虚拟地址**，不是当前会话目录下的相对转发。调用 ctx 可能
-        // 来自 `vap://agent/<id>` 的工具轮次；若把那个父地址带进全局组合根，下一级
-        // 转发会把 setting/model 等绝对资源错接到会话目录下。只 fork 重置本次
-        // 虚拟根调用，物理分支与调用方不变。
-        let root_ctx = ctx.fork();
-        root_ctx.set(VDFS_PARENT_ADDR, VAP_ADDR_ROOT.to_string());
-
-        match action.as_str() {
-            // list 结果的**条目地址**翻回展示口径（只翻已填的，见 `retag`）
-            vdfs_list::Request::ACTION_KEY => {
-                let mut items = symbio_plugin_api::vdfs_list_items(
-                    root.route(addr.to_string(), root_ctx.clone()).await?,
-                )?;
-                self.retag(&mut items);
-                respond(&items)
-            }
-            // 其余动作（stat / read / write / delete / mkdir / action）
-            // 原样递给根插件：动作与载荷都在 ctx 上，地址也是完整 VAP 地址。
-            _ => root.route(addr.to_string(), root_ctx).await,
-        }
+        self.router.call(addr, ctx).await
     }
 }
 

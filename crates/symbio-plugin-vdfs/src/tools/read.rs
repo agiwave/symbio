@@ -1,10 +1,14 @@
-//! `vdfs_read` —— 读取文件内容（**面向 LLM：带行号 + 分页**）
+//! `vdfs_read` —— 读取内容（**面向 LLM：带行号 + 分页**）
 //!
-//! 本工具通过 [`ToolFs::read`] 访问文件系统，拿到
-//! `VdfsContent` 后做行号 + 分页封装；二进制内容（已含 `b64` / `mime`）
-//! 直接透传，供多模态链路消费。
+//! 工具本身不认识任何地址协议：`path` 交给 [`ToolFs`] → [`UnifiedFs`] →
+//! [`crate::protocols`]，由协议层决定读本地文件、虚拟资源还是 http/https URL。
+//! 这里只剩「把读到的内容排成带行号的分页正文」这一件呈现工作。
+//!
+//! 网络分支的 `status` / `content_type` / `truncated` 经 [`ReadOutcome`] 展平回灌，
+//! 本地与虚拟分支没有这些字段，序列化时自然消失，老调用方看到的形状不变。
 
 use super::{tool, ToolFs};
+use crate::protocols::ReadOutcome;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -26,17 +30,21 @@ impl ReadTool {
     pub fn meta(&self) -> CapabilityMeta {
         tool(
             "vdfs_read",
-            "读取文件内容（带行号、支持分页）。文本文件返回 content 字段（含行号与 [行 X-Y，共 N 行] 摘要）；二进制文件（如图片）返回 base64 的 b64 字段且 binary=true。目录没有正文可读——别换一种地址写法重试，改调 vdfs_list（path 原样可用）。",
+            "读取内容（带行号、支持分页）。path 可以是本地/虚拟路径，也可以是 http:// 或 https:// URL（只读 GET 抓取网页/接口正文；不支持 POST 等写方法）。文本文件返回 content 字段（含行号与 [行 X-Y，共 N 行] 摘要）；二进制文件（如图片）返回 base64 的 b64 字段且 binary=true。目录没有正文可读——别换一种地址写法重试，改调 vdfs_list（path 原样可用）。",
             json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": super::PATH_SHORT },
+                    "path": { "type": "string", "description": "路径或 http/https URL，语义见上下文" },
                     "offset": { "type": "integer", "description": "起始行号（从 1 开始，默认 1）" },
                     "limit": { "type": "integer", "description": "返回的最大行数（默认全部）" }
                 },
                 "required": ["path"]
             }),
-            vec!["{\"path\":\"README.md\"}", "{\"path\":\"src/main.rs\",\"limit\":50}"],
+            vec![
+                "{\"path\":\"README.md\"}",
+                "{\"path\":\"src/main.rs\",\"limit\":50}",
+                "{\"path\":\"https://example.com\"}",
+            ],
             CapabilityRiskLevel::Low,
             // 读不改变工作目录：不声明任何行为（空集是显式的，见 `tools::tool`）。
             &[],
@@ -62,33 +70,26 @@ impl ReadTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let raw = args;
-        super::ensure_required(&raw, "path")?;
-        let path = raw
-            .get("path")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
-        let content = self.fs.read(&ctx, &path).await?;
+        super::ensure_required(&args, "path")?;
+        let path = super::path_of(&args);
+        let outcome: ReadOutcome = self.fs.read(&ctx, &path).await?;
 
         // 二进制（图片等）原样透传：VdfsContent 已含 b64 + mime，由多模态链路消费
-        if content.binary {
-            return Ok(serde_json::to_value(&content)?);
+        if outcome.content.binary {
+            return Ok(serde_json::to_value(&outcome.content)?);
         }
-        let Some(text) = content.text else {
-            return Ok(serde_json::to_value(&content)?);
+        let Some(text) = outcome.content.text.as_deref() else {
+            return Ok(serde_json::to_value(&outcome.content)?);
         };
 
-        // 以下是行号 + 分页封装（offset / limit 归一后逐行编号）
         let lines: Vec<&str> = text.lines().collect();
         let total = lines.len();
-
-        let offset = raw
+        let offset = args
             .get("offset")
             .and_then(|v| v.as_u64())
             .map(|v| (v.max(1) as usize).saturating_sub(1))
             .unwrap_or(0);
-        let limit = raw
+        let limit = args
             .get("limit")
             .and_then(|v| v.as_u64())
             .map(|v| v as usize);
@@ -107,12 +108,21 @@ impl ReadTool {
             format!("\n[共 {total} 行]")
         };
 
-        Ok(json!({
+        let mut result = json!({
             "content": format!("{numbered}{summary}"),
-            // 回显的是**请求地址**：内容不带地址（内容总是「这个节点」的内容）
             "path": path,
             "total_lines": total,
-        }))
+        });
+        if let Some(status) = outcome.status {
+            result["status"] = json!(status);
+        }
+        if let Some(content_type) = outcome.content_type {
+            result["content_type"] = json!(content_type);
+        }
+        if let Some(truncated) = outcome.truncated {
+            result["truncated"] = json!(truncated);
+        }
+        Ok(result)
     }
 }
 

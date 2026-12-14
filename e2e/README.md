@@ -19,7 +19,7 @@ HTTP/SSE（LLM）、stdio/JSON-RPC（MCP）、磁盘（homedir）。
 |---|---|
 | `mock-llm.mjs` | Mock LLM（**四协议线格式**：`openai_chat` / `openai_responses` / `anthropic_messages` / `gemini_api`，按请求路径分派——`resolveFormat`）：流式、场景编排（`match`/`matchSystem`/`afterTool`/`once`/`chunks`/故障注入，四格式共用一套）、请求记录 `GET /_requests`（含 `format` 字段） |
 | `mock-mcp.mjs` | stdio JSON-RPC Mock MCP server：规范握手、可编排工具与错误/断连、调用记录 `--record` |
-| `mock-http.mjs` | **本地 HTTP 靶子**（`web_fetch` / `http_request` 的对面那一端）：确定性端点 `/page` `/json` `/big` `/slow` `/missing` `/echo`，正文含每次启动随机生成的标记，请求留痕 `GET /_requests`。存在的理由是**真外网在 CI 上不存在、内容会变、对方会限流**——那三类失败都不在被测系统里，却会被记成产品缺陷。T65 起 |
+| `mock-http.mjs` | **本地 HTTP 靶子**（`vdfs_read` URL 分支 / `web_search` 的对面那一端）：确定性端点 `/page` `/json` `/big` `/slow` `/missing` `/echo`，正文含每次启动随机生成的标记，请求留痕 `GET /_requests`。存在的理由是**真外网在 CI 上不存在、内容会变、对方会限流**——那三类失败都不在被测系统里，却会被记成产品缺陷。T65 起 |
 | `mock-actions.json` | mock-mcp 行为脚本示例（T6：`add` 返回 JSON-RPC 错误） |
 | `helpers.mjs` | 夹具与断言库：临时 homedir、mock 进程编排（`MockLlm` / `MockHttp`）、CLI 运行器、`defineCase`、共享不变量断言 |
 | `llm-contract.mjs` | **LLM 调用契约断言库**（模型视角判据，LC-001…007）：从 mock-llm 的 `/_requests` 抽信封 / system 装配 / 历史 / 工具面 / 工具反馈 / user 纯度 / 辅助请求形状，判「用户请求 → 系统实际发给模型的调用」是否正确（配套 `t56`–`t63`，任务 ） |
@@ -254,7 +254,7 @@ await cli.actionInvoke(
 目标消息由 `payload.message_id` 定位（e2e 不拼消息地址）——恢复不产生新用户消息，入队会让它
 排到新消息之后、候选早被改写。`message_id` = 提问 / 审批所在的 **ToolCall 节点 id**（从读出口取）；
 恢复分支是 `start_turn` **spawn** 执行（立即返回 `accepted`，`ok` 为判据）⇒ 要轮询 WAL /
-存储等收束。参考 `t27` / `t18`。
+存储等收束。参考 `t78` / `t18`。
 
 ## 门外：真实模型上的行为验证（`e2e/real-*.mjs`）
 

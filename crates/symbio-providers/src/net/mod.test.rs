@@ -1,4 +1,4 @@
-//! `crates/symbio-plugin-web/src/net_guard.rs` 的单元测试 —— 拆自源码末尾的测试模块。
+//! `crates/symbio-providers/src/net/mod.rs` 的单元测试 —— 拆自源码末尾的测试模块。
 //!
 //! 判据集中在 ② SSRF（字面主机与 DNS 返回地址的 IP 语义）与重定向逐跳复核：
 //! 每一条都是反向用例——放行一个内网地址，用户看到的就是「同一个地址，
@@ -320,7 +320,7 @@ impl SandboxFace for RecordingSandbox {
 fn second_redirect_hop_deny_stops_before_send() {
     let sandbox = RecordingSandbox::new("https://blocked.example/second");
     let args = json!({"url": "https://public.example/start#input-fragment"});
-    let policy = SandboxPolicy::new(Some(&sandbox), "web_fetch", &args, CapabilityRiskLevel::Low);
+    let policy = SandboxPolicy::new(Some(&sandbox), "vdfs_read", &args, CapabilityRiskLevel::Low);
     let mut current = Url::parse("https://public.example/start#input-fragment").unwrap();
 
     policy.authorize(&current).unwrap();
@@ -343,7 +343,7 @@ fn second_redirect_hop_deny_stops_before_send() {
     assert_eq!(seen[1].0.value, "https://blocked.example/second");
     assert!(seen
         .iter()
-        .all(|(_, tool, call_args)| tool == "web_fetch" && *call_args == args));
+        .all(|(_, tool, call_args)| tool == "vdfs_read" && *call_args == args));
 }
 
 #[test]
@@ -353,7 +353,7 @@ fn sandbox_intercept_stops_even_when_permits_would_allow() {
     let args = json!({"url": "https://public.example/next"});
     let err = SandboxPolicy::new(
         Some(&sandbox),
-        "http_request",
+        "vdfs_delete",
         &args,
         CapabilityRiskLevel::High,
     )
@@ -369,7 +369,7 @@ fn initial_url_risk_approval_is_left_to_the_tool_gate() {
     sandbox.risk_threshold = Some("medium".to_string());
     let args = json!({"url": "https://public.example/start"});
     assert!(
-        SandboxPolicy::new(Some(&sandbox), "web_fetch", &args, CapabilityRiskLevel::Low,)
+        SandboxPolicy::new(Some(&sandbox), "vdfs_read", &args, CapabilityRiskLevel::Low,)
             .authorize(&Url::parse("https://public.example/start").unwrap())
             .is_ok()
     );
@@ -381,7 +381,7 @@ fn redirected_url_above_risk_threshold_requires_a_separate_approval() {
     sandbox.risk = Some("high".to_string());
     sandbox.risk_threshold = Some("medium".to_string());
     let args = json!({"url": "https://public.example/start"});
-    let err = SandboxPolicy::new(Some(&sandbox), "web_fetch", &args, CapabilityRiskLevel::Low)
+    let err = SandboxPolicy::new(Some(&sandbox), "vdfs_read", &args, CapabilityRiskLevel::Low)
         .authorize_redirect(&Url::parse("https://public.example/redirected").unwrap())
         .unwrap_err();
 
@@ -396,7 +396,7 @@ fn redirected_url_at_or_below_risk_threshold_is_allowed() {
     sandbox.risk_threshold = Some("medium".to_string());
     let args = json!({"url": "https://public.example/start"});
     assert!(
-        SandboxPolicy::new(Some(&sandbox), "web_fetch", &args, CapabilityRiskLevel::Low,)
+        SandboxPolicy::new(Some(&sandbox), "vdfs_read", &args, CapabilityRiskLevel::Low,)
             .authorize_redirect(&Url::parse("https://public.example/redirected").unwrap())
             .is_ok()
     );
@@ -405,7 +405,7 @@ fn redirected_url_at_or_below_risk_threshold_is_allowed() {
 #[test]
 fn missing_sandbox_keeps_existing_outbound_behavior() {
     assert!(
-        SandboxPolicy::new(None, "http_request", &json!({}), CapabilityRiskLevel::High,)
+        SandboxPolicy::new(None, "vdfs_delete", &json!({}), CapabilityRiskLevel::High,)
             .authorize(&Url::parse("https://public.example/next").unwrap())
             .is_ok()
     );
@@ -421,7 +421,7 @@ fn redirect_uses_the_higher_of_tool_and_rule_risk() {
 
     let err = SandboxPolicy::new(
         Some(&sandbox),
-        "http_request",
+        "vdfs_delete",
         &args,
         CapabilityRiskLevel::High,
     )
@@ -432,7 +432,7 @@ fn redirect_uses_the_higher_of_tool_and_rule_risk() {
     sandbox.risk_threshold = Some("high".to_string());
     assert!(SandboxPolicy::new(
         Some(&sandbox),
-        "http_request",
+        "vdfs_delete",
         &args,
         CapabilityRiskLevel::High,
     )

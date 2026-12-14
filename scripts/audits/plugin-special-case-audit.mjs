@@ -166,8 +166,8 @@ function codeLines(file) {
  *   - `x.starts_with("glm")` / `.contains(` / `.ends_with(`——按名嗅探（前缀族）。
  *
  * 刻意**不含** `=>`（match 分支）：别名表与闭集映射都写成 match 分支，那是数据表的另一种写法。
- * 刻意**不含** `unwrap_or("ask_user")` / `.get("heartbeat")`：那是缺省值与键名，
- * 不是「按名字判身份」——把它们算进来，豁免会写满整个仓（两处现成实例，见 SC-001 的注）。
+ * 刻意**不含** `unwrap_or("todo_write")` / `.get("heartbeat")`：那是缺省值与键名，
+ * 不是「按名字判身份」——把它们算进来，豁免会写满整个仓（形态实例见 SC-001 的注）。
  */
 function inComparison(line, start, end) {
   const before = line.slice(0, start).trimEnd()

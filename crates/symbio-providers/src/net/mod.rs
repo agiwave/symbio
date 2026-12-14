@@ -1,8 +1,13 @@
-//! 出站地址守卫：`web_fetch` 与 `http_request` 共用的 URL、DNS 与重定向判定。
+//! 出站地址守卫：全部「模型给 URL，我们发请求」的工具共用的 URL、DNS 与重定向判定。
 //!
-//! 两个工具都是「模型给 URL，我们发请求」，SSRF 判据必须**同一套**：
+//! 消费者：`web` 插件的 `web_search`（内部搜索上游）与 `vdfs` 插件的 `vdfs_read`
+//! （http/https 内容读取）。凡模型可控的出站 URL，SSRF 判据必须**同一套**：
 //! 一处按 IP 语义拦回环/内网、另一处只校验 scheme，用户看到的就是
 //! 「同一个内网地址，一个工具能取、另一个不能」——没有可解释的差异。
+//!
+//! 住共享层（`symbio-providers`）而非任一插件：判据被两个插件消费，按
+//! 「被多个插件模块公用才进本层」的准入判据归这里；任何插件都不能私自
+//! 复制一份，否则两处规则会各自漂移。
 //!
 //! ## 两道闸，缺一不可
 //!
@@ -23,10 +28,10 @@ use symbio_plugin_api::{CapabilityRiskLevel, PluginError, SandboxFace, SandboxFa
 use url::Url;
 
 /// 手动跟随的最大跳数；初始请求不计入其中。
-pub(crate) const MAX_REDIRECTS: usize = 5;
+pub const MAX_REDIRECTS: usize = 5;
 
 /// 边读边限制响应大小；返回解码正文、是否截断和实际读到的字节数。
-pub(crate) async fn read_response_text(
+pub async fn read_response_text(
     mut response: Response,
     limit: usize,
 ) -> Result<(String, bool, usize), PluginError> {
@@ -71,7 +76,7 @@ pub(crate) async fn read_response_text(
 }
 
 /// URL 意图事实的唯一归一化形状：注册收口点与逐跳裁决共用，均去掉 fragment。
-pub(crate) fn normalized_url_fact(raw: &str) -> String {
+pub fn normalized_url_fact(raw: &str) -> String {
     url::Url::parse(raw)
         .map(|mut value| {
             value.set_fragment(None);
@@ -83,7 +88,7 @@ pub(crate) fn normalized_url_fact(raw: &str) -> String {
 }
 
 /// 一次出站调用固定使用的沙箱上下文；随重定向复用句柄与原始参数，但逐跳重算事实。
-pub(crate) struct SandboxPolicy<'a> {
+pub struct SandboxPolicy<'a> {
     sandbox: Option<&'a dyn SandboxFace>,
     tool_name: &'a str,
     args: &'a Value,
@@ -91,7 +96,7 @@ pub(crate) struct SandboxPolicy<'a> {
 }
 
 impl<'a> SandboxPolicy<'a> {
-    pub(crate) fn new(
+    pub fn new(
         sandbox: Option<&'a dyn SandboxFace>,
         tool_name: &'a str,
         args: &'a Value,
@@ -106,12 +111,12 @@ impl<'a> SandboxPolicy<'a> {
     }
 
     /// 初始 URL 的审批由工具注册闸门承接，这里只复核许可与拦截。
-    pub(crate) fn authorize(&self, url: &Url) -> Result<(), PluginError> {
+    pub fn authorize(&self, url: &Url) -> Result<(), PluginError> {
         self.authorize_inner(url, false)
     }
 
     /// Location 不在模型已审批的原始参数里；高风险跳转必须在工具内单独拒绝。
-    pub(crate) fn authorize_redirect(&self, url: &Url) -> Result<(), PluginError> {
+    pub fn authorize_redirect(&self, url: &Url) -> Result<(), PluginError> {
         self.authorize_inner(url, true)
     }
 
@@ -159,23 +164,13 @@ impl<'a> SandboxPolicy<'a> {
     }
 }
 
-/// 从 URL 提取主机
-pub(crate) fn extract_host(url: &str) -> Result<String, PluginError> {
-    let url =
-        Url::parse(url).map_err(|e| PluginError::ValidationError(format!("无效的 URL: {e}")))?;
-
-    url.host_str()
-        .map(|h| h.to_string())
-        .ok_or_else(|| PluginError::ValidationError("URL 缺少主机".to_string()))
-}
-
 /// 校验模型可控 HTTP URL 的字面主机；DNS 结果由 [`resolve_public_addresses`] 另行校验。
-pub(crate) fn validate_http_url(raw_url: &str) -> Result<Url, PluginError> {
+pub fn validate_http_url(raw_url: &str) -> Result<Url, PluginError> {
     parse_http_url(raw_url, false)
 }
 
 /// 校验管理员显式配置的搜索上游。允许内网地址，但 scheme 与凭据约束不变。
-pub(crate) fn validate_upstream_http_url(raw_url: &str) -> Result<Url, PluginError> {
+pub fn validate_upstream_http_url(raw_url: &str) -> Result<Url, PluginError> {
     parse_http_url(raw_url, true)
 }
 
@@ -198,7 +193,7 @@ fn parse_http_url(raw_url: &str, allow_private: bool) -> Result<Url, PluginError
 }
 
 /// 对已解析 URL 做 scheme / 主机 / 字面 IP 校验。
-pub(crate) fn validate_public_url(url: &Url) -> Result<(), PluginError> {
+pub fn validate_public_url(url: &Url) -> Result<(), PluginError> {
     validate_url_shape(url)?;
     validate_public_host(url)
 }
@@ -236,7 +231,7 @@ fn validate_public_host(url: &Url) -> Result<(), PluginError> {
 /// 判据走 **IP 语义**而不是字符串前缀：`127.0.0.1` 是前缀比较唯一认得出的回环地址，
 /// 但 `127.0.0.2`、`0.0.0.0`、`::1`、`::ffff:127.0.0.1` 全都不是它，前缀比较会逐个
 /// 放行——而这些地址指向的正是本机与内网（`169.254.169.254` 是云元数据端点）。
-pub(crate) fn is_private_or_local_host(host: &str) -> bool {
+pub fn is_private_or_local_host(host: &str) -> bool {
     let host = host
         .trim_start_matches('[')
         .trim_end_matches(']')
@@ -293,7 +288,7 @@ fn is_private_or_local_ipv4(v4: Ipv4Addr) -> bool {
 }
 
 /// 校验完整 DNS 答案集，并去掉重复项。混合公网/私网答案必须 fail-closed。
-pub(crate) fn validate_resolved_addresses(
+pub fn validate_resolved_addresses(
     host: &str,
     addresses: &[SocketAddr],
 ) -> Result<Vec<SocketAddr>, PluginError> {
@@ -322,7 +317,7 @@ pub(crate) fn validate_resolved_addresses(
 ///
 /// 只检查字面主机名不足以防 DNS rebinding；这里解析一次、校验一次，随后由
 /// [`send_with_safe_redirects`] 把结果钉进 reqwest，连接阶段不会再解析。
-pub(crate) async fn resolve_public_addresses(
+pub async fn resolve_public_addresses(
     host: &str,
     port: u16,
 ) -> Result<Vec<SocketAddr>, PluginError> {
@@ -355,22 +350,22 @@ async fn resolve_addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>, Plu
 }
 
 #[derive(Clone)]
-pub(crate) enum OutboundBody {
+pub enum OutboundBody {
     Text(String),
     Json(Value),
 }
 
 /// 一次出站请求的可重放模板；307/308 需要原样复用 body。
 #[derive(Clone)]
-pub(crate) struct OutboundRequest {
-    pub(crate) method: Method,
-    pub(crate) headers: Vec<(String, String)>,
-    pub(crate) body: Option<OutboundBody>,
+pub struct OutboundRequest {
+    pub method: Method,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<OutboundBody>,
 }
 
 impl OutboundRequest {
     /// 按状态码应用标准重定向方法/body 变更，并避免跨源泄露凭证头。
-    pub(crate) fn redirected(
+    pub fn redirected(
         mut self,
         status: StatusCode,
         from: &Url,
@@ -423,7 +418,7 @@ fn is_redirect_status(status: StatusCode) -> bool {
 }
 
 /// 解析下一跳并在发出请求前重新过 scheme / 字面主机 / 公网地址判据。
-pub(crate) fn next_redirect<F>(
+pub fn next_redirect<F>(
     current_url: &Url,
     status: StatusCode,
     location: Option<&str>,
@@ -461,7 +456,7 @@ where
 ///
 /// `trusted_origin` 只豁免管理员显式配置的搜索上游初始地址；模型 URL 与所有重定向
 /// 仍必须通过公网地址校验。
-pub(crate) async fn send_with_safe_redirects<F>(
+pub async fn send_with_safe_redirects<F>(
     initial_url: Url,
     mut request: OutboundRequest,
     timeout: Duration,
@@ -588,6 +583,57 @@ where
         })?
 }
 
+/// 只读 GET 的高层封装：给「内容读取」类工具（如 `vdfs_read` 的 http/https 分支）
+/// 用，返回状态码、content-type、正文与是否截断，信封文案由调用方自己决定。
+///
+/// 与底层 [`send_with_safe_redirects`] 共用**同一套** SSRF / DNS 钉住 / 逐跳判据：
+/// 纯 GET（`Method::GET` + 空 header + 无 body）、不带域名白名单，语义等同原
+/// `vdfs_read` 的 URL 分支（Low 风险）——能带 body 外发的高风险能力已随工具面精简移除。
+pub async fn fetch_url_text(
+    url: &str,
+    timeout: Duration,
+    user_agent: Option<&str>,
+    sandbox: Option<&dyn SandboxFace>,
+    tool_name: &str,
+    max_response_size: usize,
+) -> Result<(u16, String, String, bool), PluginError> {
+    let parsed = validate_http_url(url)?;
+    let args = serde_json::json!({ "url": url });
+    tokio::time::timeout(timeout, async {
+        let response = send_with_safe_redirects(
+            parsed,
+            OutboundRequest {
+                method: Method::GET,
+                headers: Vec::new(),
+                body: None,
+            },
+            timeout,
+            user_agent,
+            SandboxPolicy::new(sandbox, tool_name, &args, CapabilityRiskLevel::Low),
+            None,
+            |_| Ok(()),
+        )
+        .await?;
+
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("unknown")
+            .to_string();
+        let (content, truncated, _) = read_response_text(response, max_response_size).await?;
+        Ok::<_, PluginError>((status.as_u16(), content_type, content, truncated))
+    })
+    .await
+    .map_err(|_| {
+        PluginError::InternalError(format!(
+            "请求超时：{}s 内未收到 {url} 的响应",
+            timeout.as_secs()
+        ))
+    })?
+}
+
 #[cfg(test)]
-#[path = "net_guard.test.rs"]
+#[path = "mod.test.rs"]
 mod tests;

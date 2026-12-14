@@ -48,7 +48,7 @@ pub enum NodeKind {
     /// 组合骨架 / 容器：递归渲染 `children`。`run`（一整轮）、`tool`（一次工具调用）、
     /// `sub_agent` 全在这一格——前端一律当容器，不认 tool/turn。
     Skeleton,
-    /// 等待用户回应（`ask_user` 提问或工具执行前确认）
+    /// 等待用户回应（历史提问载荷或工具执行前确认）
     Interaction,
     /// 进行中的占位（前端合成）
     Typing,
@@ -383,7 +383,7 @@ pub struct ChatNode {
 /// - `Retry`：工具执行失败后重试（用原 args）
 /// - `Approve` / `Reject`：confirm 审批的批准/拒绝
 /// - `Supply`：工具执行失败后补充参数重试（合并 args）
-/// - `Answer`：ask_user 提问的答案回填
+/// - `Answer`：历史提问载荷的答案回填（生产工具已移除，保留兼容）
 /// - `RetryCompaction`：压缩失败重试（删除 Failed 压缩节点，重新执行一次压缩）
 ///
 /// 恢复语义：重新执行 → 生成新的响应子节点。工具失败那一类（`Retry` / `Supply` /
@@ -442,7 +442,7 @@ pub struct ResumeRequest {
     /// reject 时的拒绝原因
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// answer（ask_user）时的答案对象
+    /// answer（历史提问载荷）时的答案对象
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<Value>,
 }

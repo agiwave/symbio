@@ -14,6 +14,8 @@ dead_code = "warn"
 
 [dependencies]
 symbio-plugin-api = { path = "../symbio-plugin-api" }
+# 出站 SSRF 守卫住在共享层，与 vdfs_read 的 http/https 读取共用同一份判据。
+symbio-providers = { path = "../symbio-providers" }
 # `rc` feature：`PluginFrame::Data` 的载荷是 `Arc<Value>`（见 transport.rs 的说明），
 # 而 `Arc<T>: Deserialize` 在 serde 里是 opt-in 的。开启后 `PluginFrame` 才能继续
 # `derive(Deserialize)`——gateway 的 WS 入帧反序列化依赖它。
@@ -41,8 +43,6 @@ reqwest = { workspace = true, features = [
     "native-tls",
 ] }
 url = { workspace = true }
-encoding_rs = { workspace = true }
-glob = { workspace = true }
 regex = { workspace = true }
 urlencoding = { workspace = true }
 
@@ -53,6 +53,5 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-http = { workspace = true }
 # 测试用：tokio 时间控制（start_paused / advance）
 tokio = { workspace = true, features = ["test-util"] }

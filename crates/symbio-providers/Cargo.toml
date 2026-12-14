@@ -25,6 +25,18 @@ time = { workspace = true, features = ["serde", "formatting", "parsing", "macros
 grep = { workspace = true }
 # 统一资源协议：zip 上传解压；仅 deflate，避免 zstd/lzma 的 C 编译包。
 zip = { workspace = true, features = ["deflate"] }
+# 出站 URL 守卫（`net`）：被 web 与 vdfs 共用的 SSRF / DNS 钉住 / 安全重定向判据。
+# TLS 后端与 web 插件保持同一档（平台原生栈），避免两处出站走不同的 TLS 实现。
+reqwest = { workspace = true, features = [
+    "json",
+    "stream",
+    "charset",
+    "http2",
+    "system-proxy",
+    "native-tls",
+] }
+url = { workspace = true }
+encoding_rs = { workspace = true }
 base64 = { workspace = true }
 tempfile = { workspace = true }
 # 磁盘那一半的 `~` 展开（原住在 vdfs 插件，随 `disk` 一起迁入）。
@@ -36,5 +48,6 @@ tracing = { workspace = true }
 default = []
 
 [dev-dependencies]
+http = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

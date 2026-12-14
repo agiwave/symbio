@@ -55,7 +55,7 @@ export interface ResumePayload {
   args?: unknown
   /** reject 时的拒绝原因 */
   reason?: string
-  /** answer（ask_user）时的答案对象 */
+  /** answer（历史提问载荷）时的答案对象 */
   answer?: unknown
   /** 恢复动作的完整目标地址；原样请求，不解析、反查或重拼。缺省用当前智能体地址。 */
   targetAgentAdr?: string

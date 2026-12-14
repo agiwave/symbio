@@ -383,7 +383,7 @@ impl Convergence {
             .cloned()
         else {
             // 没有终答：若本轮落了「等用户动作」的产物，本轮就停在卡片上。
-            // 这是 interactive 档的正常收束形态（`ask_user` / 审批卡）——运行器
+            // 这是 interactive 档的正常收束形态（审批卡 / 子智能体冒泡）——运行器
             // 不再推进工具循环，CLI 也据此以退出码 0 结束。归本轮靠 seq：只看
             // 开轮事实之后的这一段，前一轮没答复的卡不会误判。
             let waiting_events: Vec<_> = events

@@ -1,5 +1,5 @@
 <!--
-  待用户响应渲染器 —— `type = interaction` 的唯一形态（ask_user 提问 / 工具执行确认）
+  待用户响应渲染器 —— `type = interaction` 的唯一形态（历史提问载荷 / 工具执行确认）
 
   两种子形态由数据契约判别键 `kind` 分派（`schemas/message_prompt.ts`）：
   · `question`：一个或多个问题，可单选 / 多选，含约定选项 `Other`（勾选后自由输入）；

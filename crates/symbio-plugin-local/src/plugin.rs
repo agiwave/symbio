@@ -2,10 +2,7 @@
 
 pub use super::local_config::LocalConfig;
 use super::policy::{AutonomyLevel, SecurityPolicy};
-use super::{
-    ask_user::AskUserTool, content_search::ContentSearchTool, shell::ShellTool,
-    todo_write::TodoWriteTool,
-};
+use super::{content_search::ContentSearchTool, shell::ShellTool, todo_write::TodoWriteTool};
 use crate::PLUGIN_ID_LOCAL;
 // 审批闸门的判定住在能力注册收口点（`register_tool` 写端口绑定时裹上的
 // `GatedExecutor`）；本插件只交声明，不再有第二条路径去判闸。
@@ -185,13 +182,10 @@ impl LocalPlugin {
         let config_lock = Arc::new(RwLock::new(config));
         let shell = Arc::new(ShellTool::new(Arc::clone(&security), shell_timeout));
         let content_search = Arc::new(ContentSearchTool::new(Arc::clone(&security)));
-        // 下面两个**不持策略**（与 `ask_user` 同类的「没有可判的路径」）：审批闸门由
-        // 收口点 `DefaultToolVisitor::put` 统一加壳（见 `sdk/collectors/approval.rs`），
-        // 理由见各自结构体文档。
+        // 本工具**不持策略**（「没有可判的路径」）：审批闸门由收口点
+        // `DefaultToolVisitor::put` 统一加壳（见 `sdk/collectors/approval.rs`），
+        // 理由见结构体文档。
         let todo_write = Arc::new(TodoWriteTool);
-        // 询问用户：不接触文件系统，故不持 SecurityPolicy；产出 user_prompt 节点
-        // 等用户回答（与下面的 confirm 审批共用同一套节点 / 回填机制）。
-        let ask_user = Arc::new(AskUserTool);
 
         // 文件编辑类能力（read/edit/write/delete/list/search）已迁入 VDFS 的物理层
         // （见 crates/symbio-plugin-vdfs/src/physical.rs），由 `vdfs` 插件以 `vdfs_*` 工具统一暴露，
@@ -270,13 +264,6 @@ impl LocalPlugin {
                 facts: None,
                 approval: None,
                 executor: todo_write,
-            },
-            ToolEntry {
-                meta: ask_user.meta(),
-                risk: None,
-                facts: None,
-                approval: None,
-                executor: ask_user,
             },
         ];
 

@@ -93,9 +93,6 @@ pub use crate::sdk::keys::PRINCIPAL_USER;
 /// principal 值，判据不变。
 pub const PRINCIPAL_TOOL_VDFS_WRITE: &str = "vap://vdfs/write";
 
-/// **网页取回工具**的身份。
-pub const PRINCIPAL_TOOL_WEB_FETCH: &str = "vap://web/fetch";
-
 /// **本地检索工具**的身份。
 pub const PRINCIPAL_TOOL_CONTENT_SEARCH: &str = "vap://local/content_search";
 

@@ -1,9 +1,5 @@
 //! Web 搜索工具 —— 工具端口执行体（`PortExecutor`）
 
-use super::net_guard::{
-    read_response_text, send_with_safe_redirects, validate_upstream_http_url, OutboundBody,
-    OutboundRequest, SandboxPolicy,
-};
 use super::web_config::WebConfig;
 use async_trait::async_trait;
 use regex::Regex;
@@ -13,6 +9,10 @@ use std::time::Duration;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityMeta, ExecEnv, PluginError, PluginInvokeRequest,
     PluginInvokeResponse, PortExecContext, PortExecutor, PortInput, PortOutcome, SandboxFace,
+};
+use symbio_providers::net::{
+    read_response_text, send_with_safe_redirects, validate_upstream_http_url, OutboundBody,
+    OutboundRequest, SandboxPolicy,
 };
 use tokio::sync::RwLock;
 
@@ -475,7 +475,7 @@ impl WebSearchTool {
                 "required": ["query"]
             }),
             category: Some(symbio_plugin_api::CapabilityCategory::Network),
-            // 只读检索 ⇒ 低风险（同 web_fetch）。依赖默认档会让它在 low 阈值下多要审批。
+            // 只读检索 ⇒ 低风险（与 vdfs_read 的 URL 分支同档）。依赖默认档会让它在 low 阈值下多要审批。
             risk: Some(symbio_plugin_api::CapabilityRiskLevel::Low),
             examples: Some(vec![
                 "query='rust tutorial'".to_string(),

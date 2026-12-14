@@ -886,7 +886,7 @@ fn dispatch_list(no: u64, root: &str, calls: &[(&str, &str)]) -> Event {
             .map(|(wire, node)| serde_json::json!({
                 "id": wire,
                 "node_id": node,
-                "name": "ask_user",
+                "name": "demo_prompt",
                 "arguments": { "question": "还要继续吗" },
             }))
             .collect::<Vec<_>>(),
@@ -904,7 +904,7 @@ fn prompt_artifact(no: u64, call: &str) -> Event {
     )
     .with_ts(1_000 + no as i64 * 100 + 1)
     .with_payload(serde_json::json!({
-        "tool": "ask_user",
+        "tool": "demo_prompt",
         "text": "还要继续吗",
         "tool_call_id": call,
         "args": "{\"question\":\"还要继续吗\"}",
@@ -921,7 +921,9 @@ fn prompt_artifact(no: u64, call: &str) -> Event {
 /// id 退化成 wire id；待答结果的父节点因此指向一个不存在的节点（「一个没有来处
 /// 的提问」）。e2e 复现不了它：真实装配里恢复后的再提问仍会经过一次模型往返，
 /// 而 `tool.requested` 的 `calls[]` 与那次往返的 `tool_calls[]` 恰好同时在场，
-/// 旧代码顺手就拿到了身份（见 `e2e/cases/t105-two-prompts-one-round.mjs` 的读数）。
+/// 旧代码顺手就拿到了身份（读数见退役用例
+/// `e2e/cases/_retired-t105-two-prompts-one-round.mjs`；触发它的结构化提问工具
+/// 已退场，这条判据现由本测试独家钉住）。
 #[test]
 fn cards_are_born_one_by_one_from_the_dispatch_list() {
     let events = vec![
@@ -977,11 +979,11 @@ fn an_aggregated_response_alone_does_not_birth_a_card() {
                 "root_id": "T1", "text": null, "answer": null,
                 "calls": [{
                     "id": "call_ask_1", "node_id": "node_ask_1",
-                    "name": "ask_user", "arguments": { "question": "还要继续吗" },
+                    "name": "demo_prompt", "arguments": { "question": "还要继续吗" },
                 }],
                 "tool_calls": [{
                     "id": "node_ask_1", "wire_id": "call_ask_1",
-                    "name": "ask_user", "args": "{}",
+                    "name": "demo_prompt", "args": "{}",
                 }],
                 "principal": symbio_plugin_api::PRINCIPAL_MAIN,
             }),

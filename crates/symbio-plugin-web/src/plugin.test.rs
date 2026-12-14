@@ -9,8 +9,8 @@ use symbio_plugin_api::PluginSimpleRequest;
 
 /// 按工具名走 `route` 一律 `NotFound`，不执行工具。
 ///
-/// `http_request` 是本插件里声明 `High` 风险的工具：拿它当反例比拿一个无风险工具
-/// 更能钉住「闸门只有一个调用点」这件事——高风险工具也无法绕开 `GatedExecutor`。
+/// 拿本插件真实注册的工具名当反例，钉住「闸门只有一个调用点」这件事：
+/// 工具无法绕开 `GatedExecutor` 从 `route` 这条旁路执行。
 #[tokio::test]
 async fn route_does_not_execute_tools_by_name() {
     let dir = PluginDir::at(
@@ -21,7 +21,7 @@ async fn route_does_not_execute_tools_by_name() {
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(PluginSimpleRequest::from_parts(serde_json::json!({}), None));
 
-    let resp = plugin.route("http_request".to_string(), ctx).await;
+    let resp = plugin.route("web_search".to_string(), ctx).await;
 
     assert!(
         matches!(resp, Err(PluginError::NotFound(_))),

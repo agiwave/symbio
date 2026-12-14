@@ -6,7 +6,7 @@
  *
  *   ① 干净夹具 → exit 0；
  *   ② SC-001 `if name == "agent_run"` → 红；
- *   ③ SC-001 不误报：`unwrap_or("ask_user")`（缺省值）与 `.get("heartbeat")`（键名）→
+ *   ③ SC-001 不误报：`unwrap_or("todo_write")`（缺省值）与 `.get("heartbeat")`（键名）→
  *      不是 SC-001，但它们是 SC-006 的命中（架构面出现工具名）——两条判据各判一层；
  *   ④ SC-001 不误报：注释里的比较、`.test.rs` 里的比较 → 绿；
  *   ⑤ SC-002 预算键直接跟数字 → 红；读档案表 → 绿；
@@ -48,7 +48,7 @@ const TOOLS_FIXTURE = {
     'pub fn table() -> Vec<ToolSpec> {',
     '    vec![',
     '        tool("agent_run", "跑子智能体", schema(), CapabilityRiskLevel::High),',
-    '        tool("ask_user", "问用户", schema(), CapabilityRiskLevel::Low),',
+    '        tool("todo_write", "任务清单", schema(), CapabilityRiskLevel::Medium),',
     '        tool("heartbeat", "定时心跳", schema(), CapabilityRiskLevel::Low),',
     '    ]',
     '}',
@@ -143,13 +143,13 @@ test('SC-001：工具名进比较位置 ⇒ 红', () => {
 })
 
 test('SC-001 不误报、SC-006 接住：缺省值与键名不是「按名分流」，但仍不许落进架构面', () => {
-  // 这两处是真实仓库里的现成写法（resume.rs 的 `unwrap_or("ask_user")`、
-  // autonomous.rs 的 `.get("heartbeat")`）。SC-001 只判比较位置，故不报；
-  // SC-006 判「出现」，故必须由基线/豁免接住——两层判据各判一件事。
+  // 这两处是真实写法的形态代表（缺省值 `.unwrap_or(...)` 与键名 `.get(...)`）：
+  // SC-001 只判比较位置，故不报；SC-006 判「出现」，故必须由基线/豁免接住
+  // ——两层判据各判一件事。
   const r = run({
     agent: {
       'resume.rs':
-        'let tool_name = prompt.get("tool_name").and_then(|v| v.as_str()).unwrap_or("ask_user");\n',
+        'let tool_name = prompt.get("tool_name").and_then(|v| v.as_str()).unwrap_or("todo_write");\n',
       'autonomous.rs': 'let h = meta.get("heartbeat").and_then(|v| v.get("include_history"));\n',
     },
   })

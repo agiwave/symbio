@@ -4514,14 +4514,12 @@ name = "symbio-plugin-web"
 version = "0.1.14"
 dependencies = [
  "async-trait",
- "encoding_rs",
- "glob",
- "http",
  "regex",
  "reqwest 0.13.5",
  "serde",
  "serde_json",
  "symbio-plugin-api",
+ "symbio-providers",
  "tempfile",
  "time",
  "tokio",
@@ -4536,8 +4534,11 @@ version = "0.1.14"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "encoding_rs",
  "futures",
  "grep",
+ "http",
+ "reqwest 0.13.5",
  "serde",
  "serde_json",
  "shellexpand",
@@ -4547,6 +4548,7 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+ "url",
  "uuid",
  "zip",
 ]

@@ -119,8 +119,8 @@ fn tool_principal_maps_wire_tool_names() {
         crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE
     );
     assert_eq!(
-        Principal::tool_principal("web_fetch").principal_adr,
-        crate::sdk::authz::PRINCIPAL_TOOL_WEB_FETCH
+        Principal::tool_principal("web_search").principal_adr,
+        crate::vap_addr!("web/search")
     );
     assert_eq!(
         Principal::tool_principal("local_content_search").principal_adr,

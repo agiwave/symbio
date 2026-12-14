@@ -3,15 +3,17 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use crate::protocols::AddressKind;
 
 use async_trait::async_trait;
 use std::path::Path;
+use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, ActionRequest, IntoPayload, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, VdfsContent, VDFS_PARENT_ADDR,
-    WORKDIR,
+    payload_as, plugin_error_as_vdfs, respond, ActionRequest, IntoPayload, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, VdfsAccess, VdfsContent, VdfsItem,
+    VdfsNode, VDFS_PARENT_ADDR, WORKDIR,
 };
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
@@ -161,29 +163,44 @@ fn display_paths_are_virtual_prefixed() {
 
 #[test]
 fn scheme_prefixed_addresses_are_virtual() {
-    assert_eq!(half_of("vap://"), Half::Virtual(String::new()));
     assert_eq!(
-        half_of("VAP://Agent/A"),
-        Half::Virtual("Agent/A".to_string())
+        AddressKind::classify("vap://").unwrap(),
+        AddressKind::Vap(String::new())
     );
-    assert_eq!(half_of("vap://x"), Half::Virtual("x".to_string()));
     assert_eq!(
-        half_of("vap://agent/abc"),
-        Half::Virtual("agent/abc".to_string())
+        AddressKind::classify("VAP://Agent/A").unwrap(),
+        AddressKind::Vap("Agent/A".to_string())
+    );
+    assert_eq!(
+        AddressKind::classify("vap://x").unwrap(),
+        AddressKind::Vap("x".to_string())
+    );
+    assert_eq!(
+        AddressKind::classify("vap://agent/abc").unwrap(),
+        AddressKind::Vap("agent/abc".to_string())
     );
     // 单斜杠不是方案形态（`vap:` 只是工作目录里的名字）；物理地址原样透传
     assert_eq!(
-        half_of("vap:/agent"),
-        Half::Physical("vap:/agent".to_string())
+        AddressKind::classify("vap:/agent").unwrap(),
+        AddressKind::Local("vap:/agent".to_string())
     );
-    assert_eq!(half_of(""), Half::Physical(String::new()));
     assert_eq!(
-        half_of("README.md"),
-        Half::Physical("README.md".to_string())
+        AddressKind::classify("").unwrap(),
+        AddressKind::Local(String::new())
+    );
+    assert_eq!(
+        AddressKind::classify("README.md").unwrap(),
+        AddressKind::Local("README.md".to_string())
     );
     // 锚点地址永不虚拟：`/vap://x` 说的是磁盘上的那个目录
-    assert_eq!(half_of("/docs"), Half::Physical("/docs".to_string()));
-    assert_eq!(half_of("/vap://x"), Half::Physical("/vap:/x".to_string()));
+    assert_eq!(
+        AddressKind::classify("/docs").unwrap(),
+        AddressKind::Local("/docs".to_string())
+    );
+    assert_eq!(
+        AddressKind::classify("/vap://x").unwrap(),
+        AddressKind::Local("/vap:/x".to_string())
+    );
 }
 
 // ==================== 分流 ====================

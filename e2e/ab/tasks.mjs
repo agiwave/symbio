@@ -170,8 +170,7 @@ export const TASKS = [
   { id: 'sel-edit', face: 'select', tool: 'vdfs_edit', ask: '把 src/main.rs 里出现的 `foo` 精确替换成 `bar`。' },
   { id: 'sel-delete', face: 'select', tool: 'vdfs_delete', ask: '删掉 tmp/old.txt 这个文件。' },
   { id: 'sel-websearch', face: 'select', tool: 'web_search', ask: '搜一下互联网上关于 rust async 生命周期 的教程。' },
-  { id: 'sel-webfetch', face: 'select', tool: 'web_fetch', ask: '抓取 https://example.com 这个网页的内容给我看。' },
-  { id: 'sel-http', face: 'select', tool: 'http_request', ask: '给 https://api.example.com/data 发一个 HTTP GET 请求，看返回什么。' },
+  { id: 'sel-url-read', face: 'select', tool: 'vdfs_read', ask: '用 vdfs_read 读取 https://example.com 这个网页的内容给我看。' },
   { id: 'sel-todo', face: 'select', tool: 'todo_write', ask: '把「分析架构、拆分模块、补测试」列成本会话的结构化任务清单。' },
   { id: 'sel-agent', face: 'select', tool: 'agent_run', ask: '把「调研本仓库的压缩策略并写一份小结」这件事委托给一个独立的子智能体会话去做。' },
 

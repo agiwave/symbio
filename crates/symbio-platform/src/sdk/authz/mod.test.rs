@@ -798,7 +798,6 @@ fn every_principal_constant_is_a_row_and_every_row_is_a_constant() {
     let consts = [
         PRINCIPAL_MAIN,
         PRINCIPAL_TOOL_VDFS_WRITE,
-        PRINCIPAL_TOOL_WEB_FETCH,
         PRINCIPAL_TOOL_CONTENT_SEARCH,
         PRINCIPAL_AUTONOMOUS,
         PRINCIPAL_REFLEX,
@@ -860,7 +859,6 @@ fn all_principals_are_routable_ids() {
         ("PRINCIPAL_PLANNER", PRINCIPAL_PLANNER),
         ("PRINCIPAL_VERIFIER", PRINCIPAL_VERIFIER),
         ("PRINCIPAL_TOOL_VDFS_WRITE", PRINCIPAL_TOOL_VDFS_WRITE),
-        ("PRINCIPAL_TOOL_WEB_FETCH", PRINCIPAL_TOOL_WEB_FETCH),
         (
             "PRINCIPAL_TOOL_CONTENT_SEARCH",
             PRINCIPAL_TOOL_CONTENT_SEARCH,
@@ -879,16 +877,12 @@ fn all_principals_are_routable_ids() {
     }
 }
 
-/// **三行工具主体登记进表**——今天写侧闸按会话主体判，这三行是**声明性**的；
+/// **两行工具主体登记进表**——今天写侧闸按会话主体判，这两行是**声明性**的；
 /// 表里没有行就等于「工具不是主体」。
 #[test]
 fn tool_principals_have_declared_rows() {
     let matrix = production_matrix();
-    for tool in [
-        PRINCIPAL_TOOL_VDFS_WRITE,
-        PRINCIPAL_TOOL_WEB_FETCH,
-        PRINCIPAL_TOOL_CONTENT_SEARCH,
-    ] {
+    for tool in [PRINCIPAL_TOOL_VDFS_WRITE, PRINCIPAL_TOOL_CONTENT_SEARCH] {
         let grants = matrix.grants_of(tool);
         assert!(!grants.is_empty(), "`{tool}` 应在授权表里有一行");
         assert!(

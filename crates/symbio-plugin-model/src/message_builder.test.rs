@@ -798,7 +798,7 @@ fn unmarked_meta_nodes_still_enter_the_request_view() {
 //
 // 这两条历史上只活在注释里，出事两次：树形路径拼错（结果配给了别的调用 / 包装形式
 // 认不出来）、降级后恢复轮丢失（回传了 provider 不认识的 id）。e2e
-// `t27-approval-resume` 与 `t38-transcript-tool-projection` 各端到端证了一次，
+// `_retired-t27-ask-user-resume` 与 `t38-transcript-tool-projection` 各端到端证了一次，
 // 但端到端红了只知道「请求包不对」，指不出是哪一格——下面三条把它钉在换算面上。
 
 /// 夹具的一个节点。`role` 格的直写**集中在这一处**，其余夹具都经它。

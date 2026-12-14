@@ -131,7 +131,6 @@ export function lastUserOf(req) {
  */
 export const FACTORY_TOOLS = Object.freeze([
   'agent_run',
-  'ask_user',
   'content_search',
   'post_message',
   'todo_write',
@@ -143,9 +142,7 @@ export const FACTORY_TOOLS = Object.freeze([
   'vdfs_write',
   'vdfs_delete',
   'vdfs_mkdir',
-  'web_fetch',
   'web_search',
-  'http_request',
   PLATFORM_VARIANT_TOOL,
 ]);
 

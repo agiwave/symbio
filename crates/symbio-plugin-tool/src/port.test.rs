@@ -2360,7 +2360,7 @@ fn approval_granted_carries_the_gate_risk_without_reparsing() {
 fn approval_without_a_risk_level_writes_nothing() {
     // 非审批路径的卡没有风险档：宁缺不假，不补一个 `unknown` 的授权结论。
     let artifact = serde_json::json!({ "prompt": { "content": "随便问一句" } });
-    assert!(approval_granted_draft("k1", &artifact, "call-1", "ask_user").is_none());
+    assert!(approval_granted_draft("k1", &artifact, "call-1", "some_tool").is_none());
 }
 
 // ==================== 非法参数：端口不解释参数形状====================

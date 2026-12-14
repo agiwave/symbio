@@ -30,7 +30,7 @@ pub enum CapabilityCategory {
     Skill,
     /// 文件操作：read / write / edit / glob / search
     FileOperation,
-    /// 网络搜索：web_search / web_fetch / http_request
+    /// 网络读取：web_search / vdfs_read（http/https URL 分支）
     Network,
     /// 系统操作：shell
     SystemOperation,
@@ -244,7 +244,7 @@ pub mod failure_kind {
     pub const ERROR: &str = "error";
     /// 需要用户**审批**（交互模式）——本轮收口为 `WaitingUserAction`
     pub const NEEDS_APPROVAL: &str = "needs_approval";
-    /// 需要用户**回答**（`ask_user`）——本轮收口为 `WaitingUserAction`
+    /// 需要用户**回答**（历史提问载荷 / 子智能体冒泡）——本轮收口为 `WaitingUserAction`
     pub const NEEDS_INTERACTION: &str = "needs_interaction";
     /// 权限不足且无人可授权（自动模式）——**不**收口为等待，让 LLM 改走别的路
     pub const PERMISSION_DENIED: &str = "permission_denied";

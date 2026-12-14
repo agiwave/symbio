@@ -357,7 +357,7 @@ export class MockLlm {
 
 // ---------- Mock HTTP 端点（web 外取工具的本地靶子） ----------
 /**
- * 起一个本地 HTTP 服务当 `web_fetch` / `http_request` 的靶子。
+ * 起一个本地 HTTP 服务当 `vdfs_read` URL 分支 / `web_search` 的靶子。
  *
  * ## 为什么需要它（而不是打真外网）
  *
