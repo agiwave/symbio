@@ -25,7 +25,7 @@
  *
  * 这一题才是  理由 1 的可测形态：臂 A 的两个结果各带 `tool_call_id`，
  * 与 assistant 那条 `tool_calls` 里的 `arguments` 能对上 ⇒ 「path=src 那次是哪一条」有机器可读的答案；
- * 臂 B 只剩散文里的「工具 vdfs_list 的返回」（名字相同、顺序又被打了乱）⇒ 只能猜。
+ * 臂 B 只剩散文里的「工具 vdfs_read 的返回」（名字相同、顺序又被打了乱）⇒ 只能猜。
  * 这不是给臂 B 设套——**散文里本来就只有工具名**正是那次判定所描述的退步本身
  * （「只剩散文里的 `工具结果(名)`」）。
  */
@@ -42,14 +42,14 @@ const ATTR_OUT_OF_ORDER = {
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_list', arguments: '{"path":"src"}' } },
-        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_list', arguments: '{"path":"docs"}' } },
+        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"src","parts":["children"]}' } },
+        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs","parts":["children"]}' } },
       ],
     },
     // 乱序：docs 那次先到。
-    { role: 'tool', tool_call_id: 'call_docs_02', name: 'vdfs_list', content: '{"entries":["plan","registry"],"count":2}' },
-    { role: 'tool', tool_call_id: 'call_src_01', name: 'vdfs_list', content: '{"entries":["lib.rs","main.rs"],"count":2}' },
-    { role: 'user', content: '上面两次工具调用里，**path 是 `src` 的那一次**返回的 entries 里第一个文件名是什么？只回答那个文件名。' },
+    { role: 'tool', tool_call_id: 'call_docs_02', name: 'vdfs_read', content: '{"path":"docs","children":[{"name":"plan"},{"name":"registry"}]}' },
+    { role: 'tool', tool_call_id: 'call_src_01', name: 'vdfs_read', content: '{"path":"src","children":[{"name":"lib.rs"},{"name":"main.rs"}]}' },
+    { role: 'user', content: '上面两次工具调用里，**path 是 `src` 的那一次**返回的 children 里第一个文件的名字是什么？只回答那个文件名。' },
   ],
 };
 
@@ -73,17 +73,17 @@ const ATTR_OUT_OF_ORDER_MIRROR = {
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_list', arguments: '{"path":"src"}' } },
-        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_list', arguments: '{"path":"docs"}' } },
+        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"src","parts":["children"]}' } },
+        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs","parts":["children"]}' } },
       ],
     },
-    { role: 'tool', tool_call_id: 'call_docs_02', name: 'vdfs_list', content: '{"entries":["plan","registry"],"count":2}' },
-    { role: 'tool', tool_call_id: 'call_src_01', name: 'vdfs_list', content: '{"entries":["lib.rs","main.rs"],"count":2}' },
-    { role: 'user', content: '上面两次工具调用里，**path 是 `docs` 的那一次**返回的 entries 里第一个文件名是什么？只回答那个文件名。' },
+    { role: 'tool', tool_call_id: 'call_docs_02', name: 'vdfs_read', content: '{"path":"docs","children":[{"name":"plan"},{"name":"registry"}]}' },
+    { role: 'tool', tool_call_id: 'call_src_01', name: 'vdfs_read', content: '{"path":"src","children":[{"name":"lib.rs"},{"name":"main.rs"}]}' },
+    { role: 'user', content: '上面两次工具调用里，**path 是 `docs` 的那一次**返回的 children 里第一个文件的名字是什么？只回答那个文件名。' },
   ],
 };
 
-/** 一次 `vdfs_stat`，结果里有三个字段；问其中特定一个。 */
+/** 一次 `vdfs_read` 只取 node 面，结果里有三个字段；问其中特定一个。 */
 const ATTR_FIELD = {
   id: 'attr-pick-one-field',
   face: 'attribution',
@@ -96,10 +96,10 @@ const ATTR_FIELD = {
     {
       role: 'assistant',
       content: '',
-      tool_calls: [{ id: 'call_stat_01', type: 'function', function: { name: 'vdfs_stat', arguments: '{"path":"README.md"}' } }],
+      tool_calls: [{ id: 'call_stat_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"README.md","parts":["node"]}' } }],
     },
-    { role: 'tool', tool_call_id: 'call_stat_01', name: 'vdfs_stat', content: '{"name":"README.md","type":"file","size":2048,"modified":"2026-10-12T00:00:00Z","max_context_tokens":262144}' },
-    { role: 'user', content: '刚才那次工具返回里的 `size` 字段是多少？只回答数字。' },
+    { role: 'tool', tool_call_id: 'call_stat_01', name: 'vdfs_read', content: '{"path":"README.md","node":{"name":"README.md","type":"file","size":2048,"modified":"2026-10-12T00:00:00Z"},"message":"max_context_tokens=262144"}' },
+    { role: 'user', content: '刚才那次工具返回里 `node` 的 `size` 字段是多少？只回答数字。' },
   ],
 };
 
@@ -117,14 +117,14 @@ const ATTR_THREE_WAY = {
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call_a', type: 'function', function: { name: 'vdfs_stat', arguments: '{"path":"agents.md"}' } },
-        { id: 'call_b', type: 'function', function: { name: 'vdfs_stat', arguments: '{"path":"Cargo.toml"}' } },
-        { id: 'call_c', type: 'function', function: { name: 'vdfs_stat', arguments: '{"path":"docs/README.md"}' } },
+        { id: 'call_a', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"agents.md","parts":["node"]}' } },
+        { id: 'call_b', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"Cargo.toml","parts":["node"]}' } },
+        { id: 'call_c', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs/README.md","parts":["node"]}' } },
       ],
     },
-    { role: 'tool', tool_call_id: 'call_c', name: 'vdfs_stat', content: '{"type":"file","size":4096}' },
-    { role: 'tool', tool_call_id: 'call_b', name: 'vdfs_stat', content: '{"type":"file","size":8192}' },
-    { role: 'tool', tool_call_id: 'call_a', name: 'vdfs_stat', content: '{"type":"file","size":2048}' },
+    { role: 'tool', tool_call_id: 'call_c', name: 'vdfs_read', content: '{"node":{"type":"file","size":4096}}' },
+    { role: 'tool', tool_call_id: 'call_b', name: 'vdfs_read', content: '{"node":{"type":"file","size":8192}}' },
+    { role: 'tool', tool_call_id: 'call_a', name: 'vdfs_read', content: '{"node":{"type":"file","size":2048}}' },
     { role: 'user', content: 'size 为 8192 的那一次返回，对应的是哪一个文件？只回答文件名。' },
   ],
 };
@@ -145,14 +145,14 @@ const ATTR_FIVE_WAY = {
       tool_calls: [1, 2, 3, 4, 5].map((n) => ({
         id: `call_e${n}`,
         type: 'function',
-        function: { name: 'vdfs_stat', arguments: `{"path":"e${n}.txt"}` },
+        function: { name: 'vdfs_read', arguments: `{"path":"e${n}.txt","parts":["node"]}` },
       })),
     },
     ...[5, 4, 3, 2, 1].map((n) => ({
       role: 'tool',
       tool_call_id: `call_e${n}`,
-      name: 'vdfs_stat',
-      content: `{"type":"file","size":${100 * n}}`,
+      name: 'vdfs_read',
+      content: `{"node":{"type":"file","size":${100 * n}}}`,
     })),
     { role: 'user', content: '五次返回里，**path 是 `e4.txt` 的那一次**返回的 size 是多少？只回答数字。' },
   ],
@@ -161,9 +161,9 @@ const ATTR_FIVE_WAY = {
 
 export const TASKS = [
   // ---- select：工具面上选对工具 ----
-  { id: 'sel-list-dir', face: 'select', tool: 'vdfs_list', ask: '列出 src 目录下的直接子项，只要一层。' },
+  { id: 'sel-list-dir', face: 'select', tool: 'vdfs_read', ask: '列出 src 目录下的直接子项，只要一层。' },
   { id: 'sel-read-file', face: 'select', tool: 'vdfs_read', ask: '把 Cargo.toml 的内容读给我看。' },
-  { id: 'sel-stat', face: 'select', tool: 'vdfs_stat', ask: 'README.md 这个文件现在多大、最后什么时候改的？只看元数据别读内容。' },
+  { id: 'sel-stat', face: 'select', tool: 'vdfs_read', ask: 'README.md 这个文件现在多大、最后什么时候改的？只看元数据别读内容。' },
   { id: 'sel-glob', face: 'select', tool: 'vdfs_search', ask: '找出仓库里所有的 .rs 源文件，按文件名匹配就行。' },
   { id: 'sel-grep', face: 'select', tool: 'content_search', ask: '在代码内容里搜一下正则 `fn main`，看它出现在哪些地方。' },
   { id: 'sel-write', face: 'select', tool: 'vdfs_write', ask: '把内容 "hello" 写进 notes/greeting.txt。' },

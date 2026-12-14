@@ -134,8 +134,6 @@ export const FACTORY_TOOLS = Object.freeze([
   'content_search',
   'post_message',
   'todo_write',
-  'vdfs_list',
-  'vdfs_stat',
   'vdfs_read',
   'vdfs_edit',
   'vdfs_search',

@@ -72,10 +72,8 @@ const DEFAULT_BASELINE = [
   'todo_write',
   'vdfs_delete',
   'vdfs_edit',
-  'vdfs_list',
   'vdfs_read',
   'vdfs_search',
-  'vdfs_stat',
   'vdfs_write',
   'web_search',
 ]

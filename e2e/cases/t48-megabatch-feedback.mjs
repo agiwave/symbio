@@ -18,7 +18,7 @@ import './_selfrun.mjs';
 // | 被丢弃的调用带 `overflow_dropped` 成因 + 反馈正文（不混进 not_executed） | 同上（meta + content） |
 // | **模型看得见反馈**：下一次请求的工具结果里带着超限提示 | mock-llm `/_requests` 回读 |
 //
-// 前 32 个调用真实执行（内置 `vdfs_list`，只读、快）；第 33 个被丢弃。
+// 前 32 个调用真实执行（内置 `vdfs_read`，只读、快）；第 33 个被丢弃。
 import {
   agentAdr, modelAdr, MockLlm,
   makeHomedir,
@@ -54,7 +54,7 @@ export default defineCase(
         content: '我发起一批调用。',
         toolCalls: Array.from({ length: TOTAL }, (_, i) => ({
           id: `call_${i}`,
-          name: 'vdfs_list',
+          name: 'vdfs_read',
           arguments: { path: '.' },
         })),
       },

@@ -19,7 +19,7 @@ Memory 管理智能体、工作区和会话三层动态记忆，并在模型请�
 
 ## 公开用法
 
-插件提供 `<根>/memory` 的 VDFS 挂载，并通过 `vdfs_read`、`vdfs_write`、`vdfs_list` 等通用地址面读写：
+插件提供 `<根>/memory` 的 VDFS 挂载，并通过 `vdfs_read`、`vdfs_write` 等通用地址面读写：
 
 | 逻辑文件 | 物理文件 | 挂载名 | 作用域 |
 |---|---|---|---|

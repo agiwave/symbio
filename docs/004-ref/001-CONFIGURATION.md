@@ -209,7 +209,7 @@ metadata；「名称」那一格写 metadata。写侧按「键缺席 = 不动那
 
 `resource_tree_enabled`（缺省 `false`）控制开轮时是否把 `vap://` 下挂的**系统资源树**
 （两层：根下各目录 + 各目录里的条目）合并进系统提示词，智能体据此用
-`vdfs_list` / `vdfs_read` / `vdfs_write` 寻址系统资源，不必依赖专门的工具。
+`vdfs_read` / `vdfs_write` 寻址系统资源，不必依赖专门的工具。
 取不到根 / 列不出 ⇒ 不注入（降级，开轮不因一段可选提示词而失败）。
 
 ### MCP 插件

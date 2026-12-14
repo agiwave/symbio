@@ -1,137 +1,105 @@
-//! `vdfs_list` 的结果形状契约。
+//! `children` 面投影的结果形状契约。
 //!
-//! 三条判据都来自实跑观察，不是设想：
-//! 1. **目录在前**——`ToolFs::list` 本就按「目录优先、名升序」排好，本工具再排一次。
-//!    此前那一次比较器写反（`tb.cmp(ta)`），线上输出一直是**文件在前**，而注释与工具
-//!    描述都写着目录在前；没有用例锁形状，反向排序发了很久没人发现。
+//! 这里测的是**纯投影**（`entry_of` / `children_of`），不经过文件系统：合并后
+//! 列目录不再是独立工具，走磁盘的用例在 `read.test.rs` 里覆盖「一次调用拿齐」，
+//! 本文件只钉形状。三条判据都来自实跑观察，不是设想：
+//! 1. **目录在前**——`ToolFs::list` 本就按「目录优先、名升序」排好，这里再排一次
+//!    （合并后 children 来自不同 provider 的实现，不能指望排序口径一致）。
+//!    此前那一次比较器写反（`tb.cmp(ta)`），线上输出一直是**文件在前**，而注释与
+//!    工具描述都写着目录在前；没有用例锁形状，反向排序发了很久没人发现。
 //! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测会话
 //!    cli1a175d1ea440：输出 28 条、文件排在前的那一段先被读完，模型只复述了它读到的
 //!    前 17 条，然后宣布剩下的「是第二层」。条数写在回执上它就知道自己该说几个。
-//! 3. **根的写法**——工作目录根是 `'.'`，回执也照它印。`'/'` 不是它的别名：
-//!    首部的 `/` 是操作系统的绝对锚点，把 `'/'` 当根写法会让模型下一次
-//!    照着回执去列磁盘根。此前描述与示例互相打脸（`PATH_DESC` 说 `'/'` 会被剥掉，
-//!    示例却在用 `'/'` 当根），这里把「示例的形式真的能用」变成用例。
+//! 3. **只报面名，绝不内联契约**——`children` 是最热路径；契约正文由 `node.contract`
+//!    那一层给（内联或 `$ref`），模型真要用时再读。
 
 use super::*;
-use std::sync::Arc;
-use symbio_plugin_api::collectors::DefaultToolVisitor;
-use symbio_plugin_api::{
-    ExecEnv, PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR,
-};
 
-fn empty_fs() -> Arc<ToolFs> {
-    Arc::new(ToolFs::new(Arc::new(DefaultToolVisitor::new())))
+use symbio_plugin_api::{ContractFace, NodeContract, VdfsAccess, VdfsItem, VdfsNode};
+
+fn item(name: &str) -> VdfsItem {
+    VdfsItem::new(VdfsNode::file(name, name, VdfsAccess::READ))
 }
 
-/// 在临时工作目录里造一棵最小树：两个目录、三个文件。
-fn fixture() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    std::fs::create_dir(root.join("docs")).unwrap();
-    std::fs::create_dir(root.join("src")).unwrap();
-    std::fs::write(root.join("README.md"), "hello\n").unwrap();
-    std::fs::write(root.join("Cargo.toml"), "[package]\n").unwrap();
-    std::fs::write(root.join("LICENSE"), "mit\n").unwrap();
-    dir
+fn dir_item(name: &str) -> VdfsItem {
+    VdfsItem::new(VdfsNode::dir(name, name, VdfsAccess::LIST))
 }
 
-async fn list(path: &str, workdir: &str, ignore: Option<Value>) -> Value {
-    let req = PluginSimpleRequest::new(None, None);
-    req.set(WORKDIR, workdir.to_string());
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
-    let env = ExecEnv::from_request(&*ctx);
-    let mut args = json!({ "path": path });
-    if let Some(ig) = ignore {
-        args["ignore"] = ig;
-    }
-    ListTool::new(empty_fs())
-        .run(args, &env, ctx)
-        .await
-        .expect("列举应成功")
+fn names_of(entries: &[Value]) -> Vec<&str> {
+    entries
+        .iter()
+        .map(|e| e["name"].as_str().unwrap_or_default())
+        .collect()
 }
 
 /// 目录排在文件之前，各自按名称升序；`message` 把两类条数分别报出来。
-#[tokio::test]
-async fn directories_come_first_and_the_receipt_counts_both_kinds() {
-    let dir = fixture();
-    let data = list(".", &dir.path().to_string_lossy(), None).await;
-
-    let names: Vec<&str> = data["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["name"].as_str().unwrap())
-        .collect();
+///
+/// 输入故意**文件在前、且名序混乱**：投影自己负责重排，不能依赖上游顺手排好。
+#[test]
+fn directories_come_first_and_the_receipt_counts_both_kinds() {
+    let items = vec![
+        item("README.md"),
+        item("Cargo.toml"),
+        dir_item("src"),
+        item("LICENSE"),
+        dir_item("docs"),
+    ];
+    let (entries, truncated, message) = children_of(items, &[], ".");
     assert_eq!(
-        names,
+        names_of(&entries),
         vec!["docs", "src", "Cargo.toml", "LICENSE", "README.md"],
-        "目录必须在前（名升序），文件在后（名升序）；实际: {names:?}"
+        "目录必须在前（名升序），文件在后（名升序）"
     );
-    assert_eq!(data["count"].as_u64(), Some(5));
-    let message = data["message"].as_str().unwrap();
+    assert!(!truncated);
     assert!(
-        message.contains("2 个目录 + 3 个文件"),
+        message.contains("5 个条目") && message.contains("2 个目录 + 3 个文件"),
         "回执要自带账目，弱模型才不会把没复述的条目当成不存在（实际: {message}）"
     );
 }
 
-/// `'.'` 是工作目录根，回执照原样印它——`'/'` 已经不是根写法（首部的 `/` 是绝对
-/// 锚点，`PATH_DESC` 与 `normalize_addr` 同一口径）。
-#[tokio::test]
-async fn the_workdir_root_is_named_by_a_dot_not_by_a_slash() {
-    let wd = fixture();
-    let workdir = wd.path().to_string_lossy().to_string();
-    let data = list(".", &workdir, None).await;
-    let names: Vec<&str> = data["entries"]
-        .as_array()
-        .unwrap()
+/// `ignore` 按名称 glob 过滤，计数随之变小（过滤发生在排序与计数之前）。
+#[test]
+fn ignore_glob_filters_before_the_count_is_reported() {
+    let items = vec![
+        dir_item("docs"),
+        dir_item("src"),
+        item("Cargo.toml"),
+        item("LICENSE"),
+        item("README.md"),
+    ];
+    let globs: Vec<glob::Pattern> = ["*.toml", "src"]
         .iter()
-        .map(|e| e["name"].as_str().unwrap())
+        .map(|p| glob::Pattern::new(p).unwrap())
         .collect();
+    let (entries, _, message) = children_of(items, &globs, ".");
+    assert_eq!(
+        names_of(&entries),
+        vec!["docs", "LICENSE", "README.md"],
+        "被 ignore 命中的目录与文件都不该出现"
+    );
     assert!(
-        names.starts_with(&["docs", "src"]),
-        "`.` 应列出工作目录根且目录在前（实际: {names:?}）"
+        message.contains("1 个目录 + 2 个文件"),
+        "账目按过滤后的条目算：{message}"
     );
 }
 
-/// `ignore` 按名称 glob 过滤，计数随之变小（过滤发生在排序与计数之前）。
-#[tokio::test]
-async fn ignore_glob_filters_before_the_count_is_reported() {
-    let dir = fixture();
-    let data = list(
-        ".",
-        &dir.path().to_string_lossy(),
-        Some(json!(["*.toml", "src"])),
-    )
-    .await;
-    let names: Vec<&str> = data["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        names,
-        vec!["docs", "LICENSE", "README.md"],
-        "被 ignore 命中的目录与文件都不该出现（实际: {names:?}）"
-    );
+/// 空目录要**明说为空**，不能只给一个空数组让模型自己解读。
+#[test]
+fn an_empty_directory_says_so_in_the_receipt() {
+    let (entries, _, message) = children_of(vec![], &[], "vap://agent/main");
+    assert!(entries.is_empty());
     assert!(
-        data["message"]
-            .as_str()
-            .unwrap()
-            .contains("1 个目录 + 2 个文件"),
-        "账目按过滤后的条目算：{}",
-        data["message"]
+        message.contains("vap://agent/main") && message.contains("空"),
+        "回执要点名地址并说明为空：{message}"
     );
 }
 
 /// 条目回显**自述与契约面名**，但绝不内联契约正文。
 ///
-/// 三层 token 策略的中间一层：`list` 是最热路径，只报「有这个面」；
-/// 契约正文由 `vdfs_stat` 给（内联或 `$ref`），模型真要用时再读。
+/// 三层 token 策略的中间一层：`children` 是最热路径，只报「有这个面」；
+/// 契约正文由 `node.contract` 给（内联或 `$ref`），模型真要用时再读。
 #[test]
 fn entries_carry_description_and_contract_faces_without_inlining() {
-    use symbio_plugin_api::{ContractFace, NodeContract, VdfsAccess};
     let node = VdfsNode::dir("todo", "任务清单", VdfsAccess::LIST)
         .with_description("本会话的任务清单：一条任务一个文件")
         .with_contract(Some(
@@ -148,15 +116,14 @@ fn entries_carry_description_and_contract_faces_without_inlining() {
     let text = e.to_string();
     assert!(
         !text.contains("$ref"),
-        "list 不内联契约，哪怕它是引用：{text}"
+        "children 面不内联契约，哪怕它是引用：{text}"
     );
-    assert!(!text.contains("1234"), "体积数字也只属 stat 那一层：{text}");
+    assert!(!text.contains("1234"), "体积数字也只属 node 那一层：{text}");
 }
 
 /// 说明压成一行并截断：换行会让「一行一个条目」的结构在读的时候散架。
 #[test]
 fn a_multiline_description_is_flattened_and_clipped() {
-    use symbio_plugin_api::VdfsAccess;
     let long = format!("第一行\n第二行 {}", "长".repeat(200));
     let node = VdfsNode::dir("d", "d", VdfsAccess::LIST).with_description(long);
     let e = entry_of(&node);
@@ -169,8 +136,18 @@ fn a_multiline_description_is_flattened_and_clipped() {
 /// 没有自述 / 没有契约的节点：两个键都不出现（不是空值）。
 #[test]
 fn a_plain_node_gains_no_empty_keys() {
-    use symbio_plugin_api::VdfsAccess;
     let e = entry_of(&VdfsNode::file("a.md", "a", VdfsAccess::READ));
     assert!(e.get("description").is_none());
     assert!(e.get("contract").is_none());
+}
+
+/// 超过上限即截断，且 `truncated` 与 `MAX_ENTRIES` 一致（不静默截断）。
+#[test]
+fn the_entry_cap_is_reported_rather_than_silently_applied() {
+    let items: Vec<VdfsItem> = (0..MAX_ENTRIES + 1)
+        .map(|i| item(&format!("f{i}")))
+        .collect();
+    let (entries, truncated, _) = children_of(items, &[], ".");
+    assert_eq!(entries.len(), MAX_ENTRIES);
+    assert!(truncated, "达到上限必须让模型知道还有条目没显示");
 }

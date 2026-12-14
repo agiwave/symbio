@@ -70,7 +70,7 @@ lists: [route-contracts=owner]
 
 ### 资源（VDFS）
 
-> **节点可自述契约**：`VdfsNode.contract` 的两个面对应树的两种能力——`children`（本目录接受哪些子节点，对应 `l` 位）与 `body`（本目录内文件的正文结构，对应 `r` / `w` 位）。契约从属于能力、不是能力的来源：机制不从契约推断访问位。某一面可以是 `{"$ref": "<地址>", "bytes": N}`，正文住在一个可 `vdfs_read` 的节点里（约定段名 `_schema`，`hidden`），高频写入点因此不必每次 `stat` 都重复付正文的上下文费。`vdfs_list` 只回显面名与一行 `description`，全文在 `vdfs_stat`。详见 [crates/symbio-plugin-vdfs/README](../../crates/symbio-plugin-vdfs/README.md)。
+> **节点可自述契约**：`VdfsNode.contract` 的两个面对应树的两种能力——`children`（本目录接受哪些子节点，对应 `l` 位）与 `body`（本目录内文件的正文结构，对应 `r` / `w` 位）。契约从属于能力、不是能力的来源：机制不从契约推断访问位。某一面可以是 `{"$ref": "<地址>", "bytes": N}`，正文住在一个可 `vdfs_read` 的节点里（约定段名 `_schema`，`hidden`），高频写入点因此不必每次读节点都重复付正文的上下文费。模型的读工具只有一个 `vdfs_read`：三个面 `node` / `children` / `body` 一次给齐，`children` 只回显面名与一行 `description`，全文在 `node.contract`。详见 [crates/symbio-plugin-vdfs/README](../../crates/symbio-plugin-vdfs/README.md)。
 
 资源型插件**不提供任何资源类私有路由**：资源就是完整 adr（`vap://<插件名>/…`），对地址发动作即可。**动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")**（契约住 `crates/symbio-platform/src/contract/` 的各动作模块，`ACTION_KEY` 是唯一标识）——本文不抄那份清单。每个挂载点由对应插件**在自己的 `route` 上应答动作**来提供，落盘经 `crates/symbio-providers/src/vdfs_service/`（见 [DE-010](../003-design/010-ADR前端页面规范.md "DE-010-ADR前端页面规范") §2 分层与落点 / §8 一致性要求）。
 

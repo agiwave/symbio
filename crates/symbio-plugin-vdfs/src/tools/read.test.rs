@@ -1,9 +1,16 @@
-//! `vdfs_read` 的结果形状契约（/ 04 报告建议 3）。
+//! `vdfs_read` 的结果形状契约 —— **一个工具，三个面**。
 //!
-//! 消费方 `extract_result`（loop 插件）第 1 条判据读 `content`；生产方在这里、
-//! 消费方在另一个插件，两侧互不可见。这条用例把约定变成可执行的绿：文本文件必须
-//! 给 `content` **字符串**（含行号与分页读数），而不是只给 `total_lines` 之类的
-//! 结构化字段让消费方退回整包 JSON。
+//! 合并前是 `vdfs_stat` / `vdfs_list` / `vdfs_read` 三个工具：模型拿到一个地址时
+//! 不知道它是「像文档一样有正文」还是「像目录一样有子项」，只能先猜一个、错了再换
+//! ——这是**每读一个陌生地址平均两次往返**的来源。本文件把合并后的判据逐条钉住：
+//!
+//! 1. **缺省一次拿齐**：目录给 `children`、文件给 `body`，`node` 恒给；
+//! 2. **`parts` 可收窄**，但未知面名 / 空数组 / 非字符串必须**报错**——静默忽略会
+//!    让模型以为「要了但没给」，它会再试一次，比直接拒绝更贵；
+//! 3. **显式点名给不出的面要说明下一步**，不能静默返回空（空值读起来像「这里什么
+//!    都没有」，真相是「你问错了面」）；
+//! 4. 正文仍在 `body.content` 字符串里（消费方 `extract_result` 第 1 条判据），
+//!    带行号与分页读数。
 
 use super::*;
 use std::sync::Arc;
@@ -16,30 +23,52 @@ fn empty_fs() -> Arc<ToolFs> {
     Arc::new(ToolFs::new(Arc::new(DefaultToolVisitor::new())))
 }
 
-/// 文本文件：正文进 `content`，带行号与分页读数，并回显请求地址。
-#[tokio::test]
-async fn text_result_carries_numbered_content_and_pagination_echo() {
+/// 在临时工作目录里造一棵最小树：`sub/` 里一个文件，根上一个文本文件。
+fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("note.txt"), "alpha\nbeta\ngamma\n").unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/inner.md"), "x\n").unwrap();
+    std::fs::write(root.join("note.txt"), "alpha\nbeta\ngamma\n").unwrap();
+    dir
+}
 
+async fn read(args: Value, workdir: &str) -> Result<Value, PluginError> {
     let req = PluginSimpleRequest::new(None, None);
-    req.set(WORKDIR, dir.path().to_string_lossy().to_string());
+    req.set(WORKDIR, workdir.to_string());
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
     let env = ExecEnv::from_request(&*ctx);
+    ReadTool::new(empty_fs()).run(args, &env, ctx).await
+}
 
-    let tool = ReadTool::new(empty_fs());
-    let data = tool
-        .run(
-            serde_json::json!({ "path": "note.txt", "offset": 2, "limit": 1 }),
-            &env,
-            ctx,
-        )
-        .await
-        .expect("读取应成功");
+/// 文本文件：缺省给 `node` + `body`，正文在 `body.content` 里带行号与分页读数。
+#[tokio::test]
+async fn a_text_file_gives_node_and_body_in_one_call() {
+    let dir = fixture();
+    let data = read(
+        json!({ "path": "note.txt", "offset": 2, "limit": 1 }),
+        &dir.path().to_string_lossy(),
+    )
+    .await
+    .expect("读取应成功");
 
-    let content = data["content"]
+    assert_eq!(
+        data["path"],
+        json!("note.txt"),
+        "回显请求地址，不是物理路径"
+    );
+    assert!(
+        data["node"]["name"].is_string(),
+        "node 面缺省必须给：模型靠它知道类型与访问位"
+    );
+    assert!(
+        data.get("children").is_none(),
+        "文件没有 children 面，缺省不该出现这个键"
+    );
+
+    let content = data["body"]["content"]
         .as_str()
-        .expect("正文必须在 content 字符串里（extract_result 第 1 条判据）");
+        .expect("正文必须在 body.content 字符串里（extract_result 第 1 条判据）");
     assert!(
         content.contains("2: beta"),
         "行号必须从 1 起且与请求窗口对齐（实际: {content:?}）"
@@ -52,63 +81,126 @@ async fn text_result_carries_numbered_content_and_pagination_echo() {
         content.contains("[行 2-2，共 3 行]"),
         "分页读数缺失——模型靠它决定下一次 offset（实际: {content:?}）"
     );
-    assert_eq!(data["total_lines"].as_u64(), Some(3));
+    assert_eq!(data["body"]["total_lines"].as_u64(), Some(3));
+}
+
+/// 目录：缺省给 `node` + `children`，**一次调用**就知道里面有什么。
+///
+/// 这正是合并要解决的问题：合并前模型得先 `vdfs_stat` 或 `vdfs_list` 试一次。
+#[tokio::test]
+async fn a_directory_gives_node_and_children_in_one_call() {
+    let dir = fixture();
+    let data = read(json!({ "path": "." }), &dir.path().to_string_lossy())
+        .await
+        .expect("列目录应成功");
+
+    assert!(data["node"].is_object(), "node 面缺省必须给");
+    let names: Vec<&str> = data["children"]
+        .as_array()
+        .expect("目录要给 children 面")
+        .iter()
+        .map(|e| e["name"].as_str().unwrap_or_default())
+        .collect();
     assert_eq!(
-        data["path"].as_str(),
-        Some("note.txt"),
-        "回显的是请求地址，不是解析后的绝对路径"
+        names,
+        vec!["sub", "note.txt"],
+        "目录在前、文件在后；工作目录根的其余内容不该串进来"
+    );
+    assert!(
+        data.get("body").is_none(),
+        "目录部分没有 r 位，不该硬塞一个 body"
+    );
+    assert!(
+        data["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("1 个目录 + 1 个文件")),
+        "回执要自带账目：{}",
+        data["message"]
     );
 }
 
-/// 读一个目录：**错误文案必须是可执行的下一步，不能像一个地址**。
-///
-/// 实测会话 cli1a175d2ff0：文案写着 `目录不可读：<工作目录>\docs`，模型下一跳就交了
-/// `vdfs_read {"path":"<那条真实路径>"}`——把诊断串当成地址，同一错误连撞三轮。
-/// 现在文案①以调用方交来的**地址**为主语、②附一份可直接复制的 `vdfs_list` 参数、
-/// ③通篇不出现物理路径（物理位置只在不存在的分支里以「工作目录 =」的形式出现）。
+/// `parts` 收窄：只想知道类型与访问位时，不该顺手把整个目录列一遍。
 #[tokio::test]
-async fn reading_a_directory_answers_with_the_next_call_not_with_a_path_lookalike() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
-    let workdir = dir.path().to_string_lossy().to_string();
+async fn parts_narrow_the_answer_to_the_named_faces() {
+    let dir = fixture();
+    let data = read(
+        json!({ "path": "sub", "parts": ["node"] }),
+        &dir.path().to_string_lossy(),
+    )
+    .await
+    .expect("读自述应成功");
+    assert_eq!(data["node"]["name"], json!("sub"));
+    assert!(data.get("children").is_none(), "没点 children 就不给");
+    assert!(data.get("body").is_none());
+    assert!(data.get("message").is_none(), "没收窄之外的面就不该有回执");
+}
 
-    let req = PluginSimpleRequest::new(None, None);
-    req.set(WORKDIR, workdir.clone());
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
-    let env = ExecEnv::from_request(&*ctx);
-
-    let err = ReadTool::new(empty_fs())
-        .run(serde_json::json!({ "path": "sub" }), &env, ctx)
-        .await
-        .expect_err("目录没有正文，应报错");
+/// 显式要一个给不出的面：**报错并给下一步**，不能静默返回空数组。
+#[tokio::test]
+async fn asking_a_directory_for_its_body_names_the_next_step() {
+    let dir = fixture();
+    let err = read(
+        json!({ "path": "sub", "parts": ["body"] }),
+        &dir.path().to_string_lossy(),
+    )
+    .await
+    .expect_err("目录没有正文");
     let text = err.to_string();
+    assert!(text.contains("'sub'"), "要点名调用方交来的地址：{text}");
+    assert!(
+        text.contains("去掉 parts"),
+        "要给出可执行的下一步，而不是一个形状像地址的诊断串：{text}"
+    );
+    assert!(text.contains("children"), "要指向真正能用的那一面：{text}");
+}
 
-    // 文案里的是**归一化后的地址**（复制过去必然可用），主语用它、不用物理路径
+/// 反过来：文件没有 `children` 面。
+#[tokio::test]
+async fn asking_a_file_for_children_names_the_next_step() {
+    let dir = fixture();
+    let err = read(
+        json!({ "path": "note.txt", "parts": ["children"] }),
+        &dir.path().to_string_lossy(),
+    )
+    .await
+    .expect_err("文件没有子项");
+    let text = err.to_string();
+    assert!(text.contains("'note.txt'"), "{text}");
+    assert!(text.contains("body"), "要指向真正能用的那一面：{text}");
+}
+
+/// 未知面名 / 空数组 / 非字符串：全部报错（静默忽略会让模型再试一次）。
+#[tokio::test]
+async fn a_malformed_parts_argument_is_rejected_with_the_valid_names() {
+    let dir = fixture();
+    let wd = dir.path().to_string_lossy().to_string();
+
+    let err = read(json!({ "path": "sub", "parts": ["childern"] }), &wd)
+        .await
+        .expect_err("拼错的面名要报错");
+    let text = err.to_string();
+    assert!(text.contains("childern"), "要点名那个不认识的字段：{text}");
     assert!(
-        text.contains("'sub'"),
-        "主语必须是本次调用的地址（实际: {text}）"
+        text.contains("node") && text.contains("children") && text.contains("body"),
+        "拒绝时要给出可选值：{text}"
     );
-    assert!(
-        text.contains(r#"vdfs_list"#) && text.contains(r#"{"path":"sub"}"#),
-        "要给出原样可用的下一次调用——模型改的是**工具**才算真的换了路（实际: {text}）"
-    );
-    assert!(
-        !text.contains(&workdir),
-        "物理路径不许出现在文案里：它长得像地址，就会被当地址重交（实际: {text}）"
-    );
+
+    let err = read(json!({ "path": "sub", "parts": [] }), &wd)
+        .await
+        .expect_err("空数组要报错");
+    assert!(err.to_string().contains("不能为空"), "{err}");
+
+    let err = read(json!({ "path": "sub", "parts": "node" }), &wd)
+        .await
+        .expect_err("非数组要报错");
+    assert!(err.to_string().contains("必须是数组"), "{err}");
 }
 
 /// 路径不存在：以地址为主语，物理位置标明「在工作目录 … 下找」——上下文，不是候选地址。
 #[tokio::test]
 async fn a_missing_path_names_the_address_and_labels_the_workdir_as_context() {
-    let dir = tempfile::tempdir().unwrap();
-    let req = PluginSimpleRequest::new(None, None);
-    req.set(WORKDIR, dir.path().to_string_lossy().to_string());
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
-    let env = ExecEnv::from_request(&*ctx);
-
-    let err = ReadTool::new(empty_fs())
-        .run(serde_json::json!({ "path": "nope.md" }), &env, ctx)
+    let dir = fixture();
+    let err = read(json!({ "path": "nope.md" }), &dir.path().to_string_lossy())
         .await
         .expect_err("不存在的文件应报错");
     let text = err.to_string();

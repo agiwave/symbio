@@ -135,7 +135,7 @@ fn entries_over_cap_are_truncated_with_remainder_count() {
         .collect();
     let out = render_resource_tree(ROOT, &[resource_dir("model", "模型列表", entries)]);
     assert!(
-        out.contains(&format!("… 还有 {} 条（用 vdfs_list 查看）", 3)),
+        out.contains(&format!("… 还有 {} 条（用 vdfs_read 查看）", 3)),
         "截断行必须点名剩余条数并指路：{out}"
     );
     assert!(!out.contains("m{}"), "不该有占位符残留：{out}");

@@ -98,7 +98,7 @@ const BUDGET_MS = {
 /** 每轮都是单行（REPL stdin 按行消费）；内容覆盖配置、日志、代码、压缩四类真实提问。 */
 const PROMPTS = [
   '用三句话解释：为什么长会话不能靠裁剪历史来省上下文。',
-  '请先调用 vdfs_list 工具列出工作目录，再用一句话说明看到了什么。',
+  '请先调用 vdfs_read 工具读一下工作目录，再用一句话说明看到了什么。',
   '下面这段日志里哪几条是退避重发？WARN retry 1/5 in 200ms / WARN retry 2/5 in 400ms / ERROR gave up after 5 attempts',
   '把一个 Rust 函数的命名从 process_data_v2_final 改成三个候选，并说明各自偏向。',
   '写一段 300 字左右的中文说明：压缩失败时为什么不能吞掉用户消息。',

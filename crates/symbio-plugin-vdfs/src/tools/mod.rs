@@ -30,13 +30,14 @@
 //!
 //! ## 同形工具走表（[`spec`]）
 //!
-//! 八个工具里，**六个**是「转发到 [`ToolFs`] 的某个方法 + 包一层回执」的同形体，
+//! 五个工具里，**四个**是「转发到 [`ToolFs`] 的某个方法 + 包一层回执」的同形体，
 //! 差异只有「名字 / 描述 / schema / 示例 / 保留策略 / 调哪个方法」六样。
 //! 它们由 [`spec::SPECS`] 一张表驱动，`PortExecutor` 实现**只有一份**
 //! （[`spec::VdfsTool`]）——不再一个工具一个文件。
 //!
-//! `read`（行号 + 分页）与 `list`（ignore glob 过滤 + 目录优先排序）带
-//! **表装不下的呈现加工**，保留为独立文件（判据是「有没有真逻辑」，不是行数）。
+//! `read` 是唯一**合三面于一次调用**的工具（`node` / `children` / `body`，见
+//! [`read`]），带表装不下的呈现加工，保留为独立文件（判据是「有没有真逻辑」，
+//! 不是行数）；它列子项时的投影逻辑在 [`list`]，那里只剩呈现、没有工具。
 
 pub mod list;
 pub mod read;
@@ -151,8 +152,12 @@ pub fn tool(
 
 /// 构造全部 VDFS 工具：每个工具持有**同一个** [`ToolFs`]（无状态，可复用）。
 ///
-/// 顺序固定（`tools_cover_all_ops` 测试锁死）：表装不下的两个（`list` / `read`）
-/// 手动插入到它们在原清单里的位置，其余六条由 [`spec::SPECS`] 按表序展开。
+/// 顺序固定（`tools_cover_all_ops` 测试锁死）：带呈现加工的 `read` 手动插入到
+/// 它在原清单里的位置，其余四条由 [`spec::SPECS`] 按表序展开。
+///
+/// **读只有一个工具**——`vdfs_list` / `vdfs_stat` / `vdfs_read` 已合并为
+/// [`read::ReadTool`]：模型不知道一个地址是文档还是目录，分三个工具就是逼它猜，
+/// 猜错一次就是一次多余往返。
 /// 返回 `(meta, 执行体, 审批摘要)`：meta 供注册点静态交档，执行体经注册收口
 /// 落进装配期容器；摘要与元数据分离，不进入内核能力数据面。
 pub fn vdfs_tools(
@@ -175,16 +180,13 @@ pub fn vdfs_tools(
         (t.meta(), Arc::new(t), s.approval.clone())
     };
 
-    let list_tool = list::ListTool::new(fs.clone());
     let read_tool = read::ReadTool::new(fs.clone());
     vec![
-        (list_tool.meta(), Arc::new(list_tool), None), // 1. vdfs_list
-        by_name("vdfs_stat"),                          // 2. vdfs_stat
-        (read_tool.meta(), Arc::new(read_tool), None), // 3. vdfs_read
-        by_name("vdfs_edit"),                          // 4. vdfs_edit
-        by_name("vdfs_search"),                        // 5. vdfs_search
-        by_name("vdfs_write"),                         // 6. vdfs_write
-        by_name("vdfs_delete"),                        // 7. vdfs_delete
+        (read_tool.meta(), Arc::new(read_tool), None), // 1. vdfs_read（node / children / body 三面）
+        by_name("vdfs_edit"),                          // 2. vdfs_edit
+        by_name("vdfs_search"),                        // 3. vdfs_search
+        by_name("vdfs_write"),                         // 4. vdfs_write
+        by_name("vdfs_delete"),                        // 5. vdfs_delete
     ]
 }
 

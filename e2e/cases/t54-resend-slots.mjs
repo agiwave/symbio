@@ -88,7 +88,7 @@ export default defineCase(
         dropAfter: FIRST_CALLS * EVENTS_PER_CALL - 1,
         toolCalls: Array.from({ length: FIRST_CALLS }, (_, i) => ({
           id: `call_${i}`,
-          name: 'vdfs_list',
+          name: 'vdfs_read',
           arguments: { path: '.' },
         })),
       },
@@ -101,7 +101,7 @@ export default defineCase(
         // 这一批的增量触碰；其余必须被 `touched` 过滤掉，不能变成空壳调用。
         toolCalls: Array.from({ length: RESEND_CALLS }, (_, i) => ({
           id: `call_${i}`,
-          name: 'vdfs_list',
+          name: 'vdfs_read',
           arguments: { path: '.' },
         })),
       },

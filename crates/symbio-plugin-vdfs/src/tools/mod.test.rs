@@ -42,10 +42,16 @@ fn mutating_tools_declare_approval_targets_and_effects() {
     }
 }
 
-/// LLM 工具面固定名单：`vdfs_list` 保留逐层列举，递归树只存在于宿主协议。
+/// LLM 工具面固定名单：**读只有一个入口**。
+///
+/// `vdfs_list` / `vdfs_stat` / `vdfs_read` 合并为 `vdfs_read`——模型拿到地址时不知道
+/// 它是「像文档一样有正文」还是「像目录一样有子项」，分三个工具就是逼它先猜一次，
+/// 猜错再换一个，这是每读一个陌生地址平均两次往返的来源。合并后 `node` / `children` /
+/// `body` 三面由一次调用按节点类型给出，`parts` 用于明确收窄。
 ///
 /// **没有 `vdfs_move`**：移动整条下线了（`vdfs.*` 动作契约里没有带第二个地址的
 /// 请求）——核心层不收「两个地址」的操作，要用移动由外层组合，当前外层没提供。
+/// **没有 `vdfs_mkdir`**：建目录是 `vdfs_write` 的 `kind=dir`，同一能力不留第二份入口。
 #[test]
 fn tools_cover_all_ops() {
     let names: Vec<String> = vdfs_tools(empty_fs())
@@ -55,8 +61,6 @@ fn tools_cover_all_ops() {
     assert_eq!(
         names,
         vec![
-            "vdfs_list",
-            "vdfs_stat",
             "vdfs_read",
             "vdfs_edit",
             "vdfs_search",

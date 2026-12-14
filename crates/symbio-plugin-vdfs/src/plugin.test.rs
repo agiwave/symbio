@@ -67,7 +67,8 @@ async fn list_unknown_dir_is_not_found_even_without_a_container() {
     assert!(matches!(err, PluginError::NotFound(_)));
 }
 
-/// LLM 工具面固定名单：`vdfs_list` 保留逐层列举，递归树只存在于宿主协议。
+/// LLM 工具面固定名单：**读只有一个入口**（`vdfs_read` 一次给 `node` / `children` /
+/// `body` 三面）。分三个工具就是逼模型先猜地址是文档还是目录，猜错一次多一次往返。
 #[test]
 fn tools_cover_all_ops() {
     let visitor: Arc<dyn symbio_plugin_api::Registry> =
@@ -79,8 +80,6 @@ fn tools_cover_all_ops() {
     assert_eq!(
         names,
         vec![
-            "vdfs_list",
-            "vdfs_stat",
             "vdfs_read",
             "vdfs_edit",
             "vdfs_search",

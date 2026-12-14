@@ -437,7 +437,7 @@ pub(crate) fn messages_dir_node(agent_id: &str) -> VdfsNode {
             "本会话的转写：一条消息一个条目，按时间序；正文用 vdfs_read 取，结构字段与条目平铺",
         )
         // 子节点契约走**引用**而不是内联：消息形状有十来个字段，内联会给每一次
-        // `vdfs_stat` 都加上近 1 KB，而模型多数时候并不需要它。地址指向同目录下的
+        // 读节点都加上近 1 KB，而模型多数时候并不需要它。地址指向同目录下的
         // `_schema` 节点（hidden：是文档不是消息），需要时一次 `vdfs_read` 取回。
         .with_contract(Some(
             NodeContract::new()

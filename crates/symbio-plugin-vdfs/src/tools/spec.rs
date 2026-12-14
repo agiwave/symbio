@@ -2,7 +2,7 @@
 //!
 //! ## 为什么有本模块
 //!
-//! VDFS 的工具里，有六个的形状**逐字相同**：一个持 `Arc<ToolFs>` 的结构体、
+//! VDFS 的工具里，有四个的形状**逐字相同**：一个持 `Arc<ToolFs>` 的结构体、
 //! 一个 `meta()`（名字 / 描述 / schema / 示例 / 保留策略）、一个 `execute()`
 //! （`ensure_required` → 取参数 → 调 [`ToolFs`] 的某个方法 → 拼一个回执 JSON）。
 //! 它们真正不同的只有四样东西：
@@ -18,12 +18,12 @@
 //! 本模块把「骨架」抽成 [`VdfsTool`]（**唯一**的 `PortExecutor` 实现），把「四个洞」
 //! 抽成 [`ToolSpec`]（静态表 + 一个异步闭包）。于是每个工具退化成**一条表项**。
 //!
-//! ## 边界：为什么不是八个全收
+//! ## 边界：为什么不是全部收进表
 //!
-//! `vdfs_read`（行号 + 分页）与 `vdfs_list`（ignore glob 过滤 + 目录优先排序）带
-//! **可读的呈现加工**，不是「转发 + 包一层回执」；把它们塞进表会逼出一个
-//! 「按工具名分支」的大 `execute`——那等于把独立文件的样板换成一份带六个分支的
-//! 函数，**没有消除任何东西**。故这两者保留为独立文件。
+//! `vdfs_read` 是**唯一**带呈现加工的工具：它一次调用同时给 `node` / `children` /
+//! `body` 三面（正文带行号与分页、子项带 ignore 过滤与目录优先排序），并要按访问位
+//! 决定缺省给哪一面。把它塞进表会逼出一个「按工具名分支」的大 `execute`——那等于把
+//! 独立文件的样板换成一份带分支的函数，**没有消除任何东西**。故它保留为独立文件。
 //!
 //! 判据是「有没有表装不下的呈现逻辑」，不是「行数够不够少」。
 
@@ -114,7 +114,7 @@ impl VdfsTool {
     }
 }
 
-// ==================== 六个同形工具的规格表 ====================
+// ==================== 四个同形工具的规格表 ====================
 //
 // 每条 `call` 是一个**普通 `fn` 指针**，指向一个返回 `BoxFuture` 的 async 块。
 // 这样表可以在 `static` 里直接写（async 闭包不能），且每个工具的「真逻辑」集中
@@ -122,31 +122,6 @@ impl VdfsTool {
 
 /// 全部同形工具的表——**新增一个「转发 + 回执」型工具只需加一条表项**。
 pub static SPECS: &[ToolSpec] = &[
-    ToolSpec {
-        name: "vdfs_stat",
-        description: "读取单个节点的元数据（名称/描述/访问位/大小/时间/类型），不返回正文。contract 是契约：children = 目录接受哪些子节点，body = 本目录内文件的正文结构；某面为 {\"$ref\":\"<地址>\"} 时用 vdfs_read 读它。",
-        schema: || {
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": super::PATH_SHORT }
-                },
-                "required": ["path"]
-            })
-        },
-        examples: &["{\"path\":\"README.md\"}"],
-        risk: CapabilityRiskLevel::Low,
-        behaviors: &[],
-        approval: None,
-        call: |p, args, ctx| {
-            Box::pin(async move {
-                super::ensure_required(&args, "path")?;
-                let path = super::path_of(&args);
-                let node = p.stat(&ctx, &path).await?;
-                Ok(serde_json::to_value(&node)?)
-            })
-        },
-    },
     ToolSpec {
         name: "vdfs_delete",
         description: "删除文件或目录。删除目录需 recursive=true。不可逆，删除前务必确认路径。",
@@ -188,7 +163,7 @@ pub static SPECS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "vdfs_write",
-        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。写前用 vdfs_stat 看 contract（children / body）并按它组织内容；报错可能含字段级校验信息，可据此修正。",
+        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。写前用 vdfs_read 的 node.contract 看 children / body 并按它组织内容（contract 某面是 {\"$ref\":\"<地址>\"} 时先读那个地址）；报错可能含字段级校验信息，可据此修正。",
         schema: || {
             serde_json::json!({
                 "type": "object",
