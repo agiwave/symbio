@@ -100,15 +100,29 @@ impl MemoryVdfs {
     }
 
     /// 整表替换（静默）——启动时从磁盘镜像一份清单的标准动作
+    ///
+    /// 没有磁盘时间戳时按当前时刻算；要**保留**条目的更新时间（清单镜像）用
+    /// [`Self::replace_all_stamped`]，否则整份清单会显示成「刚刚」。
     pub fn replace_all(&self, items: impl IntoIterator<Item = (String, String)>) {
+        self.replace_all_stamped(items.into_iter().map(|(id, text)| (id, text, None)));
+    }
+
+    /// 整表替换（静默），逐条带**来源时间戳**（Unix 秒或毫秒，原样存）。
+    ///
+    /// 从磁盘镜像清单时用本方法：条目的「更新时间」属于那条资源，不属于进程。
+    /// 传 `None` 的条目回退到当前时刻（例如本地刚生成的、还没有文件时间戳的条目）。
+    pub fn replace_all_stamped(
+        &self,
+        items: impl IntoIterator<Item = (String, String, Option<i64>)>,
+    ) {
         let mut table = BTreeMap::new();
-        let stamp = clock_now_ms();
-        for (id, text) in items {
+        let now = clock_now_ms();
+        for (id, text, updated_at) in items {
             table.insert(
                 id,
                 MemEntry {
                     text,
-                    updated_at: stamp,
+                    updated_at: updated_at.unwrap_or(now),
                 },
             );
         }

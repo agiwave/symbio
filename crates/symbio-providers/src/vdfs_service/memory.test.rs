@@ -150,6 +150,28 @@ fn replace_all_is_silent_set_and_remove_are_announced() {
     assert!(!m.remove("p9"), "删除不存在的条目返回 false");
 }
 
+/// 整表替换带时间戳：镜像清单保留**来源**的更新时间，未给的条目回退到当前时刻。
+///
+/// 不保留的后果是「模型列表」每次重启都显示整份清单「刚刚」更新——那个时间
+/// 是进程启动时刻，不是任何一条资源的修改时间。
+#[test]
+fn replace_all_stamped_keeps_source_timestamps() {
+    let m = MemoryVdfs::new("model");
+    m.replace_all_stamped(vec![
+        (
+            "stamped".to_string(),
+            "1".to_string(),
+            Some(1_700_000_000_i64),
+        ),
+        ("unstamped".to_string(), "2".to_string(), None),
+    ]);
+    assert_eq!(m.updated_at("stamped"), Some(1_700_000_000));
+    assert!(
+        m.updated_at("unstamped").is_some_and(|t| t > 1_700_000_000),
+        "没有来源时间戳的条目回退到当前时刻"
+    );
+}
+
 /// 无持久化能力的操作保持 `NotImplemented`
 #[tokio::test]
 async fn unsupported_ops_stay_not_implemented() {

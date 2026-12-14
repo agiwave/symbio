@@ -160,7 +160,8 @@ impl ModelPlugin {
                         p.name = e.id.clone();
                     }
                     new_providers.insert(e.id.clone(), p);
-                    mirror.push((e.id.clone(), text.to_string()));
+                    // 带上磁盘时间戳：清单镜像不能把「更新时间」换成进程启动时刻。
+                    mirror.push((e.id.clone(), text.to_string(), e.updated_at));
                 }
                 Err(err) => plugin_warn!("model", "解析 provider {} 失败: {err}", e.id),
             }
@@ -169,7 +170,7 @@ impl ModelPlugin {
         // PLUGIN.yml 只保存显式指针；失效指针不落盘改写，由启用项按 id 顺序计算有效默认。
         let mut cfg = self.providers.write().await;
         cfg.providers = new_providers;
-        self.entries.replace_all(mirror);
+        self.entries.replace_all_stamped(mirror);
         drop(cfg);
         plugin_info!(
             "model",
