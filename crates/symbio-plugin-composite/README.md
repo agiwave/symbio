@@ -37,7 +37,8 @@ impl: done
  而**写子目录根**（含 `attrs.kind = "dir"` 的建目录）是「新建」的机制形态、一律转发给子插件判定；删除子目录根 =
  卸载该插件（走注册表，必需插件由注册表拒绝）。合成子目录节点时把 `PluginMeta::hidden`
  回填进 `VdfsNode::hidden` 并据此过滤清单；子插件回答的**入口信封**（`vdfs_read::Response`）
- 原样透传（它自己已完成隐藏过滤）。
+ 经共享收尾 `symbio_providers::finish_read_response` 做齐（节点自述兜底、地址回填、隐藏过滤、
+  检索阈值），与直连路径共用同一份实现。
 - **对称性**：容器与叶子插件实现同一 `Plugin` Trait，接口完全一致。
 
 ## 关联

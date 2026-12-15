@@ -16,12 +16,13 @@
 //! | 子目录 list 过滤 | 隐藏子节点不在清单里（`with_hidden` 的发现调用除外） |
 //! | watch 坐标系翻译 | 转发时把 sink 包一层「补挂载名」，子插件只见相对路径 |
 //!
-//! **条目地址按「请求地址」回填**（[`fill_paths`]）：地址是「某一份列表」的定位
-//! （`VdfsItem::path`），按 `<请求地址>/<name>` 推导即可，**不需要知道自己的挂载前缀**
-//! ——这正是 composite 可以被另一个 composite 包含还不出错的原因。列表的两种形状
-//! （裸清单 / 带 `path` 的信封）都在转发返回处统一补齐地址并做隐藏过滤；详情动作
-//! 由节点自述声明、前端机制按访问位推导默认删除，检索阈值由访问层在 `vdfs.read`
-//! 收尾时计算，容器不替子插件注入这些语义。
+//! **条目地址按「请求地址」回填**（`symbio_providers::finish_read_response`）：地址是
+//! 「某一份列表」的定位（`VdfsItem::path`），按 `<请求地址>/<name>` 推导即可，
+//! **不需要知道自己的挂载前缀**——这正是 composite 可以被另一个 composite 包含还不出错
+//! 的原因。列表的两种形状（裸清单 / 带 `path` 的信封）都在转发返回处统一补齐地址并做
+//! 隐藏过滤；详情动作由节点自述声明、前端机制按访问位推导默认删除。读回包的收尾
+//! （节点自述兜底、地址回填、隐藏过滤、检索阈值）由共享实现 `finish_read_response`
+//! 做齐——直连路径与容器路径共用一份，容器只按展示口径给出地址。
 //!
 //! 子目录节点的**自述**（标题 / 描述 / 访问位 / 隐藏位）取自子插件的
 //! [`PluginMeta`]——元数据的唯一来源。`new_type`（根可新建类型）**要运行期探取**：
@@ -137,13 +138,10 @@ async fn disk_half(
 
 // ==================== 访问层的统一回答 ====================
 //
-// 这些是**访问层的机制知识**，与「哪个插件提供资源」无关：条目地址回填、
-// 扩展名 / 标题兜底、目录自身节点兜底、检索入口阈值。树归容器，所以它们
-// 住这里——属主只回答裸清单，容器统一回答
-// 成前端可渲染的形状。
-
-/// 条目数达到它才认为「这份清单值得检索」（理由见旧访问层的同名常量）。
-const LIST_SEARCH_MIN_ITEMS: usize = 8;
+// 读回包的收尾（节点自述兜底、条目地址回填、扩展名 / 标题兜底、隐藏过滤、检索
+// 阈值）是访问层的机制知识，**唯一实现**住在 `symbio_providers::finish_read_response`
+// ——直连路径（`symbio-plugin-vdfs`）与容器路径（本文件）共用一份。树归容器，所以
+// 容器只负责把「展示口径的地址」交给收尾函数（属主只回答裸清单）。
 
 /// 地址空间根（方案常量）——本层不写根名的字面量，只经协议常量取。
 fn root_addr() -> String {
@@ -159,56 +157,6 @@ fn root_addr() -> String {
 /// 看到的坐标系与请求时完全一致。根只有本层知道——它就是本节点自己的地址。
 fn display(rel: &str) -> String {
     symbio_plugin_api::join_addr(&root_addr(), rel)
-}
-
-/// 条目在**本次列表**里的地址：实现方没填就按 `<父地址>/<name>` 推导。
-fn item_addr(base: &str, item: &VdfsItem) -> String {
-    if item.path.is_empty() {
-        symbio_plugin_api::join_addr(base, &item.node.name)
-    } else {
-        item.path.clone()
-    }
-}
-
-/// 兜底回填：条目地址补全，节点上的 `ext` / `title` 按 `name` 补。
-fn fill_paths(base: &str, items: &mut [VdfsItem]) {
-    for it in items.iter_mut() {
-        it.path = item_addr(base, it);
-        if it.node.ext.is_none() {
-            it.node.ext = symbio_plugin_api::vdfs_derive_ext(&it.node.name);
-        }
-        if it.node.title.is_empty() {
-            it.node.title = it.node.name.clone();
-        }
-    }
-}
-
-/// 入口信封的统一回答：地址回填、隐藏过滤、检索入口。
-///
-/// 属主只管交出自己那一层的内容（`node` / `children` / `body`），这些**跨资源
-/// 统一的口径**由访问层一处做齐。地址一律按展示口径重写：属主是树内 provider，
-/// 只知道自己的相对位置、不知道根。
-///
-/// 隐藏过滤只作用于 `children` 面——`hidden` 的条目不出现在清单里，但地址照旧
-/// 可寻址（导航视图与发现视图的差别只在这一面，见 `with_hidden`）。
-fn finish_envelope(
-    mut r: vdfs_read::Response,
-    base: &str,
-    with_hidden: bool,
-) -> vdfs_read::Response {
-    r.path = base.to_string();
-    if let Some(children) = r.children.as_mut() {
-        if !with_hidden {
-            children.items.retain(|it| !it.node.hidden);
-        }
-        fill_paths(base, &mut children.items);
-        r.node.search = Some(
-            r.node
-                .search
-                .unwrap_or(children.items.len() >= LIST_SEARCH_MIN_ITEMS),
-        );
-    }
-    r
 }
 
 impl CompositeVdfs {
@@ -278,7 +226,7 @@ impl CompositeVdfs {
                 let req = ctx.payload::<vdfs_read::Request>().unwrap_or_default();
                 let dirs = self.children_of(ctx).await?;
                 let node = self.self_node(&dirs);
-                let out = vdfs_read::Response::at(String::new(), node)
+                let mut out = vdfs_read::Response::at(String::new(), node)
                     .with_children(&req, || async {
                         let mut items = Vec::with_capacity(dirs.len());
                         for (d, p) in &dirs {
@@ -292,10 +240,10 @@ impl CompositeVdfs {
                         Ok::<_, VdfsError>(items)
                     })
                     .await?;
-                // 隐藏属性在 `finish_envelope` 里生效：`hidden` 的子目录不出现在
-                // 清单里，但仍留在实例表中——目录本身照旧存在，按路径照常可寻址
-                // （见 `forward`）。
-                respond(&finish_envelope(out, &root_addr(), req.with_hidden))
+                // 隐藏属性在共享收尾里生效：`hidden` 的子目录不出现在清单里，但仍留在
+                // 实例表中——目录本身照旧存在，按路径照常可寻址（见 `forward`）。
+                symbio_providers::finish_read_response(&root_addr(), &mut out, req.with_hidden);
+                respond(&out)
             }
             // 本目录上的写 = **安装**：与「新建一项资源」同形（往目录里加一个东西，
             // 名字由注册表生成并经 `vdfs_write::Response::name` 交回）。
@@ -411,7 +359,8 @@ impl CompositeVdfs {
                     .payload::<vdfs_read::Request>()
                     .map(|r| r.with_hidden)
                     .unwrap_or(false);
-                return respond(&finish_envelope(r, &display(path), with_hidden));
+                symbio_providers::finish_read_response(&display(path), &mut r, with_hidden);
+                return respond(&r);
             }
         }
         Ok(resp)

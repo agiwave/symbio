@@ -26,7 +26,7 @@ use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::VDFS_KIND_DIR;
 use symbio_plugin_api::{
     respond_empty, CapabilityRow, IntoPayload, PluginError, PluginMeta, PluginSimpleRequest,
-    Registry, VdfsChange, VdfsValidationError, WORKDIR,
+    Registry, VdfsAccess, VdfsChange, VdfsNode, VdfsValidationError, WORKDIR,
 };
 
 fn ctx_with(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {

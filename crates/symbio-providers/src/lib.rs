@@ -62,12 +62,16 @@
 pub mod disk;
 pub mod net;
 pub mod orchestrator;
+mod vdfs_answer;
 pub mod vdfs_service;
 
 // 迁移后的环实现仍以 `crate::ring` / `crate::plugin_rows` 自指，保持引擎指纹不变。
 pub(crate) use orchestrator::{plugin_rows, ring};
 
 pub use disk::{join_target, protected_roots, PhysicalFs};
+// 访问层的统一回答（读回包收尾）：直连路径（vdfs 插件）与容器路径（composite）
+// 各写一份必然各漏一份，住这里让它们共用唯一实现。
+pub use vdfs_answer::{finish_read_response, vdfs_item_addr};
 pub use vdfs_service::{
     adopt_inbound_agent, agent_home_from_addr, agent_home_root, agent_home_with_work_addr,
     attach_agent_identity, attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id,

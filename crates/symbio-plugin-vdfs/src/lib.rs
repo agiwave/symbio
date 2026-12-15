@@ -37,6 +37,7 @@ mod actions;
 mod behavior;
 mod context;
 mod fs;
+mod limits;
 /// 物理磁盘那一半现在住在 `symbio-providers::disk`（容器与工具链共用一份）。
 /// 本模块只是别名，好让插件内的既有 `super::physical::…` 引用不必逐处改口径。
 mod physical {

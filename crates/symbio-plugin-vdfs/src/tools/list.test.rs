@@ -164,13 +164,13 @@ fn entries_carry_capability_and_display_title() {
     assert_eq!(e["deletable"], json!(false));
 }
 
-/// 超过上限即截断，且 `truncated` 与 `MAX_ENTRIES` 一致（不静默截断）。
+/// 超过上限即截断，且 `truncated` 与 `MAX_CHILDREN_ENTRIES` 一致（不静默截断）。
 #[test]
 fn the_entry_cap_is_reported_rather_than_silently_applied() {
-    let items: Vec<VdfsItem> = (0..MAX_ENTRIES + 1)
+    let items: Vec<VdfsItem> = (0..MAX_CHILDREN_ENTRIES + 1)
         .map(|i| item(&format!("f{i}")))
         .collect();
     let (entries, truncated, _) = children_of(items, &[], ".");
-    assert_eq!(entries.len(), MAX_ENTRIES);
+    assert_eq!(entries.len(), MAX_CHILDREN_ENTRIES);
     assert!(truncated, "达到上限必须让模型知道还有条目没显示");
 }

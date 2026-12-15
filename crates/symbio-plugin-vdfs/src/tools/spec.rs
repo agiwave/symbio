@@ -157,7 +157,7 @@ pub static SPECS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "vdfs_write",
-        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。create=true 时目标不存在就地创建（缺省覆盖）。写前先 vdfs_read 看节点自述：node.schema.contract 若存在，按它的 children / body 面组织内容（某面是 {\"$ref\":\"<地址>\"} 时先读那个地址）；node.schema 是表单定义时按字段提交。报错可能含字段级校验信息，可据此修正。",
+        description: "写入一个节点：kind=file（缺省）写正文，kind=dir 建目录（不能带正文）。父目录不存在时自动创建。create=true 时目标不存在就地创建（缺省覆盖）。写前先 vdfs_read 看节点自述：node.schema.contract 若存在，按它的 children / body 面组织内容（某面是 {\"$ref\":\"<地址>\"} 时先读那个地址）；node.schema 是表单定义时按字段提交。本工具只提交正文（text / b64）与节点类型 kind；节点 schema.contract.own 里的其它属性不由此工具提交。报错可能含字段级校验信息，可据此修正。",
         schema: || {
             serde_json::json!({
                 "type": "object",

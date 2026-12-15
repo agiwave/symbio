@@ -16,11 +16,9 @@
 //!    `contract` 只报**有哪几面**，绝不内联正文：children 是最热路径，
 //!    把最贵的字节放在这里会稀释模型对当前任务的注意力。
 
+use crate::limits::MAX_CHILDREN_ENTRIES;
 use serde_json::{json, Value};
 use symbio_plugin_api::{VdfsItem, VdfsNode};
-
-/// 单次最多回显的条目数
-pub(crate) const MAX_ENTRIES: usize = 2000;
 
 /// 条目**一行说明**的字符上限。
 ///
@@ -109,7 +107,7 @@ pub(crate) fn children_of(
             continue;
         }
         entries.push(entry_of(n));
-        if entries.len() >= MAX_ENTRIES {
+        if entries.len() >= MAX_CHILDREN_ENTRIES {
             break;
         }
     }
@@ -127,7 +125,7 @@ pub(crate) fn children_of(
         })
     });
 
-    let truncated = entries.len() >= MAX_ENTRIES;
+    let truncated = entries.len() >= MAX_CHILDREN_ENTRIES;
     let dirs = entries.iter().filter(|e| is_dir(e)).count();
     let files = entries.len() - dirs;
     let message = if entries.is_empty() {

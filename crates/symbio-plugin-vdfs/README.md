@@ -93,6 +93,18 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 `crates/symbio-platform/src/contract` 各动作模块的 `ACTION_KEY`；工具集完整性由 `tools/mod.rs` 的
 `tools_cover_all_ops` 测试锁死）——本 README 不抄那份会漂移的清单。
 
+## 机制阈值（单一 owner）
+
+三个数值口径各只有一个定义处，前端 / 工具 / 容器看到同一个答案：
+
+| 阈值 | 值 | 唯一 owner | 作用 |
+|---|---|---|---|
+| `LIST_SEARCH_MIN_ITEMS` | 8 | `symbio-providers/src/vdfs_answer.rs` | 条目数达到才置 `node.search`（实现方可用节点自报覆盖） |
+| `MAX_CHILDREN_ENTRIES` | 2000 | `src/limits.rs` | `vdfs_read` 的 `children` 面回显给模型的条目上限（超出即 `truncated=true`） |
+| `MAX_SEARCH_RESULTS` | 1000 | `src/limits.rs` | `vdfs_search` 单次匹配上限（`search_via` 截断，回执再复核一次） |
+
+物理层的读上限（10MB）与列目录上限（2000 项）是 `symbio-providers::disk` 的实现细节，不属于这三个投影口径。
+
 ## 模块分工
 
 <!-- list:vdfs-files owner -->
@@ -102,6 +114,7 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 | `protocols/` | 协议层：唯一分类入口 + Http / Vap / Local 三个实现 + Router；新增协议只改这里 |
 | `fs.rs` | `UnifiedFs`——薄门面：规范化入口与协议 Router，前端与工具共用 |
 | `actions.rs` | 动作实现：`vdfs.read` / `vdfs.write` / `vdfs.delete` 分发与 `edit` / `search` 组合（本插件被直接寻址时才由 `route` 用到） |
+| `limits.rs` | 机制阈值（`MAX_CHILDREN_ENTRIES` / `MAX_SEARCH_RESULTS`）的唯一 owner |
 | `physical`（别名） | 物理文件层已迁出：实现住 `symbio-providers/src/disk.rs`，容器与工具链共用 |
 | `tools/fs.rs` | `ToolFs`：工具链路的权限闸、审计与统一 FS 调用 |
 | `response.rs` | tree / edit / search 的组合响应与截断提示 |
@@ -110,6 +123,10 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 
 ## 关键不变量
 
+- **读回包收尾只有一份**：节点自述兜底、条目地址回填、`ext` / `title` 兜底、隐藏过滤、
+  检索阈值住在共享实现 `symbio_providers::finish_read_response`（条目地址规则
+  `vdfs_item_addr` 同处），直连路径与容器路径共用同一份——此前两处各写一份，容器侧
+  曾漏掉节点自述兜底。
 - **能力判据只认访问位**（`r`/`w`/`l`/`t`）；`is_dir` = `access.list`。
 - **变更投递不经本插件**：provider 回调由访问层接到事件总线
  （`actions::event_bus_sink`），少一跳、少一个长驻任务。

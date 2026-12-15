@@ -391,7 +391,11 @@ export const CONTRACT_BASELINE = 50
 // 112 → 111（kind 归位）：`NODE_KEY_SEG` 曾随「场景语义挂 attributes」一同出门面，
 // 但插件侧一律走 `VdfsNode::with_seg` / `::seg` 两个方法，常量本身在插件生产代码里
 // 零引用（HS-003：报不出消费方即空转条目）。键名留在内核 `node.rs` 一处，门面撤出。
-export const GRAMMAR_BASELINE = 111
+// 111 → 94（读回包收尾收拢 + 读数收平）：`vdfs_derive_ext` 的唯一插件消费方
+// （`actions.rs` 的条目回填）随收尾逻辑搬进共享实现 `symbio-providers::vdfs_answer`，
+// 扩展层插件生产代码零引用，按 HS-003 撤出门面（实测 95 → 94）；原基线 111 高于
+// 实测，一并按「基线跟着实测」收平。这是收窄，不是放宽。
+export const GRAMMAR_BASELINE = 94
 
 /**
  * 模块级转发的基线：**只许不涨**（）。

@@ -1,9 +1,16 @@
 //! LLM 工具的统一回执形状——**呈现层，不进契约层**。
 //!
-//! 五个工具的回包都是「成功标志 + 人读说明 + 机器字段」的固定形状；把字段与
+//! 各工具的回包都是「机器字段 + 人读说明」的固定形状；把字段与
 //! 文案收在本模块，工具表只负责调 [`ToolFs`] 与填结果，不再各自手拼 JSON 字符串。
+//!
+//! 失败一律走 `PluginError`（调用方拿到错误而不是成功形状），因此回执**不带**
+//! 恒为 `true` 的 `success` 死字段：成功即回执本身，失败即错误。
+//!
+//! `message` 只写一句摘要，**不重复机器字段里的数据**：`vdfs_search` 的结果只在
+//! `results` 里出现一次，`message` 只报数量与截断——同一信息两份会让回执 token
+//! 翻倍，模型也不会从第二份里多读到什么。
 
-use crate::actions::MAX_SEARCH_RESULTS;
+use crate::limits::MAX_SEARCH_RESULTS;
 use crate::response::VdfsSearchResult;
 use serde::Serialize;
 use serde_json::Value;
@@ -16,7 +23,6 @@ fn to_value<T: Serialize>(receipt: &T) -> Result<Value, PluginError> {
 /// `vdfs_delete` 回执
 #[derive(Debug, Serialize)]
 pub(crate) struct DeleteReceipt {
-    pub success: bool,
     pub path: String,
     pub message: String,
 }
@@ -24,7 +30,6 @@ pub(crate) struct DeleteReceipt {
 impl DeleteReceipt {
     pub fn new(path: &str) -> Self {
         Self {
-            success: true,
             path: path.to_string(),
             message: format!("已删除 {path}"),
         }
@@ -38,7 +43,6 @@ impl DeleteReceipt {
 /// `vdfs_write` 回执
 #[derive(Debug, Serialize)]
 pub(crate) struct WriteReceipt {
-    pub success: bool,
     pub path: String,
     pub created: bool,
     pub message: String,
@@ -54,7 +58,6 @@ impl WriteReceipt {
             format!("已覆盖文件 {path}")
         };
         Self {
-            success: true,
             path: path.to_string(),
             created,
             message,
@@ -69,7 +72,6 @@ impl WriteReceipt {
 /// `vdfs_edit` 回执
 #[derive(Debug, Serialize)]
 pub(crate) struct EditReceipt {
-    pub success: bool,
     pub path: String,
     pub replaced: usize,
     pub message: String,
@@ -83,7 +85,6 @@ impl EditReceipt {
             None => format!("已编辑 {path}: 替换了 {replaced} 处"),
         };
         Self {
-            success: true,
             path: path.to_string(),
             replaced,
             message,
@@ -95,7 +96,9 @@ impl EditReceipt {
     }
 }
 
-/// `vdfs_search` 回执：结果列表 + 总计 + 截断提示
+/// `vdfs_search` 回执：结果列表 + 截断标志 + 一句摘要。
+///
+/// 结果只在 `results` 里出现一次；`message` 只报数量与截断状态（见模块文档）。
 #[derive(Debug, Serialize)]
 pub(crate) struct SearchReceipt {
     pub results: Vec<String>,
@@ -107,25 +110,20 @@ impl SearchReceipt {
     pub fn from_result(data: VdfsSearchResult) -> Self {
         let mut results = data.results;
         let mut truncated = data.truncated;
+        // 防线：`search_via` 已按上限截断，这里再复核一次，防止别的调用方交来更长清单。
         if results.len() > MAX_SEARCH_RESULTS {
             truncated = true;
             results.truncate(MAX_SEARCH_RESULTS);
         }
         results.sort();
-
-        let message = if results.is_empty() {
+        let count = results.len();
+        let message = if count == 0 {
             "未找到匹配的文件。".to_string()
+        } else if truncated {
+            format!("结果已截断：仅显示前 {count} 个匹配")
         } else {
-            let mut msg = results.join("\n");
-            if truncated {
-                msg.push_str(&format!(
-                    "\n\n[结果已截断：显示前 {MAX_SEARCH_RESULTS} 个匹配]"
-                ));
-            }
-            msg.push_str(&format!("\n\n总计: {} 个文件", results.len()));
-            msg
+            format!("匹配 {count} 个")
         };
-
         Self {
             results,
             truncated,
@@ -172,3 +170,7 @@ impl ReadReceipt {
         to_value(&self)
     }
 }
+
+#[cfg(test)]
+#[path = "receipt.test.rs"]
+mod tests;

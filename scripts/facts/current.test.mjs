@@ -103,8 +103,16 @@ test('providerSymbols：pub use 的别名取 as 后的出口名', () => {
         id_of as vdfs_id_of, DirVdfs,
       };
       pub use symbio_provider_collectors::{new_registry, FactsOf};
+      pub use vdfs_answer::{finish_read_response, vdfs_item_addr};
     `),
-    ['DirVdfs', 'FactsOf', 'new_registry', 'vdfs_id_of'],
+    [
+      'DirVdfs',
+      'FactsOf',
+      'finish_read_response',
+      'new_registry',
+      'vdfs_id_of',
+      'vdfs_item_addr',
+    ],
   )
 })
 

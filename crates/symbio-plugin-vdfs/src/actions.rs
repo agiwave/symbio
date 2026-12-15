@@ -40,7 +40,8 @@
 //! 而非报错——「系统没有资源」与「资源为空」表现一致，前端与 LLM 都不必特判；
 //! 物理层与它无关，照常可用。
 
-pub use super::fs::{normalize_addr, UnifiedFs, VAP_ADDR_ROOT};
+pub use super::fs::{normalize_addr, UnifiedFs};
+use super::limits::MAX_SEARCH_RESULTS;
 use super::response::{VdfsEditResponse, VdfsSearchResult};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -50,11 +51,11 @@ use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    action::Outcome, payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, vdfs_list_items,
-    ActionRequest, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginPayload, CAPABILITY_VISITOR,
+    action::Outcome, payload_as, plugin_error_as_vdfs, respond, vdfs_list_items, ActionRequest,
+    Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginPayload, CAPABILITY_VISITOR,
 };
-use symbio_plugin_api::{VdfsAccess, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult};
+use symbio_plugin_api::{VdfsContent, VdfsError, VdfsItem, VdfsResult};
 
 // 变更事件的 `kind` 不自持：取自词表的家 `symbio_plugin_api::event_bus::EVENT_BUS_KIND_VDFS`
 // （前端 `subscribe({ kind: 'vdfs' })`，见 004-PROTOCOLS.md §事件总线频道）。
@@ -83,64 +84,10 @@ pub async fn resolve_fs(
 }
 
 // ==================== 地址回填（兜底） ====================
-
-/// 子节点地址（`base` = 父目录地址）。
-///
-/// 地址是**展示口径**的：`base` 为空即工作目录根，子节点直接是裸名字
-/// （`README.md`）；虚拟根下则是 `<根>/<名字>`。两条链路同一形态——
-/// 父地址从请求里来，因此这里不需要知道根叫什么。
-///
-/// **父地址的绝对锚点原样带走**：`/docs` 的子项还是 `/` 打头的地址，不会退化成
-/// 工作目录相对的写法（拼接规则全项目只有一份，见 core 的 `join_addr`）。
-fn child_path(base: &str, name: &str) -> String {
-    symbio_plugin_api::join_addr(base, name)
-}
-
-/// 条目在**本次读取**里的地址。
-///
-/// 实现方没填就按 `<父地址>/<name>` 推导——[`VdfsNode::name`] 就是父节点内的
-/// 路径段，所以这条推导总是成立；实现方填了（地址不在本目录下，如设置页条目
-/// 指向插件自己的配置文档）就用它填的。这条规则在**一处**实现，children 回填与
-/// search 条目共用——各写一份必然各漏一份。
-fn item_addr(base: &str, item: &VdfsItem) -> String {
-    if item.path.is_empty() {
-        child_path(base, &item.node.name)
-    } else {
-        item.path.clone()
-    }
-}
-
-/// 兜底回填：条目地址按 [`item_addr`] 补，节点上的 `ext` / `title` 按 `name` 补。
-///
-/// 门面与虚拟层根本身已回填，这里是**协议通用兜底**——任何实现方都可以
-/// 只填 `name` 与 `access`，其余由访问层补全。
-fn fill_paths(base: &str, items: &mut [VdfsItem]) {
-    for it in items.iter_mut() {
-        it.path = item_addr(base, it);
-        if it.node.ext.is_none() {
-            it.node.ext = vdfs_derive_ext(&it.node.name);
-        }
-        if it.node.title.is_empty() {
-            it.node.title = it.node.name.clone();
-        }
-    }
-}
-
-/// 目录自身节点的兜底（实现方未应答 stat 时）
-/// 地址末段作为节点名（两个根都没有名字，都印成 `.`——根名是方案前缀，末段
-/// 切出来是空串，不能拿它当名字）。
-fn name_from_addr(addr: &str) -> String {
-    if addr.is_empty() || addr == VAP_ADDR_ROOT {
-        ".".to_string()
-    } else {
-        addr.rsplit('/').next().unwrap_or(addr).to_string()
-    }
-}
-
-fn dir_self(addr: &str) -> VdfsNode {
-    let name = name_from_addr(addr);
-    VdfsNode::dir(name.clone(), name, VdfsAccess::dir(true, true))
-}
+//
+// 收尾口径（节点自述兜底、条目地址、`ext` / `title`、隐藏过滤、检索阈值）与容器
+// 路径共用同一份实现：`symbio_providers::finish_read_response` / `vdfs_item_addr`。
+// 本文件不再留第二份——两份必然各漏一份。
 
 // ==================== 详情动作归属 ====================
 //
@@ -176,21 +123,13 @@ pub async fn handle(
     }
 }
 
-/// 列表检索入口的**机制阀值**：条目数达到它才认为「这份清单值得检索」。
-///
-/// 为什么需要它（而不是「有内容就给搜索框」）：一屏能摆下的卡片就十来张，
-/// 少于这个量时用户一眼看完，搜索框不但帮不上忙，还会被读成「可以搜库」——
-/// 而它实际只筛当前这页已加载的条目（见 `packages/ui/docs/111-INTERACTION.md` 的
-/// 「刻意不做」）。
-///
-/// 阀值住在服务端（而不是各前端），因此网页端 / 桌面端 / CLI 看到的是同一个答案；
-/// 实现方若不同意，用自己的声明覆盖（[`VdfsNode::search`]）。
-const LIST_SEARCH_MIN_ITEMS: usize = 8;
+// 检索入口阈值（`LIST_SEARCH_MIN_ITEMS`）与收尾逻辑住在共享实现
+// `symbio_providers::finish_read_response`——直连路径与容器路径共用一份。
 
 /// `vdfs.read` —— **一次调用给齐三面**（自述 / 子项 / 正文）。
 ///
 /// 三个旧动作（`list` / `stat` / `read`）在这里合成一个：实现方按契约的
-/// `wants` 规则决定填哪几面，访问层只做它独有的收尾（见 [`finish_read`]）。
+/// `wants` 规则决定填哪几面，访问层只做它独有的收尾（统一收尾函数）。
 /// 回包形状是**唯一**的：`vdfs_read::Response`。
 async fn read(
     fs: &UnifiedFs,
@@ -198,49 +137,15 @@ async fn read(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     let addr = normalize_addr(addr)?;
+    let with_hidden = ctx
+        .payload::<vdfs_read::Request>()
+        .map(|r| r.with_hidden)
+        .unwrap_or(false);
     let mut r = payload_as::<vdfs_read::Response>(
         fs.call(&addr, ctx).await.map_err(plugin_error_as_vdfs)?,
     )?;
-    finish_read(&addr, &mut r);
+    symbio_providers::finish_read_response(&addr, &mut r, with_hidden);
     respond(&r)
-}
-
-/// 收尾：自述兜底、地址回填、检索入口声明。
-///
-/// 这些收尾**只在这里做一份**——实现方不知道自己的挂载点，也不该各自决定
-/// 「多少条目才给搜索框」。
-fn finish_read(addr: &str, r: &mut vdfs_read::Response) {
-    // 自述兜底分两种，别混成一种：
-    //
-    // - 实现方**根本没答自述**（空节点：无 kind、无访问位）——按目录形态补一个。
-    //   这不是「猜」：能列出子项的东西就是一个目录。
-    // - 实现方答了自述，只是**名字留空**——它不知道自己被挂在哪（挂载名由使用方
-    //   决定）。只按地址末段回填 `name`，**不换节点**：标题、访问位、定义都是
-    //   属主的话，换掉就等于拿机制的口径盖掉实现方的回答。
-    if r.node.name.is_empty() {
-        if r.node.kind.is_empty() && r.node.access == VdfsAccess::NONE {
-            r.node = dir_self(addr);
-        } else {
-            r.node.name = name_from_addr(addr);
-        }
-    }
-    if r.path.is_empty() {
-        r.path = addr.to_string();
-    }
-    if r.node.title.is_empty() {
-        r.node.title = r.node.name.clone();
-    }
-    if r.node.ext.is_none() {
-        r.node.ext = vdfs_derive_ext(&r.node.name);
-    }
-    if let Some(ch) = r.children.as_mut() {
-        fill_paths(addr, &mut ch.items);
-        r.node.search = Some(
-            r.node
-                .search
-                .unwrap_or(ch.items.len() >= LIST_SEARCH_MIN_ITEMS),
-        );
-    }
 }
 
 async fn write(
@@ -400,9 +305,7 @@ pub(crate) async fn edit_via(
     })
 }
 
-/// 单次搜索返回上限
-pub(crate) const MAX_SEARCH_RESULTS: usize = 1000;
-
+/// 单次搜索返回上限（唯一 owner 在 `limits`，`receipt` 的复核截断共用同一数值）。
 /// 对 `dir` 发一次 list 子调用（发现开关关：导航口径，隐藏条目不出现）。
 async fn list_children(
     fs: &UnifiedFs,
@@ -468,7 +371,7 @@ pub(crate) async fn search_via(
         // 子地址 = 父目录 + 子名（父段的绝对锚点随之带走）；
         // 实现方显式给了地址的条目（如设置页条目指向别的挂载点）用它给的那个。
         for child in children {
-            let child_addr = item_addr(&dir, &child);
+            let child_addr = symbio_providers::vdfs_item_addr(&dir, &child);
             // 匹配用「相对 base 的地址」，收集用完整地址
             let rel = child_addr
                 .strip_prefix(base_dir.as_str())
