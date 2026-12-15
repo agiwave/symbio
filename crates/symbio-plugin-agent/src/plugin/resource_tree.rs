@@ -51,6 +51,24 @@ use symbio_plugin_api::{
 /// 段标题（提示词里那一段的第一行）。
 const TREE_TITLE: &str = "系统内部资源树";
 
+/// 读法约定：紧随标题之后的一小段，教智能体怎么读这棵树。
+///
+/// 为什么需要它：只给裸地址 + 标题时，智能体只能从取值分布**反推** `access` 位含义、
+/// 分不清 `kind`/`type`、把 `description` 当成统一的能力说明（实际是动态摘要），
+/// 并误以为「目录 access 只有 l 却带 new_type/delete」是自相矛盾。这些困惑都源于
+/// 同一件事——树的**读法**此前只写在设计文档里，没随这棵树一起进上下文。这里用
+/// 四行把它讲清：读的是哪棵树，就该带上这棵树的读法。
+///
+/// 每轮都注入，故只有协议判据、没有案例：一个字段一个含义，能力只认 access；
+/// 单个节点的动作看它自己的 `schema.actions` / `new_type`，契约三面的完整读法在
+/// `vdfs_read` 工具描述里。
+const TREE_READING_GUIDE: &str = "\
+读法：access 是能力位——r 读正文 / w 写 / l 列子项 / t 可沿 children 逐层递归（不是一次取全树），只管本节点；\
+能力看 access 与 schema.actions/new_type，有 l 位就有 children（kind 只是形态词）。\
+description 是一行预览、meta_tags/status 是展示标签，都不代表能力；\
+schema.contract 是数据契约（own/children/body；{$ref:地址} 指向另一次 vdfs_read，\
+目标可能不在清单里）。";
+
 /// 每个目录最多列几条：一层目录的条目数有限，超出的用 `…` 点名「还有更多」。
 ///
 /// 不设成「不限」是因为这一段每轮都进上下文——一个目录里几百条时，
@@ -118,6 +136,8 @@ pub(crate) fn render_resource_tree(root: &str, tree: &[ResourceDir]) -> String {
         return String::new();
     }
     let mut out = String::from(TREE_TITLE);
+    out.push('\n');
+    out.push_str(TREE_READING_GUIDE);
     out.push('\n');
     out.push_str(root);
     for dir in tree {

@@ -120,6 +120,15 @@ fn agent_node_carries_renderer_ext_and_presentation() {
 
     let busy = agent_node(&AgentSummary::of(&s), &AgentRuntime::working());
     assert_eq!(busy.status, VDFS_STATUS_WORKING);
+
+    // 正文契约里讲清 seq 的两种来源：在途号只是排序锚点，不是异常数据。
+    let contract = idle.schema_contract().expect("智能体节点自带正文契约");
+    let body = contract["body"]["description"].as_str().unwrap_or_default();
+    assert!(body.contains("1<<50"), "契约要点名在途号段：{body}");
+    assert!(
+        body.contains("落库后换成存储号"),
+        "契约要说明在途号的去向：{body}"
+    );
 }
 
 /// 智能体运行态投影：**三个状态**（运行中 / 空闲 / 失败），不是「状态 + `last_failed` 布尔」。

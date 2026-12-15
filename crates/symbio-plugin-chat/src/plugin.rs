@@ -1481,9 +1481,15 @@ async fn stat_file(root: &Path, rest: &[&str]) -> VdfsResult<VdfsNode> {
         }
     }
     let path = root.join(rest.join("/"));
-    let metadata = tokio::fs::metadata(&path)
-        .await
-        .map_err(|e| VdfsError::not_found(format!("扩展路径不存在：{e}")))?;
+    let metadata = match tokio::fs::metadata(&path).await {
+        Ok(metadata) => metadata,
+        // 未落盘是常态（懒创建资源：首次写入才有文件），不是故障——给一句业务
+        // 语义，别把底层 OS 原文（os error 3）漏给读者。
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(VdfsError::not_found(format!("{} 尚未创建", rest.join("/"))));
+        }
+        Err(e) => return Err(VdfsError::internal(format!("读取扩展路径失败：{e}"))),
+    };
     let name = rest.last().copied().unwrap_or_default();
     if name.ends_with(".stream") {
         Ok(stream_file_node(name))

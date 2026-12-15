@@ -56,6 +56,32 @@ fn empty_tree_renders_empty_string() {
     assert_eq!(render_resource_tree(ROOT, &[]), "");
 }
 
+/// 读法约定必须覆盖智能体最容易困惑的四个判据：access 位定义（此前只能反推）、
+/// 协议判据集中一处：能力位、children 判据、展示字段非能力、契约与 $ref。
+/// 少一条就会重新产生「access 无定义 / kind=file 却有 children / 描述当能力」这类困惑。
+#[test]
+fn reading_guide_covers_the_confusing_conventions() {
+    let g = TREE_READING_GUIDE;
+    for (key, mark) in [
+        ("access 是能力位", "access 位定义"),
+        ("r 读正文", "access 位定义"),
+        ("w 写", "access 位定义"),
+        ("l 列子项", "access 位定义"),
+        ("t 可沿 children 逐层递归", "access 位定义"),
+        ("只管本节点", "父与子的位独立"),
+        ("能力看 access", "能力判据"),
+        ("有 l 位就有 children", "children 判据"),
+        ("kind 只是形态词", "kind/type 是词面"),
+        ("description 是一行预览", "description 语义"),
+        ("meta_tags/status 是展示标签", "展示字段不是能力"),
+        ("schema.contract", "契约"),
+        ("{$ref:地址}", "$ref 读法"),
+        ("目标可能不在清单里", "hidden 文档节点"),
+    ] {
+        assert!(g.contains(key), "读法约定缺少「{mark}」判据：{key}");
+    }
+}
+
 /// 两层排版：标题行 + 根 + 各目录（带标签）+ 目录里的条目。
 #[test]
 fn two_level_layout_with_labels() {
@@ -71,7 +97,7 @@ fn two_level_layout_with_labels() {
     assert_eq!(
         out,
         format!(
-            "系统内部资源树\n{ROOT}\n|-- {ROOT}agent -- 智能体列表\n|--   {ROOT}agent/abc -- 助手甲\n|-- {ROOT}model -- 模型列表\n|--   {ROOT}model/ghi -- 模型子"
+            "系统内部资源树\n{TREE_READING_GUIDE}\n{ROOT}\n|-- {ROOT}agent -- 智能体列表\n|--   {ROOT}agent/abc -- 助手甲\n|-- {ROOT}model -- 模型列表\n|--   {ROOT}model/ghi -- 模型子"
         ),
         "两层排版必须逐行逐字一致：这是智能体读到的形状"
     );
@@ -88,7 +114,9 @@ fn label_equal_to_name_is_omitted() {
     let out = render_resource_tree(ROOT, &tree);
     assert_eq!(
         out,
-        format!("系统内部资源树\n{ROOT}\n|-- {ROOT}agent\n|--   {ROOT}agent/abc")
+        format!(
+            "系统内部资源树\n{TREE_READING_GUIDE}\n{ROOT}\n|-- {ROOT}agent\n|--   {ROOT}agent/abc"
+        )
     );
 }
 
@@ -166,6 +194,6 @@ fn empty_directory_still_appears() {
     let out = render_resource_tree(ROOT, &[resource_dir("skill", "技能列表", vec![])]);
     assert_eq!(
         out,
-        format!("系统内部资源树\n{ROOT}\n|-- {ROOT}skill -- 技能列表")
+        format!("系统内部资源树\n{TREE_READING_GUIDE}\n{ROOT}\n|-- {ROOT}skill -- 技能列表")
     );
 }

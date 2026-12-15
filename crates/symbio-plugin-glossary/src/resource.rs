@@ -99,7 +99,7 @@ fn schema_contract() -> Value {
         "body": {
             "type": "string",
             "contentMediaType": "application/json",
-            "description": "JSON 文本：{\"term\":\"...\",\"definition\":\"...\"}。同一术语用同样释义重复写入会被拒绝；换释义可覆盖。"
+            "description": "提交模板（示例值不是已存术语）：{\"term\":\"...\",\"definition\":\"...\"}。vdfs_write 有副作用、不回显已存词；同释义重复写入被拒。"
         }
     })
 }

@@ -508,7 +508,10 @@ fn redact_manifest(value: &mut Value) -> VdfsResult<()> {
     let map = value
         .as_object_mut()
         .ok_or_else(|| VdfsError::internal("Provider 读取投影失败：清单必须是对象".to_string()))?;
-    map.insert("api_key".to_string(), Value::Null);
+    // 密钥不回显：直接**不出现这个键**，而不是回一个 null。null 会让读者猜
+    // 「没设置 / 设了但不给看 / 字段值为空」三种含义；键缺失只有一种读法。
+    // 写回时 `merge_manifest` 把缺键当留空，原有密钥照旧保留。
+    map.remove("api_key");
     if let Some(api_base) = map.get("api_base").and_then(Value::as_str) {
         let projected = redacted_api_base(api_base);
         map.insert("api_base".to_string(), Value::String(projected));

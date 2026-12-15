@@ -76,6 +76,8 @@ impl Member {
     pub fn project(&mut self, room_adr: &str) {
         let key = member_key(&self.principal.principal_adr);
         self.adr = format!("{room_adr}/members/{key}");
+        // 两类成员都有进度资源（人成员要靠它记读到哪条）：地址恒定，
+        // 文件在首次写入时才落盘——和 VDFS 其它资源一样是懒创建，不是悬空引用。
         self.work_ref = format!("{room_adr}/participant_data/{key}/work.stream");
         self.state_ref = format!(
             "{room_adr}/participant_data/{key}/{}",

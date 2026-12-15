@@ -473,9 +473,11 @@ async fn required_entry_adds_required_meta_tag() {
     assert_eq!(node.status, VDFS_STATUS_NONE);
 }
 
-/// 装配失败补充原因而不替换用途说明；没有说明时只呈现原因。
+/// description 只承载插件自己的用途说明，**不拼失败原因**：装配失败状态统一由
+/// `meta_tags` 的「装配失败」标签承载（具体原因在正文 `plugin_mount_error`，另测）。
+/// 此前在这里拼 reason 是第三份文案，且拼接并不统一（subagent 等条目就漏了）。
 #[tokio::test]
-async fn failed_entry_preserves_description_and_appends_reason() {
+async fn failed_entry_keeps_description_clean_and_tags_the_failure() {
     let described = PluginEntry {
         description: Some("协助规划与执行".to_string()),
         ..failed_entry("gamma", "工厂未注册")
@@ -486,14 +488,19 @@ async fn failed_entry_preserves_description_and_appends_reason() {
     ]));
     let p = plugin_with(fake);
 
-    assert_eq!(
-        stat(&p, &vctx(), "gamma").await.description.as_deref(),
-        Some("协助规划与执行；装配失败：工厂未注册")
+    // 有用途说明：description 原样保留，不含失败原因。
+    let gamma = stat(&p, &vctx(), "gamma").await;
+    assert_eq!(gamma.description.as_deref(), Some("协助规划与执行"));
+    assert!(
+        meta_tags_of(&gamma).contains(&"装配失败"),
+        "失败状态由 meta_tags 承载：{:?}",
+        meta_tags_of(&gamma)
     );
-    assert_eq!(
-        stat(&p, &vctx(), "delta").await.description.as_deref(),
-        Some("装配失败：构造时 panic")
-    );
+
+    // 无用途说明：description 为空（不再是「装配失败：原因」），标签仍在。
+    let delta = stat(&p, &vctx(), "delta").await;
+    assert_eq!(delta.description, None);
+    assert!(meta_tags_of(&delta).contains(&"装配失败"));
 }
 
 /// 重复的最终标题用目录实例名消歧，provider 工厂 id 不抢占可见标签；单选 stat 不猜全局重复。

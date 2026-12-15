@@ -364,7 +364,8 @@ fn profile_node() -> VdfsNode {
     let mut node = VdfsNode::file("me", "个人资料", VdfsAccess::READ_WRITE)
         .with_ext("form")
         .undeletable();
-    node.description = Some("群聊中显示的名称与介绍".to_string());
+    // 头像归 me/avatar 独占：一句归属说明即可，不展开读写面差异。
+    node.description = Some("群聊中显示的名称与介绍；头像走 me/avatar".to_string());
     node.schema = serde_json::to_value(profile_definition()).ok();
     node
 }
@@ -377,6 +378,15 @@ fn profile_definition() -> DetailDefinition {
             DetailField {
                 widget: "textarea".into(),
                 ..DetailField::text("bio", "介绍", "一句话介绍你自己")
+            },
+            // 正文有这一格，表单就以只读形态展示它：一个字段一处声明，
+            // 不再出现「正文有、表单无」的错位；写入仍由 me/avatar 独占。
+            DetailField {
+                key: "avatar_ext".into(),
+                label: "头像格式".into(),
+                widget: "static".into(),
+                description: Some("头像格式由 me/avatar 写入，此处只读".into()),
+                ..Default::default()
             },
         ],
     )

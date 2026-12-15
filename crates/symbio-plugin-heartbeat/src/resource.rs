@@ -45,16 +45,36 @@ pub(crate) fn config_adr() -> String {
     )
 }
 
+/// 读写同名字段：`enabled` 是契约主字段（读面就返回它），写面再给 `action`
+/// 只是保留旧写法。两者同给时 action 优先，避免既有调用漂移。
+fn action_of_payload(payload: &Value) -> String {
+    payload
+        .get("action")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| {
+            payload
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .map(|on| if on { "set" } else { "cancel" }.to_string())
+        })
+        .unwrap_or_else(|| "set".to_string())
+}
+
 fn schema_contract() -> Value {
     json!({
         "own": {
             "type": "object",
             "description": "心跳配置资源：写入 JSON 对象设置当前智能体的心跳任务",
             "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "与读面同名字段：true=启用并更新参数，false=停用（配置保留，可再次启用）"
+                },
                 "action": {
                     "type": "string",
                     "enum": ["set", "cancel"],
-                    "description": "set=启用并更新参数（缺省）；cancel=停用（配置保留，可再次 set 启用）"
+                    "description": "旧写法，与 enabled 同义；两者都给时以 action 为准"
                 },
                 "interval_seconds": {
                     "type": "integer",
@@ -73,7 +93,7 @@ fn schema_contract() -> Value {
         "body": {
             "type": "string",
             "contentMediaType": "application/json",
-            "description": "当前心跳配置 JSON：{\"enabled\":bool,\"interval_seconds\":整数,\"prompt\":\"...\",\"include_history\":bool}；写入示例 {\"action\":\"set\",\"interval_seconds\":1800,\"prompt\":\"检查任务清单并继续推进待办事项\"}。"
+            "description": "当前心跳配置 JSON：{\"enabled\":bool,\"interval_seconds\":整数,\"prompt\":\"...\",\"include_history\":bool}。原样写回即可；enabled=false 表示停用，配置仍保留。"
         }
     })
 }
@@ -241,11 +261,8 @@ impl HeartbeatPlugin {
                     .await
                     .map_err(internal_vdfs)?;
                 let mut hb = HeartbeatConfig::from_metadata(&metadata);
-                let action = payload
-                    .get("action")
-                    .and_then(Value::as_str)
-                    .unwrap_or("set");
-                match action {
+                let action = action_of_payload(&payload);
+                match action.as_str() {
                     "set" => {
                         if let Some(v) = payload.get("interval_seconds").and_then(Value::as_u64) {
                             if v < MIN_INTERVAL_SECS {

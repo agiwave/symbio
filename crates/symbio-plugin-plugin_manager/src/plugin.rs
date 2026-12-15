@@ -224,7 +224,8 @@ fn assembly_label(entry: &PluginEntry) -> &'static str {
 /// 删除」由动作的条件表达（见 [`management_actions`]），不靠把节点降成只读。
 ///
 /// **显式声明无状态**（[`VDFS_STATUS_NONE`]）：插件条目没有「运行中 / 就绪」这种会变化
-/// 的运行时状态——启用 / 停用是装配位，不是运行态；装配失败的原因随节点描述呈现。
+/// 的运行时状态——启用 / 停用是装配位，不是运行态；装配失败状态由 `meta_tags` 标签与
+/// 正文 `plugin_mount_error` 字段承载（不进 description）。
 /// 不清掉节点 `status` 的缺省（`active`）就会在列表每一项上画一个绿点，那是凭空造出来的
 /// 信息（见 `docs/003-design/010-ADR前端页面规范.md` §4.2）。启用 / 停用的判定仍在
 /// 动作的条件里（见 `read` 的投影键），不依赖状态点。
@@ -276,14 +277,11 @@ fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
         .as_ref()
         .and_then(|c| c.node.description.clone())
         .or_else(|| entry.description.clone());
-    n.description = match &entry.mount_error {
-        Some(reason) => Some(match description.filter(|d| !d.trim().is_empty()) {
-            // 失败原因补充用途说明，不能把插件自己的用户语义顶掉。
-            Some(description) => format!("{description}；装配失败：{reason}"),
-            None => format!("装配失败：{reason}"),
-        }),
-        None => description,
-    };
+    // description 只承载插件自己的用途说明，**不拼失败原因**：装配失败状态已由
+    // `meta_tags` 的「装配失败」标签（机器可读、对所有条目统一构造）与正文的
+    // `plugin_mount_error` 字段（具体原因）承载。此前在这里再拼一遍 reason 是第三份
+    // 文案，且拼接并不统一（subagent 等条目就漏了）——靠 description 拼状态本就脆弱。
+    n.description = description;
     // 条目**显式无状态**：启用 / 停用是装配位、不是运行态，装配失败原因随描述呈现，
     // 没有「运行中 / 就绪」这种会变化的量可画。留着缺省的 `active` 会在每一项上画
     // 一个绿点——那是凭空造出来的信息（规范 §4.2）。装配态仍由 read 的投影键与

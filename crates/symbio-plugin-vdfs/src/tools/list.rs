@@ -8,9 +8,10 @@
 //! 三条判据都来自实跑观察，不是设想：
 //! 1. **目录在前**——provider 的 list 已按「目录优先、名升序」排好，这里再排一次，
 //!    因为合并后 children 来自不同 provider 的实现，不能指望排序口径一致。
-//! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测智能体
-//!    cli1a175d1ea440：输出 28 条，模型只复述了它读到的前 17 条，然后宣布剩下的
-//!    「是第二层」。条数写在回执上它就知道自己该说几个。
+//! 2. **回执只在讲数组讲不出的事时说话**——空目录报「空」；截断报总数（实测智能体
+//!    cli1a175d1ea440：输出 28 条，模型只复述了前 17 条，然后宣布剩下的「是第二层」，
+//!    条数写在回执上它就知道自己该说几个）。未截断的非空目录**不报计数**——那是数组
+//!    的机械复述，信息量为零，省略它把上下文留给真正的数据。
 //! 3. **一行说明、能力与契约面名**——`description` 压成一行并截断（发现线索，不是文档），
 //!    `access` 给能力位（`r`/`w`/`l`/`t`，模型据此决定能改哪些项，不必盲试），
 //!    `contract` 只报**有哪几面**，绝不内联正文：children 是最热路径，
@@ -50,6 +51,13 @@ pub(crate) fn entry_of(n: &VdfsNode) -> Value {
     }
     if !n.deletable {
         entry["deletable"] = json!(false);
+    }
+    // 状态标签是机器字段，不塞进 description：装配失败 / 已停用这类判断此前只能
+    // 从一句中文里读出来，不同节点的措辞还不一致。给了字段，消费者就按值判断。
+    if let Some(tags) = n.attributes.get("meta_tags").filter(|v| v.is_array()) {
+        if !tags.as_array().is_some_and(Vec::is_empty) {
+            entry["meta_tags"] = tags.clone();
+        }
     }
     // 一行说明：模型列一次目录就知道每一项是干什么的，不必逐项再读。
     if let Some(desc) = n
@@ -126,15 +134,23 @@ pub(crate) fn children_of(
     });
 
     let truncated = entries.len() >= MAX_CHILDREN_ENTRIES;
-    let dirs = entries.iter().filter(|e| is_dir(e)).count();
-    let files = entries.len() - dirs;
+    // 回执只在 children 面**讲 children 数组讲不出来的事**：
+    // - 空目录：一句说明，否则读者分不清「空」还是「漏读」；
+    // - 截断（条目达上限）：报总数，弱模型据此知道「还有多少没列出来」，不会把
+    //   已列条目误当成全部（实测 cli1a175d1ea440：28 条只复述前 17 条）。
+    // 未截断的非空目录**不报计数**——那是数组的机械复述，信息量为零，省略它把
+    // 上下文留给真正的数据。LLM 工具不传窗口参数，故本层截断是唯一截断来源。
     let message = if entries.is_empty() {
         format!("目录 '{shown}' 为空或无可列举条目。")
-    } else {
+    } else if truncated {
+        let dirs = entries.iter().filter(|e| is_dir(e)).count();
+        let files = entries.len() - dirs;
         format!(
-            "已列举 {} 个条目（{dirs} 个目录 + {files} 个文件），全部在第一层。",
+            "条目已达上限，仅列前 {} 个（{dirs} 个目录 + {files} 个文件），还有更多。",
             entries.len()
         )
+    } else {
+        String::new()
     };
     (entries, truncated, message)
 }

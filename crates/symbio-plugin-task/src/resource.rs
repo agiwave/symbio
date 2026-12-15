@@ -94,7 +94,7 @@ fn schema_contract() -> Value {
         "body": {
             "type": "string",
             "contentMediaType": "application/json",
-            "description": "JSON 文本：{\"todos\":[{\"content\":\"...\",\"status\":\"pending\"}]}。"
+            "description": "提交模板（示例任务不是已存清单）：{\"todos\":[{\"content\":\"...\",\"status\":\"pending\"}]}。vdfs_write 整篇覆盖提交给调度，不回显已存任务。"
         }
     })
 }

@@ -907,7 +907,10 @@ async fn read_redacts_api_key_without_touching_storage() {
     )
     .unwrap();
     let projected: Value = serde_json::from_str(content.as_text().unwrap()).unwrap();
-    assert_eq!(projected["api_key"], Value::Null);
+    assert!(
+        projected.get("api_key").is_none(),
+        "密钥不回显：键直接缺失，不回 null 造成三义：{projected}"
+    );
     assert_eq!(projected["api_base"], json!("https://example.com/v1"));
     assert_eq!(projected["future_extension"], json!({ "keep": true }));
     assert_eq!(

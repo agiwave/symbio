@@ -106,10 +106,15 @@ fn constraint_field_is_a_generic_rule_table() {
         "shell_expansion",
         "mcp_tool",
         "mcp_argument",
-        "agent",
-        "agent",
+        "principal_adr",
+        "child_agent_adr",
     ] {
         assert!(kinds.contains(&kind), "规则表缺少 {kind} 候选");
+    }
+    // 候选值 = 事实种类：一个值只能有一个选项，重复的 value 会让两行永远只落同一格。
+    let mut seen = std::collections::HashSet::new();
+    for kind in &kinds {
+        assert!(seen.insert(*kind), "规则表候选值重复：{kind}");
     }
     // 列只有通用控件词，不含任何沙箱/工具业务词（架构红线）。
     for c in &rules.columns {

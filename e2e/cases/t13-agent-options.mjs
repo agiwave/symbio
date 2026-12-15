@@ -188,10 +188,12 @@ export default defineCase(
       const wm = findItem(afterWrite, '覆盖写入后').metadata ?? {};
       assertEq(wm.sandbox_adr, 'vap://sandbox/unattended', '写入的沙箱地址应回读得到');
 
-      // ⑥ `stat` 不带定义（热路径设计），但带 `metadata`（值随节点）
+      // ⑥ `stat` 不带**选项定义**（热路径设计），但带 `metadata`（值随节点）。
+      // 节点自描述契约可以挂在 schema.contract 上——它不是全项目收集出来的选项定义，
+      // 而是这一份资源自己的数据契约，LLM 读节点时必须能看见。
       const stat = dataOf(await cli.actionInvoke(agentPath, 'vdfs.read', { parts: ['node'] }), 'vdfs/stat').node;
       assert(
-        stat.schema == null,
+        stat.schema?.sections == null,
         '`stat` 不应携带选项定义（定义只挂 list 与 new_type 两处；stat 是热路径，不跑全项目收集）',
       );
       assertEq(stat.metadata?.sandbox_adr, 'vap://sandbox/unattended', '`stat` 应带回当前值（值随节点下发）');

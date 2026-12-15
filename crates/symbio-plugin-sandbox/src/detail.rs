@@ -107,8 +107,11 @@ fn rule_table_field() -> DetailField {
         ("url", "URL"),
         ("mcp_tool", "MCP 工具"),
         ("mcp_argument", "MCP 参数"),
-        ("agent", "子智能体"),
-        ("agent", "智能体"),
+        // 与 `agent_run` 实际发出的两类事实同名同义（见 tools/subagent.rs）：
+        // 早先这里写成两个 value 都是 `agent` 的选项，选项看似两种、落库却是同一个
+        // 键，规则永远命中不了。规则表的候选值就是事实种类，不是给人看的两行文案。
+        ("principal_adr", "委托方智能体"),
+        ("child_agent_adr", "被委托的智能体"),
     ];
     let kind_opts: Vec<DetailOption> = kinds
         .iter()

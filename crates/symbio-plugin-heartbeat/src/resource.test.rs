@@ -28,9 +28,26 @@ fn config_node_carries_contract_and_read_write_access() {
         "心跳配置不可删除：节点要关掉机制默认的删除入口"
     );
     let contract = node.schema_contract().expect("自描述契约");
+    assert_eq!(
+        contract["own"]["properties"]["enabled"]["type"],
+        json!("boolean")
+    );
     assert!(contract["own"]["properties"]["action"]["enum"]
         .as_array()
         .is_some_and(|a| a.contains(&json!("set")) && a.contains(&json!("cancel"))));
+}
+
+#[test]
+fn write_takes_the_same_field_it_reads() {
+    // 读面给 enabled，写面就收 enabled——不需要先翻译到 action 再写回。
+    assert_eq!(action_of_payload(&json!({"enabled": true})), "set");
+    assert_eq!(action_of_payload(&json!({"enabled": false})), "cancel");
+    assert_eq!(action_of_payload(&json!({})), "set");
+    assert_eq!(
+        action_of_payload(&json!({"enabled": false, "action": "set"})),
+        "set",
+        "旧写法优先，既有的 action 调用不漂移"
+    );
 }
 
 #[test]

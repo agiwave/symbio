@@ -1129,6 +1129,40 @@ async fn member_progress_only_moves_forward() {
     );
 }
 
+/// 未落盘的进度资源是**懒创建**常态，不是故障：读它得到一句业务语义
+/// 「… 尚未创建」，而不是把底层 OS 原文（os error 3）漏给读者。
+#[tokio::test]
+async fn missing_state_resource_says_not_created_not_os_error() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
+    )
+    .await;
+
+    let state_path = format!(
+        "room/participant_data/{}/{}",
+        member_key(PERSON_LOCAL),
+        crate::store::STATE_FILE
+    );
+    let error = vdfs(&plugin, &vctx(), &state_path, vdfs_read::ACTION_KEY)
+        .await
+        .unwrap_err();
+    let PluginError::NotFound(text) = error else {
+        panic!("未落盘应是 NotFound，实际：{error:?}");
+    };
+    assert!(
+        text.contains("尚未创建"),
+        "文案应说明尚未创建，实际：{text}"
+    );
+    assert!(
+        !text.contains("os error") && !text.contains("找不到指定的路径"),
+        "不得泄漏底层 OS 原文，实际：{text}"
+    );
+}
+
 #[tokio::test]
 async fn room_locks_are_scoped_per_room() {
     let dir = TestDir::new();

@@ -431,7 +431,10 @@ async fn root_lists_the_profile_as_a_ready_to_edit_form() {
         .iter()
         .filter_map(|f| f["key"].as_str())
         .collect();
-    assert_eq!(fields, ["name", "bio"]);
+    assert_eq!(fields, ["name", "bio", "avatar_ext"]);
+    // 正文里的 avatar_ext 在表单上有只读影子：字段一处声明，写入仍归 me/avatar。
+    let avatar = &schema["sections"][0]["fields"][2];
+    assert_eq!(avatar["widget"], "static");
 
     // 同一份形状在 stat 上也成立（选中项与详情页不能各说各话）
     let stat = symbio_plugin_api::vdfs_node_of(

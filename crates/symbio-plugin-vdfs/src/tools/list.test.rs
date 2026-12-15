@@ -7,9 +7,10 @@
 //!    （合并后 children 来自不同 provider 的实现，不能指望排序口径一致）。
 //!    此前那一次比较器写反（`tb.cmp(ta)`），线上输出一直是**文件在前**，而注释与
 //!    工具描述都写着目录在前；没有用例锁形状，反向排序发了很久没人发现。
-//! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测智能体
-//!    cli1a175d1ea440：输出 28 条、文件排在前的那一段先被读完，模型只复述了它读到的
-//!    前 17 条，然后宣布剩下的「是第二层」。条数写在回执上它就知道自己该说几个。
+//! 2. **回执只在讲数组讲不出的事时说话**——空目录报「空」；截断报总数（实测智能体
+//!    cli1a175d1ea440：输出 28 条、文件排在前的那一段先被读完，模型只复述了前 17 条，
+//!    然后宣布剩下的「是第二层」，条数写在回执上它就知道自己该说几个）。未截断的非空
+//!    目录**不报计数**——那是数组的机械复述，信息量为零。
 //! 3. **只报面名，绝不内联契约**——`children` 是最热路径；契约正文由
 //!    `node.schema.contract` 那一层给（内联或 `$ref`），模型真要用时再读。
 
@@ -33,11 +34,12 @@ fn names_of(entries: &[Value]) -> Vec<&str> {
         .collect()
 }
 
-/// 目录排在文件之前，各自按名称升序；`message` 把两类条数分别报出来。
+/// 目录排在文件之前，各自按名称升序；未截断时 `message` 为空（计数是数组的机械
+/// 复述，不占回执字段）。
 ///
 /// 输入故意**文件在前、且名序混乱**：投影自己负责重排，不能依赖上游顺手排好。
 #[test]
-fn directories_come_first_and_the_receipt_counts_both_kinds() {
+fn directories_come_first_and_an_untruncated_receipt_says_nothing() {
     let items = vec![
         item("README.md"),
         item("Cargo.toml"),
@@ -53,14 +55,14 @@ fn directories_come_first_and_the_receipt_counts_both_kinds() {
     );
     assert!(!truncated);
     assert!(
-        message.contains("5 个条目") && message.contains("2 个目录 + 3 个文件"),
-        "回执要自带账目，弱模型才不会把没复述的条目当成不存在（实际: {message}）"
+        message.is_empty(),
+        "未截断时不报计数，把上下文留给数据（实际: {message}）"
     );
 }
 
-/// `ignore` 按名称 glob 过滤，计数随之变小（过滤发生在排序与计数之前）。
+/// `ignore` 按名称 glob 过滤（过滤发生在排序之前）；未截断时 `message` 为空。
 #[test]
-fn ignore_glob_filters_before_the_count_is_reported() {
+fn ignore_glob_filters_entries() {
     let items = vec![
         dir_item("docs"),
         dir_item("src"),
@@ -78,10 +80,7 @@ fn ignore_glob_filters_before_the_count_is_reported() {
         vec!["docs", "LICENSE", "README.md"],
         "被 ignore 命中的目录与文件都不该出现"
     );
-    assert!(
-        message.contains("1 个目录 + 2 个文件"),
-        "账目按过滤后的条目算：{message}"
-    );
+    assert!(message.is_empty(), "未截断时不报计数（实际: {message}）");
 }
 
 /// 空目录要**明说为空**，不能只给一个空数组让模型自己解读。
@@ -144,6 +143,7 @@ fn a_plain_node_gains_no_empty_keys() {
     assert!(e.get("contract").is_none());
     assert!(e.get("title").is_none(), "标题与名字相同不重复占键");
     assert!(e.get("deletable").is_none(), "缺省可删不占线");
+    assert!(e.get("meta_tags").is_none(), "没有状态标签不占线");
 }
 
 /// 条目必须带**能力位**与**展示名**：模型列一次目录就知道每一项能不能改、
@@ -164,13 +164,29 @@ fn entries_carry_capability_and_display_title() {
     assert_eq!(e["deletable"], json!(false));
 }
 
-/// 超过上限即截断，且 `truncated` 与 `MAX_CHILDREN_ENTRIES` 一致（不静默截断）。
+/// 状态标签必须是机器字段：装配失败 / 已停用不能只藏在一句中文描述里。
+#[test]
+fn entries_carry_status_tags_as_data() {
+    let mut node = VdfsNode::file("hook", "钩子", VdfsAccess::READ_WRITE)
+        .with_description("挂载钩子；装配失败：工厂未注册");
+    node.attributes
+        .insert("meta_tags".into(), json!(["已启用", "装配失败"]));
+    let e = entry_of(&node);
+    assert_eq!(e["meta_tags"], json!(["已启用", "装配失败"]));
+}
+
+/// 超过上限即截断，且 `truncated` 与 `MAX_CHILDREN_ENTRIES` 一致（不静默截断）；
+/// 截断时 `message` 报总数——弱模型据此知道还有多少没列出来，不会把已列条目当成全部。
 #[test]
 fn the_entry_cap_is_reported_rather_than_silently_applied() {
     let items: Vec<VdfsItem> = (0..MAX_CHILDREN_ENTRIES + 1)
         .map(|i| item(&format!("f{i}")))
         .collect();
-    let (entries, truncated, _) = children_of(items, &[], ".");
+    let (entries, truncated, message) = children_of(items, &[], ".");
     assert_eq!(entries.len(), MAX_CHILDREN_ENTRIES);
     assert!(truncated, "达到上限必须让模型知道还有条目没显示");
+    assert!(
+        message.contains(&MAX_CHILDREN_ENTRIES.to_string()) && message.contains("还有更多"),
+        "截断时回执要报总数并说明还有更多（实际: {message}）"
+    );
 }

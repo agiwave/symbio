@@ -48,7 +48,9 @@ fn builtin_profiles() -> Vec<(String, SandboxProfileConfig)> {
             "none".into(),
             SandboxProfileConfig {
                 name: "不限制".into(),
-                description: Some("显式关闭沙箱限制；仍由平台强制审批闸门执行".into()),
+                description: Some(
+                    "不设能力约束规则；高风险仍需审批，auto 模式下无人应答则拒绝".into(),
+                ),
                 builtin: true,
                 approval_mode: Some("auto".into()),
                 risk_threshold: Some("high".into()),
@@ -65,6 +67,10 @@ fn builtin_profiles() -> Vec<(String, SandboxProfileConfig)> {
                 builtin: true,
                 approval_mode: Some("interactive".into()),
                 risk_threshold: Some("medium".into()),
+                // 与 none/unattended 同为显式布尔值：null 在这里不是「未配置」，
+                // 而是「允许」的旧省略写法。内置档一律写全，读面不再出现 null/false 二义。
+                allow_agent_approval: Some(true),
+                allow_permanent_approval: Some(true),
                 ..Default::default()
             },
         ),
@@ -76,6 +82,7 @@ fn builtin_profiles() -> Vec<(String, SandboxProfileConfig)> {
                 builtin: true,
                 approval_mode: Some("interactive".into()),
                 risk_threshold: Some("low".into()),
+                allow_agent_approval: Some(true),
                 allow_permanent_approval: Some(false),
                 ..Default::default()
             },
@@ -101,6 +108,26 @@ fn builtin_profiles() -> Vec<(String, SandboxProfileConfig)> {
 /// 与 mcp / skill 的 `detail_definition()` 同形；缺了它，form 渲染器拿不到 `sections`。
 fn detail_definition() -> serde_json::Value {
     serde_json::to_value(sandbox_detail_definition()).unwrap_or(serde_json::Value::Null)
+}
+
+/// 详情定义按访问位收口：只读档案只保留「复制为可编辑档案」。
+///
+/// 前端此前靠 access 自己剥掉 save/delete，于是 LLM 读同一个节点会看到「r 位只读」
+/// 与「save/delete 动作」并存——能力位与动作在同一份自述里打架。动作属于机制，
+/// 不该让每个消费端各剥一遍；在节点构造处剥一次，两边看到的形状就一致了。
+fn definition_for(writable: bool) -> serde_json::Value {
+    let mut def = detail_definition();
+    if !writable {
+        if let Some(actions) = def
+            .get_mut("actions")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            actions.retain(|a| {
+                a.get("id").and_then(serde_json::Value::as_str) == Some(crate::detail::ACTION_COPY)
+            });
+        }
+    }
+    def
 }
 
 /// 管理面只接受宿主显式注入的可信 Manager；模型与未知主体一律拒绝。
@@ -478,7 +505,7 @@ impl SandboxPlugin {
         node.description = cfg.description.clone();
         // 节点自携带详情定义：form 渲染器的 definition 完全来自 node.schema。
         // 漏挂会让右栏拿到空定义（无 sections）而白屏，标题也回退成「新建沙箱」。
-        node.schema = Some(detail_definition());
+        node.schema = Some(definition_for(!cfg.builtin));
         node
     }
 

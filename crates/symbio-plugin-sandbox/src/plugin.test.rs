@@ -208,6 +208,39 @@ fn builtin_ids_are_not_writable() {
 }
 
 #[test]
+fn builtin_profiles_state_every_approval_scope_explicitly() {
+    // null 与 false 曾在同一张表格里并存：null 的语义是「缺省 = 开」，却读作「没配」。
+    // 内置档一律写全布尔值，读面不再出现两种外形表示同一件事。
+    for (id, cfg) in builtin_profiles() {
+        assert!(
+            cfg.allow_agent_approval.is_some(),
+            "{id} 的 allow_agent_approval 必须显式"
+        );
+        assert!(
+            cfg.allow_permanent_approval.is_some(),
+            "{id} 的 allow_permanent_approval 必须显式"
+        );
+    }
+}
+
+#[test]
+fn readonly_archive_exposes_only_copy_action() {
+    let (id, cfg) = builtin_profiles()
+        .into_iter()
+        .find(|(id, _)| id == "strict")
+        .unwrap();
+    let node = SandboxPlugin::archive_node(&id, &cfg);
+    let def: serde_json::Value = node.schema.unwrap();
+    let actions: Vec<&str> = def["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    assert_eq!(actions, vec![crate::detail::ACTION_COPY]);
+}
+
+#[test]
 fn archive_node_carries_detail_definition() {
     // form 渲染器的 definition 完全来自 node.schema；漏挂会让右栏空白。
     let cfg = SandboxProfileConfig {
@@ -223,10 +256,11 @@ fn archive_node_carries_detail_definition() {
         sections.is_some_and(|s| !s.is_empty()),
         "详情定义必须带非空 sections，否则 DetailForm 渲染白屏：{schema}"
     );
+    // 表单体与新建类型同源；只有动作按访问位收口（内置档不暴露 save/delete）。
     assert_eq!(
-        schema,
-        detail_definition(),
-        "节点 schema 与新建类型必须同源"
+        schema.get("sections"),
+        detail_definition().get("sections"),
+        "节点表单体与新建类型必须同源"
     );
 }
 

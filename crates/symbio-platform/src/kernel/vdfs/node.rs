@@ -289,7 +289,10 @@ pub struct VdfsNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<u32>,
     /// 内容是否为二进制（文件）
-    #[serde(default)]
+    ///
+    /// 缺省即文本，**只在为 true 时出现**：文本节点占绝大多数，逐节点下发
+    /// `binary:false` 是对读者的噪声——读者只关心「哪些是二进制」。
+    #[serde(default, skip_serializing_if = "is_false")]
     pub binary: bool,
     /// **隐藏属性**：是否在父目录的列表里隐藏（文件 / 目录通用）
     ///

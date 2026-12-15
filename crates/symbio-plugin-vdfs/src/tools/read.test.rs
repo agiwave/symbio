@@ -127,11 +127,10 @@ async fn a_directory_gives_node_and_children_in_one_call() {
         data.get("body").is_none(),
         "目录部分没有 r 位，不该硬塞一个 body"
     );
+    // 未截断的目录不报计数——children 数组本身就是账目，message 复述它信息量为零。
     assert!(
-        data["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("1 个目录 + 1 个文件")),
-        "回执要自带账目：{}",
+        data.get("message").is_none(),
+        "未截断时回执不报计数，把上下文留给数据：{}",
         data["message"]
     );
 }

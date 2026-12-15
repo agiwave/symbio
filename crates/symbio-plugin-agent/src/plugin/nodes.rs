@@ -162,6 +162,23 @@ fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -
     if let Some(error) = &rt.error {
         let _ = n.attributes.insert("error".to_string(), json!(error));
     }
+    // 正文自述：唯一一处讲清 `seq` 的双重来源。在途号是**排序锚点**不是数据，
+    // 落库时换成存储号；不写出来，读转写的人只能从数值量级反推（实测困惑）。
+    n = n.with_schema_contract(json!({
+        "own": {
+            "type": "object",
+            "description": "写入是 upsert 元数据；转写正文只读，消息投递走 message.post"
+        },
+        "children": {
+            "type": "array",
+            "description": "本智能体的资源分区，各有自己的 access"
+        },
+        "body": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "description": "{id,title,metadata,messages,updated_at}。seq 仅用于排序：本轮在途消息用 1<<50 起的临时号，落库后换成存储号"
+        }
+    }));
     // 上下文水位（**读数在这里现算**，存的只是四个 token 数）：前端的水位条因此
     // 与消息上的 `stats` 行同一个口径、同一个渲染器，自己不做一次除法。
     // 没有水位 = 整条属性不出现（「还没记录过」与「水位是 0」是两件事）。
@@ -395,7 +412,6 @@ pub(crate) const MESSAGE_SCHEMA_DOC: &str = r#"{
     "access": {"type": "string", "description": "访问位：消息只读（r）"},
     "ext": {"type": "string", "description": "呈现渲染器键"},
     "updated_at": {"type": "integer", "description": "时间戳（秒或毫秒）"},
-    "binary": {"type": "boolean", "description": "是否二进制正文（消息恒 false：正文是文本或 JSON 视图）"},
     "type": {"type": "string", "description": "消息类型：text / reasoning / user_prompt / tool_call 等"},
     "tool_name": {"type": ["string", "null"], "description": "工具调用节点的工具名"},
     "parent_id": {"type": ["string", "null"]},

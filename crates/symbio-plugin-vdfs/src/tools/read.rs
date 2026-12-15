@@ -124,7 +124,11 @@ impl ReadTool {
             // （这一层不把几千条塞进上下文）。对模型是同一句话：还有更多。
             out.children = Some(entries);
             out.truncated = Some(truncated || ch.truncated);
-            out.message = Some(message);
+            // 只在 children 面讲不出来的事上说话（空目录）；非空时 message 为空，
+            // 不占回执字段。
+            if !message.is_empty() {
+                out.message = Some(message);
+            }
         }
         if let Some(body) = resp.body {
             out.body = Some(body_of(&body, &args));
