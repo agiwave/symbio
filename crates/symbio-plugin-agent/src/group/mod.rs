@@ -83,6 +83,14 @@ pub(crate) struct GroupAgent {
     pub auto_reply: bool,
     /// 智能体自己的工作目录；创建新成员时沿用，而不是读取调度请求的共享上下文。
     pub workdir: Option<String>,
+    /// 智能体的运行参数（模型 / 沙箱 / 模式 / 审批阈值），从 metadata 解析。
+    ///
+    /// 群聊轮次是独立开轮，不经过单聊那条由 runtime 注入这些 ctx 键的路径。
+    /// 不带进本轮 ctx，model owner 就回落到默认配置——表现为「单聊里给智能体
+    /// 选的模型，进群聊就丢了」，默认模型故障时成员直接失声。与 `workdir`
+    /// 同一来源、同一口径：metadata 是运行参数的唯一 owner；复用 store 的
+    /// `resolve_agent_params` 与单聊同一套解析，避免两边口径漂移。
+    pub params: crate::store::AgentParams,
 }
 
 impl GroupAgent {
@@ -134,6 +142,9 @@ impl GroupAgent {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string),
+            // 运行参数与单聊共用同一解析（空串=缺席、metadata 是 owner），
+            // 由唤醒处挂进本轮 ctx。别在这里各自 set：那条路已经漏过 model_adr。
+            params: crate::store::resolve_agent_params(&Default::default(), meta),
         })
     }
 }
@@ -623,6 +634,20 @@ impl AgentPlugin {
             if let Some(workdir) = &agent.workdir {
                 ctx.set(symbio_plugin_api::WORKDIR, workdir.clone());
             }
+            // 群聊成员用自己选定的运行参数：与 workdir 一样从 metadata 带进本轮
+            // ctx。model/sandbox 是可选地址，缺省不 set、由各自 owner 选默认；
+            // mode/risk 恒有回退值，与单聊 drive.rs 的装配口径逐字一致。
+            if let Some(model_adr) = &agent.params.model_adr {
+                ctx.set(symbio_plugin_api::MODEL_ADR, model_adr.clone());
+            }
+            if let Some(sandbox_adr) = &agent.params.sandbox_adr {
+                ctx.set(symbio_plugin_api::SANDBOX_ADR, sandbox_adr.clone());
+            }
+            ctx.set(symbio_plugin_api::MODE, agent.params.mode.clone());
+            ctx.set(
+                symbio_plugin_api::RISK_LEVEL,
+                agent.params.risk_level.clone(),
+            );
             let room_adr = room_adr.to_string();
             let task_key = key.clone();
             let task = tokio::spawn(async move {

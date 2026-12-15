@@ -99,6 +99,19 @@ const TRANSIENT_MARKERS: &[&str] = &[
     "空闲超时",
 ];
 
+/// 引擎**自恢复**故障：llama.cpp / 类 GGUF 引擎数值发散，输出变成 NaN 两次后主动
+/// 丢弃缓存状态，并在错误体里明确要求 `send the request again`。重发同一份请求
+/// （配合流重试上调 temperature 强制重新采样）即可恢复。
+///
+/// 单列一组是为了措辞准确：它既不是「连接中断」（连接好好建成了），也不是
+/// 「上游流终止」（引擎主动要求重来），而是一条带内部工单号的引擎提示。二者都
+/// 归入 `transient`，由调用方的流重试分支处理。
+const ENGINE_RECOVERABLE_MARKERS: &[&str] = &[
+    "non-finite",
+    "dropped its cached state",
+    "send the request again",
+];
+
 /// 非瞬时故障关键词：命中则**不重试**——原样重发注定再失败一次，只会让用户多等。
 const PERMANENT_MARKERS: &[&str] = &[
     "api key",
@@ -128,17 +141,59 @@ pub(crate) fn classify_stream_error(raw: &str) -> StreamFailure {
     let lower = raw.to_lowercase();
     // 非瞬时优先：`403` 与 `connection` 同现时不该重试。
     let permanent = PERMANENT_MARKERS.iter().any(|m| lower.contains(m));
-    let transient = !permanent && TRANSIENT_MARKERS.iter().any(|m| lower.contains(m));
+    let engine_recoverable =
+        !permanent && ENGINE_RECOVERABLE_MARKERS.iter().any(|m| lower.contains(m));
+    let transient =
+        !permanent && !engine_recoverable && TRANSIENT_MARKERS.iter().any(|m| lower.contains(m));
     let detail = extract_error_detail(raw);
 
     let message = if permanent {
         format!("模型服务拒绝了本次请求：{detail}")
+    } else if engine_recoverable {
+        // 引擎原文的 `(#879)` 是内部工单号，对人读无意义——剥掉再给。措辞也不说
+        // 「连接中断」：这里连接正常，是模型自己算出了 NaN 并要求重来。
+        let clean = strip_engine_ticket(&detail);
+        format!("模型引擎临时故障：{clean}。引擎已要求重发，正在自动重试。")
     } else if transient {
         format!("模型连接中断：{detail}。上游流在完成前终止，请重试或切换模型。")
     } else {
         format!("模型流式响应异常：{detail}")
     };
-    StreamFailure { message, transient }
+    StreamFailure {
+        message,
+        transient: engine_recoverable || transient,
+    }
+}
+
+/// 剥掉引擎错误里的内部工单号（形如 `(#879)`），保留人读原因。
+fn strip_engine_ticket(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '(' && chars.peek() == Some(&'#') {
+            chars.next(); // '#'
+            let mut digits = String::new();
+            while let Some(&d) = chars.peek() {
+                if d.is_ascii_digit() {
+                    digits.push(d);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            // 只有「(# + 至少一位数字 + )」整体才算工单号；否则原样吐回。
+            if !digits.is_empty() && chars.peek() == Some(&')') {
+                chars.next(); // ')'
+                continue;
+            }
+            out.push('(');
+            out.push('#');
+            out.push_str(&digits);
+            continue;
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// 从原始错误载荷里取出**人读的一行**。

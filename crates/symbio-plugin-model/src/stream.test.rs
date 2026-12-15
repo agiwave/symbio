@@ -202,6 +202,39 @@ fn gateway_error_json_is_not_echoed_verbatim() {
     );
 }
 
+/// llama.cpp 类引擎的 NaN 数值发散：错误体明确要求 `send the request again`。
+/// 引擎已经丢弃缓存状态，同一份请求重发即可恢复——必须判为瞬时，否则智能体停在
+/// 错误态（实测 Strata/qwen4-35b-a3b 的带 tools 长请求高频触发，用户只能手动重发）。
+const ENGINE_NAN_ERROR: &str = "the model's output became non-finite (NaN) twice in a row (#879); the engine has dropped its cached state - send the request again";
+
+#[test]
+fn engine_nan_state_drop_is_classified_transient() {
+    let f = classify_stream_error(ENGINE_NAN_ERROR);
+    assert!(
+        f.transient,
+        "引擎明确要求重发的 NaN 状态丢弃必须判为瞬时——否则流重试机制完全用不上"
+    );
+}
+
+/// 同一个 NaN 错误走 JSON 错误体（`error.message`）时也要判为瞬时。
+/// 网关把引擎原文塞进 `error.message`，分类器按文本内容判而非按形状猜。
+#[test]
+fn engine_nan_error_body_is_classified_transient() {
+    let raw = format!(r#"{{"error":{{"type":"server_error","message":{ENGINE_NAN_ERROR:?}}}}}"#);
+    let f = classify_stream_error(&raw);
+    assert!(f.transient, "JSON 错误体里的 NaN 也该重发");
+    assert!(
+        !f.message.contains("#879"),
+        "行号等机器细节不该糊给用户，实际：{}",
+        f.message
+    );
+    assert!(
+        f.message.contains("non-finite"),
+        "人读原因（引擎原文）必须保留，实际：{}",
+        f.message
+    );
+}
+
 /// 反向：鉴权/上下文类错误**不得**判为瞬时——原样重发只会再被拒，白等两次。
 #[test]
 fn authentication_failure_is_not_transient() {

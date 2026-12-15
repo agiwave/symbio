@@ -71,6 +71,9 @@ pub(crate) use fact_source::remember_storage_dir;
 pub(crate) use wal::EventWalStore;
 // 布局段的自由函数与两种落盘形状（`layout` 是本模块的孩子，`pub(super)` 到这里可见）。
 use layout::*;
+// 运行参数解析与形状：群聊唤醒要与单聊共用同一套口径，只精准暴露这两个符号，
+// 不把整个 layout 模块公开（WAL 布局仍是 store 私有细节）。
+pub(crate) use layout::{resolve_agent_params, AgentParams};
 
 /// 父智能体目录内存放子智能体的固定子目录名——**唯一定义在 `paths`**（路径词汇
 /// 单点，部署级读侧的下探遍历按同一个名字走，见 `paths::agent_wals_deep`）。

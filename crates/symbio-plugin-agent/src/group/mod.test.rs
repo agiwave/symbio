@@ -15,6 +15,7 @@ fn agent(instructions: &str) -> GroupAgent {
         enabled: true,
         auto_reply: true,
         workdir: None,
+        params: Default::default(),
     }
 }
 
@@ -421,6 +422,64 @@ fn member_description_does_not_swallow_chat_previews() {
     let described =
         GroupAgent::from_summary(&AgentSummary::of(&agent)).expect("from_summary 应成功");
     assert_eq!(described.description, "一句话职责");
+}
+
+/// 群聊成员必须带上自己在单聊里选的模型：群聊轮是独立开轮，不经过单聊那条
+/// runtime 注入 `MODEL_ADR` 的路径。漏带会让成员在群里回落到默认模型——
+/// 默认模型故障时直接失声（实测 DeepSeek 单聊正常、进群却用宕机的 Strata）。
+#[test]
+fn group_agent_carries_its_own_model_adr_from_metadata() {
+    use crate::types::{Agent, AgentSummary};
+
+    let model_adr = symbio_platform::vap_addr!("model/DeepSeek-V4.1-Flash");
+    let mut agent = Agent::new("a1");
+    agent.metadata = serde_json::json!({ "model_adr": model_adr });
+    let member = GroupAgent::from_summary(&AgentSummary::of(&agent)).expect("from_summary 应成功");
+    assert_eq!(
+        member.params.model_adr.as_deref(),
+        Some(model_adr),
+        "metadata.model_adr 必须带进群聊轮，否则成员用错模型"
+    );
+
+    // 空串 = 缺席：不覆盖默认，交给 model owner 选。
+    agent.metadata = serde_json::json!({ "model_adr": "  " });
+    let blank = GroupAgent::from_summary(&AgentSummary::of(&agent)).expect("from_summary 应成功");
+    assert_eq!(
+        blank.params.model_adr, None,
+        "空白 model_adr 视为缺席，不 set 到 ctx"
+    );
+
+    // 没写 = 缺席。
+    agent.metadata = serde_json::json!({});
+    let bare = GroupAgent::from_summary(&AgentSummary::of(&agent)).expect("from_summary 应成功");
+    assert_eq!(bare.params.model_adr, None, "没写 model_adr 时回落默认配置");
+}
+
+/// 群聊与单聊共用一套运行参数解析：mode / risk_level 有默认值，sandbox 可选。
+/// 这些键此前在群聊 round 里全没装配，靠审批/sandbox owner 的缺省兜底才没出错；
+/// 显式配置的智能体（如选定沙箱）在群里会被静默忽略。与单聊同一解析即消解分歧。
+#[test]
+fn group_agent_resolves_sandbox_mode_and_risk_like_single_chat() {
+    use crate::types::{Agent, AgentSummary};
+
+    let sandbox_adr = symbio_platform::vap_addr!("sandbox/strict");
+    let mut agent = Agent::new("a1");
+    agent.metadata = serde_json::json!({
+        "sandbox_adr": sandbox_adr,
+        "mode": "interactive",
+        "risk_level": "high",
+    });
+    let member = GroupAgent::from_summary(&AgentSummary::of(&agent)).expect("from_summary 应成功");
+    assert_eq!(member.params.sandbox_adr.as_deref(), Some(sandbox_adr));
+    assert_eq!(member.params.mode, "interactive");
+    assert_eq!(member.params.risk_level, "high");
+
+    // 没写时与单聊 AgentParams::default 完全一致，不引入新默认。
+    agent.metadata = serde_json::json!({});
+    let bare = GroupAgent::from_summary(&AgentSummary::of(&agent)).expect("from_summary 应成功");
+    assert_eq!(bare.params.sandbox_adr, None);
+    assert_eq!(bare.params.mode, "auto");
+    assert_eq!(bare.params.risk_level, "medium");
 }
 
 #[test]
