@@ -71,3 +71,42 @@ fn write_and_delete_receipts_carry_no_always_true_success_field() {
     assert!(edit.get("success").is_none());
     assert_eq!(edit["replaced"], 1);
 }
+
+/// LLM 读取路径下 `node.schema` 只留机制契约：有 contract 就只回 contract，
+/// 纯呈现节点（无契约）回 None。呈现定义（sections/presets 等前端表单布局）对
+/// LLM 读取是噪声，且随每个节点重复下发；`new_type.schema` 不在此列（新建引导靠它）。
+#[test]
+fn read_receipt_keeps_only_contract_from_node_schema() {
+    use symbio_plugin_api::VdfsAccess;
+
+    // 有契约：只回 contract，丢弃同级的呈现定义。
+    let mut node = symbio_plugin_api::VdfsNode::file("cfg", "配置", VdfsAccess::READ_WRITE);
+    node.schema = Some(serde_json::json!({
+        "sections": [{"title": "基本", "fields": []}],
+        "presets": [{"id": "openai"}, {"id": "anthropic"}],
+        "contract": {"own": {"properties": {"term": {}}}},
+    }));
+    let receipt = ReadReceipt::new("x".into(), node).into_value().unwrap();
+    let schema = receipt["node"]["schema"].as_object().unwrap();
+    assert_eq!(
+        schema.keys().collect::<Vec<_>>(),
+        vec!["contract"],
+        "只留契约，呈现定义（sections/presets）剥离：{schema:?}"
+    );
+    assert!(schema["contract"]["own"]["properties"]["term"].is_object());
+
+    // 纯呈现节点（无契约）：schema 整体省略，不落 null 键。
+    let mut bare = symbio_plugin_api::VdfsNode::file("model", "模型", VdfsAccess::READ_WRITE);
+    bare.schema = Some(serde_json::json!({"sections": [], "presets": []}));
+    let receipt = ReadReceipt::new("y".into(), bare).into_value().unwrap();
+    assert!(
+        receipt["node"].get("schema").is_none(),
+        "纯呈现节点省略 schema（缺省即无），不压成 null：{}",
+        receipt["node"]
+    );
+
+    // 本就没有 schema：保持不变。
+    let plain = symbio_plugin_api::VdfsNode::file("f", "F", VdfsAccess::READ);
+    let receipt = ReadReceipt::new("z".into(), plain).into_value().unwrap();
+    assert!(receipt["node"].get("schema").is_none());
+}

@@ -136,6 +136,29 @@ impl SearchReceipt {
     }
 }
 
+/// LLM 读取路径下的 `node.schema` 投影：**只留机制契约，剥离呈现定义**。
+///
+/// `schema` 的主体是**呈现定义**（sections / fields / presets / actions / badges
+/// ——给前端渲染器的表单布局），机制契约住在 `schema.contract`（给读写方的数据契约，
+/// 见资源树规范）。LLM 是读写方，需要的是契约；呈现布局对它的读取决策是噪声，且
+/// 同一份会随目录下每个节点重复下发（实测模型表单单份 ~18KB、29 个提供商预设，
+/// 19 个模型节点即 ~350KB）。
+///
+/// 因此：有 `contract` 就只回 `{"contract": …}`；纯呈现节点（无契约）回 `None`。
+/// **不碰 `new_type.schema`**——那是「这类资源怎么新建」的字段结构，LLM 新建时
+/// 靠它；编辑已有资源的字段结构 LLM 可读 `body` 现有值得知。前端链路
+/// （`vdfs-service`）不经过本回执，仍拿完整 schema。
+fn project_node_schema_for_llm(mut node: VdfsNode) -> VdfsNode {
+    if let Some(schema) = node.schema.as_ref() {
+        if let Some(contract) = schema.get("contract") {
+            node.schema = Some(serde_json::json!({ "contract": contract }));
+            return node;
+        }
+    }
+    node.schema = None;
+    node
+}
+
 /// `vdfs_read` 回执：`node` 恒有，其余面按访问位给。
 ///
 /// 缺失的面不落键（`skip_serializing_if`）——「没有这个面」与「这个面为空」在
@@ -158,7 +181,7 @@ impl ReadReceipt {
     pub fn new(path: String, node: VdfsNode) -> Self {
         Self {
             path,
-            node,
+            node: project_node_schema_for_llm(node),
             children: None,
             truncated: None,
             body: None,
