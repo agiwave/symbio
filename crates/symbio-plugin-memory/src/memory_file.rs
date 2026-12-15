@@ -344,7 +344,28 @@ impl MemoryFile {
             .map(String::from)
             .or_else(|| self.file_name().map(String::from))
             .unwrap_or_default();
-        let mut n = VdfsNode::file(name, spec.title, VdfsAccess::READ_WRITE).with_seg(spec.kind);
+        // 记忆文件**不可删除**（`vdfs_delete` 恒被拒绝，见 `vdfs.rs`）：要清空就写空内容。
+        // 由节点关掉机制默认的删除入口——否则前端会摆一个点下去必然失败的按钮。
+        //
+        // 自描述契约（与 task / glossary / heartbeat 同一形态）：正文是整篇覆盖的
+        // Markdown，容量上限住在节点上——模型读一次节点就知道「能写多大、怎么写」。
+        let mut n = VdfsNode::file(name, spec.title, VdfsAccess::READ_WRITE)
+            .with_seg(spec.kind)
+            .undeletable()
+            .with_schema_contract(serde_json::json!({
+                "own": {
+                    "type": "object",
+                    "description": "记忆文件是单例文本资源：不改名、不建目录",
+                    "properties": { "kind": { "const": "file" } }
+                },
+                "body": {
+                    "type": "string",
+                    "description": format!(
+                        "Markdown 记忆正文；写入是整篇覆盖（先 vdfs_read，合并后 vdfs_write），上限 {} 字节",
+                        self.write_max_bytes
+                    )
+                }
+            }));
         n.size = Some(self.size().await);
         n.updated_at = self.updated_at().await;
         n.description = Some(spec.description.to_string());

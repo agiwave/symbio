@@ -102,6 +102,9 @@ fn schema_contract() -> Value {
 fn table_node() -> VdfsNode {
     VdfsNode::file(SEG_TABLE, TABLE_LABEL, VdfsAccess::READ_WRITE)
         .with_description("任务清单声明；写后按 task.* 事实驱动调度与返工")
+        // 单例资源：`vdfs_delete` 恒被拒绝（见本模块 `handle_actions`），
+        // 关掉机制默认的删除入口，别摆一个注定失败的按钮。
+        .undeletable()
         .with_schema_contract(schema_contract())
 }
 

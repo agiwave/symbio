@@ -1361,6 +1361,7 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
         .unwrap();
     let message = json!({
         "id": "m1",
+        "title": "工具回执",
         "principal": { "kind": "agent", "principal_adr": symbio_plugin_api::PRINCIPAL_MAIN, "title": "助手" },
         "type": "body",
         "status": "completed",
@@ -1378,6 +1379,10 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
     let items = list_files(&root, &["work.stream"]).await.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].ext.as_deref(), Some("message"));
+    // `title` 是展示名，`name` 必须保持真实文件名（路径段）：覆盖 name 会让列表里
+    // 的名字再也寻址不回这条地址。
+    assert_eq!(items[0].name, "00000001.message");
+    assert_eq!(items[0].title, "工具回执");
     assert_eq!(
         items[0].attributes["principal"]["principal_adr"],
         symbio_plugin_api::PRINCIPAL_MAIN

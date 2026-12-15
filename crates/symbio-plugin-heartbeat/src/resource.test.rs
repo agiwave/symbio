@@ -23,6 +23,10 @@ fn config_node_carries_contract_and_read_write_access() {
     let node = config_node();
     assert_eq!(node.name, "config");
     assert_eq!(node.access, symbio_plugin_api::VdfsAccess::READ_WRITE);
+    assert!(
+        !node.deletable,
+        "心跳配置不可删除：节点要关掉机制默认的删除入口"
+    );
     let contract = node.schema_contract().expect("自描述契约");
     assert!(contract["own"]["properties"]["action"]["enum"]
         .as_array()

@@ -67,8 +67,9 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 
 三处协同（缺一不可）：
 
-- `vdfs_read` 的 **`children` 面**每项带 `description`（压成一行、80 字符截断）与 `contract`
-  （**只报面名** `["own","body","children"]`，绝不内联正文——children 是最热路径）；
+- `vdfs_read` 的 **`children` 面**每项带 `access`（能力位 `r`/`w`/`l`/`t`，模型据此知道能改哪些项）、
+  `description`（压成一行、80 字符截断）、`contract`（**只报面名** `["own","body","children"]`，
+  绝不内联正文——children 是最热路径）；`title` 与 `name` 不同时另带，`deletable` 只在否定时出现；
 - `vdfs_read` 的 **`node` 面**给完整节点：小契约内联，大契约是 `{"$ref": …}`（全文在
   `node.schema.contract`）；
 - `vdfs_write` 的 `kind` 写进 `content.attrs.kind`（`file` 缺省 / `dir`），`dir` 不带正文。

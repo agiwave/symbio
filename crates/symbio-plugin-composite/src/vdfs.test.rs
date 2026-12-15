@@ -419,6 +419,43 @@ async fn mount_nodes_only_emit_normalized_meta_icons() {
     assert!(!unsafe_node.node.attributes.contains_key("icon"));
 }
 
+/// 挂载点读自身的说明兜底：容器列根时挂载点说明取自 `PLUGIN.yml` 身份；
+/// 属主自己的根节点若没写说明，直接读该挂载点也必须看到同一句——否则
+/// 「列根有、钻进去没有」，模型刚看到的一句用途在下一步就丢了。
+#[tokio::test]
+async fn mount_root_read_keeps_manifest_description_when_owner_omits_it() {
+    let root = fresh_root();
+    let dir = root.join("leaf");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(symbio_plugin_api::PLUGIN_FILE),
+        "plugin_provider: leaf\nplugin_name: leaf\nplugin_title: 叶子\nplugin_description: 叶子插件的说明\n",
+    )
+    .unwrap();
+    let mut map: IndexMap<String, Arc<dyn Plugin>> = IndexMap::new();
+    map.insert("leaf".to_string(), Arc::new(LeafPlugin));
+    let vdfs = container_map_at(root, map);
+
+    let items = items_of(
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::Request::children_only()))
+            .await
+            .unwrap(),
+    );
+    let listed = items.iter().find(|it| it.node.name == "leaf").unwrap();
+    assert_eq!(listed.node.description.as_deref(), Some("叶子插件的说明"));
+
+    let node = node_of(
+        dispatch(&vdfs, "leaf", &ctx_with(vdfs_read::Request::node_only()))
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        node.description.as_deref(),
+        Some("叶子插件的说明"),
+        "挂载点自身的读回包不能把列根时给的说明丢掉"
+    );
+}
+
 /// 隐藏属性：`meta.hidden` 的子目录不出现在列表里，但**照常可寻址**
 ///
 /// 与文件系统的隐藏属性同义——隐藏只影响列表，不是权限也不是卸载。

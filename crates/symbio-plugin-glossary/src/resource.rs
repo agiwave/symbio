@@ -6,6 +6,7 @@
 use super::decl::{MAX_DEFINITION_CHARS, MAX_TERM_CHARS, OWNER};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
@@ -106,6 +107,8 @@ fn schema_contract() -> Value {
 fn define_node() -> VdfsNode {
     VdfsNode::file(SEG_DEFINE, DEFINE_LABEL, VdfsAccess::READ_WRITE)
         .with_description("定义一个项目术语；写入后进入智能体的术语表上下文")
+        // 单例资源：不可删除（术语可覆盖，见本模块 `handle_actions`）。
+        .undeletable()
         .with_schema_contract(schema_contract())
 }
 
@@ -178,6 +181,12 @@ impl super::plugin::GlossaryPlugin {
                     created: false,
                 })
             }
+            // 术语定义**不可删除**（与 task / heartbeat 同一口径）：术语可覆盖，
+            // 没有「删掉定义」这件事；节点已 `undeletable`，这里再守住写口。
+            Some(vdfs_delete::ACTION_KEY) => Err(VdfsError::Forbidden(
+                "术语定义不可删除；同一术语用新释义重新写入即可覆盖".into(),
+            )
+            .into()),
             Some("vdfs.mkdir") => Err(VdfsError::NotImplemented.into()),
             _ => Err(VdfsError::invalid(format!(
                 "[glossary] 不支持的动作：{:?}",

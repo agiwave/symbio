@@ -58,3 +58,12 @@ fn a_valid_list_passes() {
     }))
     .is_ok());
 }
+
+/// 任务表是单例资源：可写不可删（删除恒被拒绝），节点自述必须如实关掉删除入口。
+#[test]
+fn table_node_is_writable_but_not_deletable() {
+    let node = super::table_node();
+    assert!(node.access.read && node.access.write);
+    assert!(!node.deletable, "任务表不可删除，别给必然失败的删除入口");
+    assert!(node.schema_contract().is_some(), "自描述契约随节点给出");
+}

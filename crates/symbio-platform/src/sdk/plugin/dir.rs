@@ -776,8 +776,11 @@ impl PluginConfigFile {
     /// 不是某个保留地址段。`ext` 显式声明为 `form`，覆盖由文件名推导出的 `yml`
     /// （这正是 `ext` 的用途：呈现方式由声明决定，不由文件名猜）。
     pub fn node(&self) -> VdfsNode {
+        // 配置文档是**单例**：可写不可删（删除没有语义，本类也不实现 delete 分支）。
+        // 不关掉机制默认的删除入口，详情页就会摆一个点下去必然失败的按钮。
         let mut n = VdfsNode::file(PLUGIN_FILE, &self.label, VdfsAccess::READ_WRITE)
-            .with_seg(self.dir.name());
+            .with_seg(self.dir.name())
+            .undeletable();
         n.ext = Some(VDFS_EXT_FORM.to_string());
         n.schema = serde_json::to_value(&self.definition).ok();
         n

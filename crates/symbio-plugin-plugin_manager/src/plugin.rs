@@ -113,7 +113,11 @@ fn prefs_owner() -> Option<&'static str> {
 }
 
 fn section_node(s: &SectionSpec, owner: &str) -> VdfsNode {
-    let mut n = VdfsNode::file(s.id, s.label, VdfsAccess::READ_WRITE).with_seg(owner);
+    // 配置分区是单例视图：可写不可删（本类对 delete 回「未知路径」），
+    // 关掉机制默认的删除入口。
+    let mut n = VdfsNode::file(s.id, s.label, VdfsAccess::READ_WRITE)
+        .with_seg(owner)
+        .undeletable();
     n.ext = Some(s.id.to_string());
     n.status = symbio_plugin_api::VDFS_STATUS_NONE.to_string();
     // 用户不会用内部的 `appearance` / 「界面」称呼这个面板，他们说的是「外观」「主题」

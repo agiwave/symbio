@@ -587,6 +587,9 @@ pub(crate) fn definition_node() -> VdfsNode {
     VdfsNode::file(SEG_DEFINITION, TITLE_DEFINITION, VdfsAccess::file(true))
         .with_ext(VDFS_EXT_FORM)
         .with_description("基本信息页：名称与系统提示词（表单；改这里就是改这个智能体的身份）")
+        // 单例视图（智能体自身的一格），不是可删资源：删除恒被拒绝
+        // （`definition_at` 的 `Delete` 臂），关掉机制默认的删除入口。
+        .undeletable()
         .with_schema(schema)
 }
 
@@ -603,7 +606,8 @@ pub(crate) fn status_node() -> VdfsNode {
 /// 资源，因此 `hidden`——只影响清单；`vdfs_read` 按 `<aid>/tool_archives/<file>`
 /// 寻址照常，带 `with_hidden`（`vdfs_read::Request` 契约载荷）的 list 也看得见。
 pub(crate) fn tool_archives_dir_node() -> VdfsNode {
-    let mut node = VdfsNode::dir("tool_archives", TITLE_TOOL_ARCHIVES, VdfsAccess::LIST);
+    let mut node = VdfsNode::dir("tool_archives", TITLE_TOOL_ARCHIVES, VdfsAccess::LIST)
+        .with_description("工具结果存档：超限工具结果的全文，按需取回");
     node.hidden = true;
     node
 }

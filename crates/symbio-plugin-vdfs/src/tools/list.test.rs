@@ -139,9 +139,29 @@ fn a_multiline_description_is_flattened_and_clipped() {
 /// 没有自述 / 没有契约的节点：两个键都不出现（不是空值）。
 #[test]
 fn a_plain_node_gains_no_empty_keys() {
-    let e = entry_of(&VdfsNode::file("a.md", "a", VdfsAccess::READ));
+    let e = entry_of(&VdfsNode::file("a", "a", VdfsAccess::READ));
     assert!(e.get("description").is_none());
     assert!(e.get("contract").is_none());
+    assert!(e.get("title").is_none(), "标题与名字相同不重复占键");
+    assert!(e.get("deletable").is_none(), "缺省可删不占线");
+}
+
+/// 条目必须带**能力位**与**展示名**：模型列一次目录就知道每一项能不能改、
+/// 叫什么名字，不必逐项盲试或再读一遍节点。
+#[test]
+fn entries_carry_capability_and_display_title() {
+    let node =
+        VdfsNode::file("abc123", "我的智能体", VdfsAccess::READ_WRITE).with_description("摘要");
+    let e = entry_of(&node);
+    assert_eq!(e["name"], json!("abc123"), "name 始终是寻址用的路径段");
+    assert_eq!(e["access"], json!("rw"), "能力只认访问位，必须随条目给");
+    assert_eq!(e["title"], json!("我的智能体"), "标题与名字不同才带");
+
+    // 单例资源（可写但不可删）：只在否定时显式报出，别让模型盲试删除。
+    let singleton = VdfsNode::file("table", "任务表", VdfsAccess::READ_WRITE).undeletable();
+    let e = entry_of(&singleton);
+    assert_eq!(e["access"], json!("rw"));
+    assert_eq!(e["deletable"], json!(false));
 }
 
 /// 超过上限即截断，且 `truncated` 与 `MAX_ENTRIES` 一致（不静默截断）。

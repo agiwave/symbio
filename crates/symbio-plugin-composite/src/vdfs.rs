@@ -400,7 +400,13 @@ impl CompositeVdfs {
         if key.as_deref() == Some(vdfs_read::Request::ACTION_KEY) {
             let is_envelope = shape.as_ref().is_some_and(|v| v.get("node").is_some());
             if is_envelope {
-                let r = payload_as::<vdfs_read::Response>(resp)?;
+                let mut r = payload_as::<vdfs_read::Response>(resp)?;
+                // 挂载根的自述兜底：容器合成挂载点节点（`dir_node`，列根时看到的那一份）
+                // 时说明取自 `PLUGIN.yml` 身份；属主自己的根节点若没写说明，读该挂载点
+                // 就会把它丢掉——列根有、钻进去没有。缺省时按同一份身份补上。
+                if rest.is_empty() && r.node.description.is_none() {
+                    r.node.description = self.registry.dir_of(name).identity().description;
+                }
                 let with_hidden = ctx
                     .payload::<vdfs_read::Request>()
                     .map(|r| r.with_hidden)

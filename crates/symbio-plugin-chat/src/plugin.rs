@@ -652,8 +652,12 @@ impl ChatPlugin {
         let rest: Vec<&str> = segments.collect();
         match rest.as_slice() {
             [] => Ok(vec![
+                // 与 `stat` 同一份访问位（`rw`）：快照可写（改标题 / 成员，兼容旧客户端），
+                // 但不可删——删除只对整间房开放，节点因此显式 `undeletable`。
                 VdfsItem::new(
-                    VdfsNode::file(ROOT_FILE, "群聊快照", VdfsAccess::READ).with_ext("json"),
+                    VdfsNode::file(ROOT_FILE, "群聊快照", VdfsAccess::READ_WRITE)
+                        .with_ext("json")
+                        .undeletable(),
                 ),
                 VdfsItem::new(
                     VdfsNode::dir("messages", "消息", VdfsAccess::LIST_TRAVERSE)
@@ -752,9 +756,11 @@ impl ChatPlugin {
                     .map_err(VdfsError::not_found)?;
                 Ok(room_node(&file))
             }
-            [ROOT_FILE] => {
-                Ok(VdfsNode::file(ROOT_FILE, "群聊快照", VdfsAccess::READ_WRITE).with_ext("json"))
-            }
+            [ROOT_FILE] => Ok(
+                VdfsNode::file(ROOT_FILE, "群聊快照", VdfsAccess::READ_WRITE)
+                    .with_ext("json")
+                    .undeletable(),
+            ),
             ["messages"] => Ok(VdfsNode::dir("messages", "消息", VdfsAccess::LIST_TRAVERSE)
                 .with_icon(ICON_MESSAGES)),
             ["members"] => Ok(VdfsNode::dir(
@@ -1398,6 +1404,8 @@ async fn member_state_node(path: &Path) -> VdfsNode {
     let mut node = VdfsNode::file(crate::store::STATE_FILE, "处理进度", VdfsAccess::READ_WRITE)
         .with_ext("json")
         .with_description("成员在本房间已消费到的消息序号（不是人类已读回执），写入只前进")
+        // 状态格不可删（删除只对整间房 / 成员开放）：别给一个必然失败的删除入口。
+        .undeletable()
         .with_schema_contract(json!({
             "own": {
                 "type": "object",
@@ -1522,10 +1530,13 @@ async fn stat_attachment(root: &Path, rest: &[&str]) -> VdfsResult<VdfsNode> {
 }
 
 async fn extension_file_node(name: &str, path: &Path) -> VdfsNode {
+    // 扩展文件可写但不可删（删除只对整间房 / 成员开放）：关掉机制默认的删除入口。
     if !name.ends_with(".message") {
-        return VdfsNode::file(name, name, VdfsAccess::READ_WRITE);
+        return VdfsNode::file(name, name, VdfsAccess::READ_WRITE).undeletable();
     }
-    let mut node = VdfsNode::file(name, name, VdfsAccess::READ_WRITE).with_ext("message");
+    let mut node = VdfsNode::file(name, name, VdfsAccess::READ_WRITE)
+        .with_ext("message")
+        .undeletable();
     if let Ok(bytes) = tokio::fs::read(path).await {
         if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
             for key in ["id", "principal", "type", "status", "seq", "meta"] {
@@ -1541,7 +1552,9 @@ async fn extension_file_node(name: &str, path: &Path) -> VdfsNode {
                     .insert("tool_call_id".into(), call_id.clone());
             }
             if let Some(title) = value.get("title").and_then(Value::as_str) {
-                node.name = title.into();
+                // 标题是展示名（`title`），不是路径段：`name` 必须保持真实文件名，
+                // 否则列表里的名字再也寻址不回这条地址（`fill_paths` 也按 name 拼）。
+                node.title = title.into();
             }
             let content = value.get("content");
             let text = content

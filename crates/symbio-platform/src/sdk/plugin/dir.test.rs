@@ -125,6 +125,10 @@ fn config_node_is_a_form_document_named_by_the_real_file() {
     assert_eq!(n.ext.as_deref(), Some(VDFS_EXT_FORM));
     assert_eq!(n.access.flags(), "rw");
     assert!(!n.is_dir(), "配置是文件而非目录");
+    assert!(
+        !n.deletable,
+        "配置文档是单例：可写不可删，关掉机制默认的删除入口"
+    );
     assert_eq!(
         n.schema.as_ref().unwrap()["sections"][0]["fields"][0]["key"],
         "port"

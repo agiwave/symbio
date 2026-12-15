@@ -81,6 +81,8 @@ fn schema_contract() -> Value {
 fn config_node() -> VdfsNode {
     VdfsNode::file(SEG_CONFIG, CONFIG_LABEL, VdfsAccess::READ_WRITE)
         .with_description("当前智能体的心跳任务配置；空闲达到间隔后自动发送提示词触发一轮工作")
+        // 单例资源：不可删除（停用走 `action = "cancel"`，见契约 `body`）。
+        .undeletable()
         .with_schema_contract(schema_contract())
 }
 

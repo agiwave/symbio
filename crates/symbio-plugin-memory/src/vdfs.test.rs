@@ -182,6 +182,17 @@ async fn root_lists_both_memory_files() {
         "工作区条目用挂载名"
     );
     assert_eq!(nodes[1].node.access, VdfsAccess::READ_WRITE);
+    assert!(
+        !nodes[1].node.deletable,
+        "记忆不可删除（删除恒被拒绝）：节点要关掉机制默认的删除入口"
+    );
+    let contract = nodes[1]
+        .node
+        .schema_contract()
+        .expect("记忆节点要带自描述契约（正文怎么写、能写多大）");
+    assert!(contract["body"]["description"]
+        .as_str()
+        .is_some_and(|d| d.contains("上限")));
     assert_eq!(
         nodes[1].node.effective_ext().as_deref(),
         Some("md"),

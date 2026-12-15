@@ -11,7 +11,8 @@
 //! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测智能体
 //!    cli1a175d1ea440：输出 28 条，模型只复述了它读到的前 17 条，然后宣布剩下的
 //!    「是第二层」。条数写在回执上它就知道自己该说几个。
-//! 3. **一行说明与契约面名**——`description` 压成一行并截断（发现线索，不是文档），
+//! 3. **一行说明、能力与契约面名**——`description` 压成一行并截断（发现线索，不是文档），
+//!    `access` 给能力位（`r`/`w`/`l`/`t`，模型据此决定能改哪些项，不必盲试），
 //!    `contract` 只报**有哪几面**，绝不内联正文：children 是最热路径，
 //!    把最贵的字节放在这里会稀释模型对当前任务的注意力。
 
@@ -31,13 +32,27 @@ pub(crate) const DESC_MAX_CHARS: usize = 80;
 ///
 /// 单独成函数是为了能直接喂一个构造好的节点去测：走真实磁盘的用例只能造出
 /// 「没有 description / contract」的物理节点，回显逻辑在那里永远测不到。
+///
+/// 能力（`access`）必须在这里给：规范的不变量是「能力只认访问位」，而列目录是
+/// 模型最省的一次调用——少了它，模型只能对每一项盲试 `vdfs_write` / `vdfs_delete`
+/// 才知道能不能改。`title` 只在**与 `name` 不同**时出现（名字是寻址用的路径段，
+/// 标题是给人看的展示名；相同的节点不重复占一个键）。`deletable` 只报否定值
+/// （与节点线格式同一口径：缺省为真，不占线）。
 pub(crate) fn entry_of(n: &VdfsNode) -> Value {
     let mut entry = json!({
         "name": n.name,
         "type": if n.is_dir() { "directory" } else { "file" },
+        "access": n.access,
         "size": n.size.unwrap_or(0),
         "modified": n.updated_at.unwrap_or(0),
     });
+    // 展示名：与路径段不同才带（如智能体 `name = id`、`title = 名称`）。
+    if !n.title.is_empty() && n.title != n.name {
+        entry["title"] = json!(n.title);
+    }
+    if !n.deletable {
+        entry["deletable"] = json!(false);
+    }
     // 一行说明：模型列一次目录就知道每一项是干什么的，不必逐项再读。
     if let Some(desc) = n
         .description

@@ -199,15 +199,17 @@ impl ProfilePlugin {
                     ),
                     "me" => profile_node(),
                     "me/profile.json" => {
+                        // 兼容别名：与 `me` 同一份资料，单例不可删（删除恒被拒绝）。
                         let mut node =
                             VdfsNode::file(PROFILE_FILE, "个人资料", VdfsAccess::READ_WRITE)
-                                .with_ext("form");
+                                .with_ext("form")
+                                .undeletable();
                         node.schema = serde_json::to_value(profile_definition()).ok();
                         node
                     }
-                    "me/avatar" => {
-                        VdfsNode::file("avatar", "头像", VdfsAccess::READ_WRITE).with_ext("image")
-                    }
+                    "me/avatar" => VdfsNode::file("avatar", "头像", VdfsAccess::READ_WRITE)
+                        .with_ext("image")
+                        .undeletable(),
                     _ => return Err(VdfsError::not_found(format!("路径不存在：{path}")).into()),
                 };
                 let out = vdfs_read::Response::at(path, node)
