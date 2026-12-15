@@ -371,7 +371,7 @@ async fn result_carries_the_llm_visible_text_in_output() {
 
     let data = tool()
         .run(
-            serde_json::json!({ "pattern": "MARK", "path": "." }),
+            serde_json::json!({ "regex": "MARK", "path": "." }),
             &env,
             ctx,
         )

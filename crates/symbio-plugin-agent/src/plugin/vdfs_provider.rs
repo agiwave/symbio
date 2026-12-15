@@ -54,10 +54,9 @@ pub(crate) enum VdfsOp {
     },
 }
 
-/// 域响应（**线上形状的唯一装配点**收在 [`respond_vdfs`]）：
-/// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
-/// write → `vdfs_write::Response`、action → `action::Outcome`、
-/// delete / mkdir → 空载荷。
+/// 域响应：`List` / `Stat` / `Read` 是**内部读动词**，只由 [`AgentPlugin::inspect`]
+/// 消费并装配成 `vdfs_read::Response`，不能直接成包；线上形状的唯一装配点在
+/// [`respond_vdfs`]（write / post / action / unit）。
 pub(crate) enum VdfsReply {
     List(Vec<VdfsItem>),
     Stat(VdfsNode),
@@ -204,18 +203,21 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
 }
 
 /// 域响应 → 线上载荷（**响应形状的唯一装配点**）：
-/// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
-/// write → `vdfs_write::Response`、action → `action::Outcome`、
-/// delete / mkdir → 空载荷。
+/// write → `vdfs_write::Response`、post → `message_post::Response`、
+/// action → `action::Outcome`、unit → 空载荷。
+///
+/// `List` / `Stat` / `Read` 是内部读动词，只能由 [`AgentPlugin::inspect`] 装配成
+/// `vdfs_read::Response`；走到这里说明线上出口漏了一只读动词，返回内部错误而不是
+/// 回退到裸节点 / 裸清单 / 裸正文。
 pub(super) fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayload> {
     match resp {
-        VdfsReply::List(items) => respond(&items),
-        VdfsReply::Stat(node) => respond(&node),
-        VdfsReply::Read(content) => respond(&content),
         VdfsReply::Write(w) => respond(&w),
         VdfsReply::Post(p) => respond(&p),
         VdfsReply::Action(a) => respond(&a),
         VdfsReply::Unit => respond_empty(),
+        VdfsReply::List(_) | VdfsReply::Stat(_) | VdfsReply::Read(_) => {
+            Err(VdfsError::internal("内部读动词只能经 inspect 装配成 vdfs_read::Response").into())
+        }
     }
 }
 
@@ -247,7 +249,7 @@ impl AgentPlugin {
                 let ctx = ctx.clone();
                 let room_adr = notice.room_adr;
                 tokio::spawn(async move { plugin.schedule_group(&ctx, &room_adr).await });
-                return Ok(PluginPayload::new(&serde_json::json!({ "ok": true })));
+                return respond(&Outcome::ok("已接收通知"));
             }
             _ => {}
         }

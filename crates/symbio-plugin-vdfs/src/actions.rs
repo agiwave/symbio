@@ -429,9 +429,9 @@ pub(crate) async fn search_via(
     fs: &UnifiedFs,
     ctx: &Arc<dyn PluginInvokeRequest>,
     base: &str,
-    pattern: &str,
+    glob: &str,
 ) -> VdfsResult<VdfsSearchResult> {
-    if pattern.starts_with('/') || pattern.starts_with('\\') {
+    if glob.starts_with('/') || glob.starts_with('\\') {
         return Err(VdfsError::invalid(
             "不允许使用绝对路径。请使用相对 Glob 模式。",
         ));
@@ -439,12 +439,12 @@ pub(crate) async fn search_via(
     // 与物理层、shell 策略共用同一条规则（按段判定，与分隔符无关）：
     // 原先的 `contains("../") || contains("..\\") || == ".."` 会放过 `a/..`
     // 这种 `..` 收尾的写法——三处各写一份，就必然三处各漏一处。
-    if symbio_plugin_api::vdfs_has_parent_segment(pattern) {
+    if symbio_plugin_api::vdfs_has_parent_segment(glob) {
         return Err(VdfsError::invalid(
             "不允许在 Glob 模式中使用路径遍历 ('..')。",
         ));
     }
-    let pat = glob::Pattern::new(pattern)
+    let pat = glob::Pattern::new(glob)
         .map_err(|e| VdfsError::invalid(format!("无效的 Glob 模式：{e}")))?;
 
     let base_dir = base.trim_end_matches('/').to_string();

@@ -47,7 +47,7 @@ fn mutating_tools_declare_approval_targets_and_effects() {
 /// `vdfs_list` / `vdfs_stat` / `vdfs_read` 合并为 `vdfs_read`——模型拿到地址时不知道
 /// 它是「像文档一样有正文」还是「像目录一样有子项」，分三个工具就是逼它先猜一次，
 /// 猜错再换一个，这是每读一个陌生地址平均两次往返的来源。合并后 `node` / `children` /
-/// `body` 三面由一次调用按节点类型给出，`parts` 用于明确收窄。
+/// `body` 三面由一次调用按访问位与节点类型给出。
 ///
 /// **没有 `vdfs_move`**：移动整条下线了（`vdfs.*` 动作契约里没有带第二个地址的
 /// 请求）——核心层不收「两个地址」的操作，要用移动由外层组合，当前外层没提供。
@@ -68,6 +68,22 @@ fn tools_cover_all_ops() {
             "vdfs_delete",
         ]
     );
+}
+
+#[test]
+fn search_takes_a_glob_not_the_content_search_pattern() {
+    let meta = vdfs_tools(empty_fs())
+        .into_iter()
+        .find(|(m, _, _)| m.name == "vdfs_search")
+        .map(|(m, _, _)| m)
+        .expect("vdfs_search 在工具清单里");
+    let props = meta.input_schema["properties"].as_object().unwrap();
+    assert!(props.contains_key("glob"), "文件名匹配参数名是 glob");
+    assert!(
+        !props.contains_key("pattern"),
+        "不与内容搜索共用含糊的 pattern"
+    );
+    assert_eq!(meta.input_schema["required"], serde_json::json!(["glob"]));
 }
 
 /// `vdfs_write` 的两个 kind：`dir` 建目录且拒绝正文，其余落文件。

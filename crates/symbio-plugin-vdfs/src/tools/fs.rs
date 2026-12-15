@@ -199,10 +199,10 @@ impl ToolFs {
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
-        pattern: &str,
+        glob: &str,
     ) -> VdfsResult<VdfsSearchResult> {
         let fs = self.entry(ctx).await?;
-        search_via(&fs, ctx, path, pattern).await
+        search_via(&fs, ctx, path, glob).await
     }
 }
 

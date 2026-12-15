@@ -65,7 +65,7 @@ fn retrieval_address(rel: &str, agent_addr: Option<&str>) -> String {
 ///
 /// 与 `agent/paths.rs` 的取回协议同义——它描述的是**用户可见的取回入口**，
 /// 不是智能体存储布局；跟着写文案的一侧住，避免环为了一个字符串去认识智能体。
-pub const RETRIEVAL_HINT: &str = "（取回：vdfs_read 该路径，按 offset/limit 分段读取）";
+pub const RETRIEVAL_HINT: &str = "（取回：vdfs_read 该路径，按 offset/max_lines 分段读取）";
 
 /// 守卫结果
 #[derive(Default)]

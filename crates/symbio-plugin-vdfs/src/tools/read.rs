@@ -11,20 +11,20 @@
 //!
 //! | 面 | 来源 | 什么时候有 |
 //! |---|---|---|
-//! | `node` | `stat` | 恒有（除非 `parts` 明确不要） |
+//! | `node` | `stat` | 恒有 |
 //! | `children` | `list` | 节点可列（`l` 位） |
 //! | `body` | `read` | 节点可读（`r` 位） |
 //!
 //! **缺省按访问位给齐**：有 `l` 位给 `children`、有 `r` 位给 `body`，`node` 恒给。
 //! 这样最常见的两种意图（「看看这里有什么」「读这段内容」）都是零猜测的一次调用；
-//! `parts` 用于明确的收窄（例如只想知道类型与访问位：`["node"]`）。
+//! 契约层的 `parts` 收窄与 `children` 窗口供前端与内部调用使用，不展开给模型。
 //!
 //! `body` 上仍保留行号与分页——那是给模型读代码 / 长文本用的呈现，与合并不冲突。
 //!
 //! 工具本身不认识任何地址协议：`path` 交给 [`ToolFs`] → [`UnifiedFs`] →
 //! [`crate::protocols`]，由协议层决定读本地文件、虚拟资源还是 http/https URL。
 
-use super::{list, tool, ToolFs};
+use super::{list, receipt, tool, ToolFs};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -32,9 +32,6 @@ use symbio_plugin_api::{
     missing_caller, port_result, vdfs_read, CapabilityMeta, CapabilityRiskLevel, ExecEnv,
     PluginError, PluginInvokeRequest, PortExecContext, PortExecutor, PortInput, PortOutcome,
 };
-
-/// 可选的三个面。顺序即回包里的呈现顺序。
-const FACES: [&str; 3] = ["node", "children", "body"];
 
 /// 读地址工具（工具端口执行体）
 pub struct ReadTool {
@@ -49,18 +46,13 @@ impl ReadTool {
     pub fn meta(&self) -> CapabilityMeta {
         tool(
             "vdfs_read",
-            "读一个地址：一次给出节点自述（node）、目录的子项（children）或文件的正文（body），不必先猜它是文件还是目录。缺省 node + 按类型的那一面（目录给 children，文件给 body）；parts 可只要其中几面。path 可以是本地/虚拟路径，也可以是 http:// 或 https:// URL（只读 GET）。正文带行号与 [行 X-Y，共 N 行] 摘要；二进制返回 body.b64 且 body.binary=true。node.schema.contract 是该地址的数据契约（children = 接受哪些子节点，body = 正文结构）；某面为 {\"$ref\":\"<地址>\"} 时用本工具读它。",
+            "读一个地址：一次给出节点自述（node）、目录的子项（children）或文件的正文（body），不必先猜它是文件还是目录。缺省按访问位给齐：node 恒有，有 l 位给 children、有 r 位给 body。path 可以是本地/虚拟路径，也可以是 http:// 或 https:// URL（只读 GET）。正文带行号与 [行 X-Y，共 N 行] 摘要，用 offset / max_lines 按行分页；二进制返回 body.b64 且 body.binary=true。node.schema.contract 是该地址的数据契约（children = 接受哪些子节点，body = 正文结构）；某面为 {\"$ref\":\"<地址>\"} 时用本工具读它。",
             json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": super::PATH_SHORT },
-                    "parts": {
-                        "type": "array",
-                        "items": { "type": "string", "enum": FACES },
-                        "description": "只要哪几面；缺省 = node + 按类型的那一面（目录 children / 文件 body）"
-                    },
                     "offset": { "type": "integer", "description": "正文起始行号（从 1 开始，默认 1）" },
-                    "limit": { "type": "integer", "description": "正文返回的最大行数（默认全部）" },
+                    "max_lines": { "type": "integer", "description": "正文最多返回的行数（默认全部）" },
                     "ignore": {
                         "type": "array",
                         "items": { "type": "string" },
@@ -72,8 +64,7 @@ impl ReadTool {
             vec![
                 "{\"path\":\"README.md\"}",
                 "{\"path\":\"vap://agent/main\"}",
-                "{\"path\":\"src/main.rs\",\"offset\":1,\"limit\":50}",
-                "{\"path\":\"vap://agent/main/message\",\"parts\":[\"node\"]}",
+                "{\"path\":\"src/main.rs\",\"offset\":1,\"max_lines\":50}",
             ],
             CapabilityRiskLevel::Low,
             // 读不改变工作目录：不声明任何行为（空集是显式的，见 `tools::tool`）。
@@ -93,41 +84,6 @@ impl PortExecutor for ReadTool {
     }
 }
 
-/// `parts` 的解析与校验：未知面名必须报错。
-///
-/// 静默忽略拼错的面名会让模型以为「要了但没给」——那比直接拒绝更贵，它会再试一次。
-fn parts_of(args: &Value) -> Result<Option<Vec<String>>, PluginError> {
-    let Some(raw) = args.get("parts") else {
-        return Ok(None);
-    };
-    let Some(arr) = raw.as_array() else {
-        return Err(PluginError::ValidationError(
-            "parts 必须是数组，如 [\"node\",\"children\"]".to_string(),
-        ));
-    };
-    let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let Some(name) = item.as_str() else {
-            return Err(PluginError::ValidationError(
-                "parts 的每一项都必须是字符串".to_string(),
-            ));
-        };
-        if !FACES.contains(&name) {
-            return Err(PluginError::ValidationError(format!(
-                "parts 里有不认识的字段：{name}（可选：{}）",
-                FACES.join(" / ")
-            )));
-        }
-        out.push(name.to_string());
-    }
-    if out.is_empty() {
-        return Err(PluginError::ValidationError(
-            "parts 不能为空数组：至少给一面，或整个省略按缺省给".to_string(),
-        ));
-    }
-    Ok(Some(out))
-}
-
 impl ReadTool {
     async fn run(
         &self,
@@ -137,34 +93,18 @@ impl ReadTool {
     ) -> Result<Value, PluginError> {
         super::ensure_required(&args, "path")?;
         let path = super::path_of(&args);
-        let parts = parts_of(&args)?;
 
         // **一次调用**把三面拿齐。存在性与访问位校验也在这一个往返里完成：
         // 不存在 ⇒ 这里就报 NotFound；不可读 ⇒ provider 在 `wants` 为真时报错。
         //
-        // 工具层不传 children 窗口参数：`limit` 在本工具里是**正文行数**，
+        // 工具层不传 children 窗口参数：`max_lines` 在本工具里是**正文行数**，
         // 而契约的 `limit` / `before` / `with_hidden` 是子项窗口。子项截断由
         // `list::children_of` 的 `MAX_ENTRIES` 统一做；窗口参数留给前端与内部
         // 调用，不展开成 LLM 工具参数，避免把工具面撑成第二个协议。
-        let req = vdfs_read::Request {
-            parts: parts
-                .as_ref()
-                .map(|list| list.iter().map(|n| face_of(n)).collect()),
-            ..Default::default()
-        };
+        let req = vdfs_read::Request::default();
         let resp = self.fs.inspect(&ctx, &path, &req).await?;
 
-        let want_node = parts
-            .as_ref()
-            .map(|list| list.iter().any(|n| n == "node"))
-            .unwrap_or(true);
-
-        let mut out = json!({ "path": resp.path });
-        if want_node {
-            out["node"] = serde_json::to_value(&resp.node)?;
-        }
-
-        let mut message = String::new();
+        let mut out = receipt::ReadReceipt::new(resp.path, resp.node);
         if let Some(ch) = resp.children {
             // 工作目录根印成 `.`：`/` 是文件系统的绝对锚点，把空地址印成 `/`
             // 会让模型下一次照着它去列磁盘根。
@@ -179,29 +119,17 @@ impl ReadTool {
                         .collect()
                 })
                 .unwrap_or_default();
-            let (entries, truncated, receipt) = list::children_of(ch.items, &ignore_globs, shown);
-            out["children"] = json!(entries);
+            let (entries, truncated, message) = list::children_of(ch.items, &ignore_globs, shown);
             // 两种截断取并集：窗口截断（provider 说还有下一页）与条目上限截断
             // （这一层不把几千条塞进上下文）。对模型是同一句话：还有更多。
-            out["truncated"] = json!(truncated || ch.truncated);
-            message = receipt;
+            out.children = Some(entries);
+            out.truncated = Some(truncated || ch.truncated);
+            out.message = Some(message);
         }
         if let Some(body) = resp.body {
-            out["body"] = body_of(&body, &args);
+            out.body = Some(body_of(&body, &args));
         }
-        if !message.is_empty() {
-            out["message"] = json!(message);
-        }
-        Ok(out)
-    }
-}
-
-/// 面名 → 契约枚举（`parts_of` 已校验过，这里不会落空）。
-fn face_of(name: &str) -> vdfs_read::Face {
-    match name {
-        "children" => vdfs_read::Face::Children,
-        "body" => vdfs_read::Face::Body,
-        _ => vdfs_read::Face::Node,
+        out.into_value()
     }
 }
 
@@ -235,12 +163,12 @@ fn body_of(body: &vdfs_read::Body, args: &Value) -> Value {
         .and_then(|v| v.as_u64())
         .map(|v| (v.max(1) as usize).saturating_sub(1))
         .unwrap_or(0);
-    let limit = args
-        .get("limit")
+    let max_lines = args
+        .get("max_lines")
         .and_then(|v| v.as_u64())
         .map(|v| v as usize);
     let start = offset.min(total);
-    let end = limit.map(|l| (start + l).min(total)).unwrap_or(total);
+    let end = max_lines.map(|l| (start + l).min(total)).unwrap_or(total);
 
     let numbered: String = lines[start..end]
         .iter()

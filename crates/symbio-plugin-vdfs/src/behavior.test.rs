@@ -67,14 +67,7 @@ fn a_mount_prefix_is_tolerated() {
 /// 读 / 统计族与未知工具：**不补**——它们不是工作目录的变更。
 #[test]
 fn read_family_annotates_nothing() {
-    for tool in [
-        "vdfs_read",
-        "vdfs_list",
-        "vdfs_stat",
-        "vdfs_search",
-        "shell",
-        "mcp__srv__vdfs_write",
-    ] {
+    for tool in ["vdfs_read", "vdfs_search", "shell", "mcp__srv__vdfs_write"] {
         assert!(
             FileChange.annotate(&input(tool, true)).is_empty(),
             "{tool} 不是写族"

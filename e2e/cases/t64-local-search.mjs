@@ -61,7 +61,7 @@ export default defineCase(
         id: 'call-content',
         match: '搜一下本地标记',
         toolCalls: [
-          { id: 'call_cs', name: 'content_search', arguments: { pattern: CONTENT_MARKER } },
+          { id: 'call_cs', name: 'content_search', arguments: { regex: CONTENT_MARKER } },
         ],
       },
       { id: 'final', afterTool: true, content: '检索跑完了。' },

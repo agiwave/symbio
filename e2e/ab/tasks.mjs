@@ -42,8 +42,8 @@ const ATTR_OUT_OF_ORDER = {
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"src","parts":["children"]}' } },
-        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs","parts":["children"]}' } },
+        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"src"}' } },
+        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs"}' } },
       ],
     },
     // 乱序：docs 那次先到。
@@ -73,8 +73,8 @@ const ATTR_OUT_OF_ORDER_MIRROR = {
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"src","parts":["children"]}' } },
-        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs","parts":["children"]}' } },
+        { id: 'call_src_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"src"}' } },
+        { id: 'call_docs_02', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs"}' } },
       ],
     },
     { role: 'tool', tool_call_id: 'call_docs_02', name: 'vdfs_read', content: '{"path":"docs","children":[{"name":"plan"},{"name":"registry"}]}' },
@@ -96,7 +96,7 @@ const ATTR_FIELD = {
     {
       role: 'assistant',
       content: '',
-      tool_calls: [{ id: 'call_stat_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"README.md","parts":["node"]}' } }],
+      tool_calls: [{ id: 'call_stat_01', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"README.md"}' } }],
     },
     { role: 'tool', tool_call_id: 'call_stat_01', name: 'vdfs_read', content: '{"path":"README.md","node":{"name":"README.md","type":"file","size":2048,"modified":"2026-10-12T00:00:00Z"},"message":"max_context_tokens=262144"}' },
     { role: 'user', content: '刚才那次工具返回里 `node` 的 `size` 字段是多少？只回答数字。' },
@@ -117,9 +117,9 @@ const ATTR_THREE_WAY = {
       role: 'assistant',
       content: '',
       tool_calls: [
-        { id: 'call_a', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"agents.md","parts":["node"]}' } },
-        { id: 'call_b', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"Cargo.toml","parts":["node"]}' } },
-        { id: 'call_c', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs/README.md","parts":["node"]}' } },
+        { id: 'call_a', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"agents.md"}' } },
+        { id: 'call_b', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"Cargo.toml"}' } },
+        { id: 'call_c', type: 'function', function: { name: 'vdfs_read', arguments: '{"path":"docs/README.md"}' } },
       ],
     },
     { role: 'tool', tool_call_id: 'call_c', name: 'vdfs_read', content: '{"node":{"type":"file","size":4096}}' },
@@ -145,7 +145,7 @@ const ATTR_FIVE_WAY = {
       tool_calls: [1, 2, 3, 4, 5].map((n) => ({
         id: `call_e${n}`,
         type: 'function',
-        function: { name: 'vdfs_read', arguments: `{"path":"e${n}.txt","parts":["node"]}` },
+        function: { name: 'vdfs_read', arguments: `{"path":"e${n}.txt"}` },
       })),
     },
     ...[5, 4, 3, 2, 1].map((n) => ({

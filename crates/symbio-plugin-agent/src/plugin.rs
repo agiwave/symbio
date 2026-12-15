@@ -766,7 +766,7 @@ fn config_definition() -> DetailDefinition {
                     // 「地址空间根」这个概念，不是某个具体前缀。根名由平台协议常量给
                     // （`VAP_SCHEME` / `declared_addr_root()`），改挂载名不必改这句文案。
                     "开轮时把地址空间根下挂的系统资源树（两层：各目录 + 目录里的条目）合并进系统提示词，\
-                     智能体据此用 vdfs_list / vdfs_read / vdfs_write 读取和修改系统资源；关闭后不注入",
+                     智能体据此用 vdfs_read / vdfs_write 读取和修改系统资源；关闭后不注入",
                     d.resource_tree_enabled,
                 )],
             },

@@ -5,7 +5,7 @@
 > 口径与「什么进基线、什么只作观测」见本脚本文件头，
 > 提取实现在 `scripts/audits/prompt-shape-audit.mjs`。
 
-场景 `full-主线装配-工具轮-对话面关闭` · 重生成于 2026-12-14 · 请求数 3
+场景 `full-主线装配-工具轮-对话面关闭` · 重生成于 2026-12-15 · 请求数 3
 
 ## 判据列（逐字段比，PS-001）
 
@@ -22,9 +22,9 @@
 
 | 请求 | 消息数 | 消息序列 | system 小节标签 | 工具数 | 正文字节 | 工具 schema 字节 | 请求体总字节 |
 |---|---|---|---|---|---|---|---|
-| req0 | 2 | system → user | 【工作区记忆】  | 13 | 1191 | 12032 | 13456 |
-| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 13 | 1247 | 12032 | 13748 |
-| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 13 | 1681 | 12032 | 14249 |
+| req0 | 2 | system → user | 【工作区记忆】  | 13 | 1191 | 12022 | 13446 |
+| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 13 | 1247 | 12022 | 13738 |
+| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 13 | 1696 | 12022 | 14254 |
 
 ## 基线（判据本体）
 
@@ -82,7 +82,7 @@
           "vdfs_delete",
           "web_search"
         ],
-        "schema_bytes": 12032
+        "schema_bytes": 12022
       }
     },
     {
@@ -148,7 +148,7 @@
           "vdfs_delete",
           "web_search"
         ],
-        "schema_bytes": 12032
+        "schema_bytes": 12022
       }
     },
     {
@@ -206,7 +206,7 @@
           },
           {
             "tag": "长期记忆",
-            "chars": 554
+            "chars": 559
           }
         ],
         [],
@@ -232,7 +232,7 @@
           "vdfs_delete",
           "web_search"
         ],
-        "schema_bytes": 12032
+        "schema_bytes": 12022
       }
     }
   ]

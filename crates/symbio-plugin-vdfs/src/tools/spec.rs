@@ -27,7 +27,7 @@
 //!
 //! 判据是「有没有表装不下的呈现逻辑」，不是「行数够不够少」。
 
-use super::{tool, ToolFs};
+use super::{receipt, tool, write_content_of, ToolFs};
 use async_trait::async_trait;
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -151,11 +151,7 @@ pub static SPECS: &[ToolSpec] = &[
                 super::ensure_required(&args, "path")?;
                 let path = super::path_of(&args);
                 p.delete(&ctx, &path).await?;
-                Ok(serde_json::json!({
-                    "success": true,
-                    "path": path,
-                    "message": format!("已删除 {path}"),
-                }))
+                receipt::DeleteReceipt::new(&path).into_value()
             })
         },
     },
@@ -195,56 +191,11 @@ pub static SPECS: &[ToolSpec] = &[
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
                 let path = super::path_of(&args);
-                // `kind` 是**节点自身的一个属性**（契约 `own` 面的 `kind`），不是写动作
-                // 的特殊分支：它原样进 `attrs`，与正文一起交给同一次 `vdfs.write`。
-                // 缺省 file 让既有调用零改动。
-                let kind = args
-                    .get("kind")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("file");
-                if kind != "file" && kind != "dir" {
-                    return Err(PluginError::ValidationError(format!(
-                        "kind 只能是 file 或 dir：{kind}"
-                    )));
-                }
-                let create = args.get("create").and_then(|v| v.as_bool()).unwrap_or(false);
-                let content = if kind == "dir" {
-                    // 目录没有正文：带 text / b64 是把两种节点混了，明说而不是静默忽略
-                    // ——静默丢弃会让模型以为内容写进去了。
-                    let has_body = ["text", "b64"].iter().any(|k| {
-                        args.get(*k)
-                            .and_then(|v| v.as_str())
-                            .is_some_and(|s| !s.is_empty())
-                    });
-                    if has_body {
-                        return Err(PluginError::ValidationError(
-                            "kind=dir 是建目录，不能带 text / b64：目录没有正文".to_string(),
-                        ));
-                    }
-                    symbio_plugin_api::VdfsContent::dir()
-                } else {
-                    let mut content = super::content_of(&args)?;
-                    // `create` 是 write 契约的写意图位（目标不存在时怎么办）。具名资源
-                    // 的就地创建语义由 provider 自持（如 agent 的智能体创建）。
-                    if create {
-                        content = content.with_create();
-                    }
-                    content
-                };
-                let data = p.write(&ctx, &path, &content, create).await?;
-                let message = if kind == "dir" {
-                    format!("已创建目录 {path}")
-                } else if data.created {
-                    format!("已创建文件 {path}")
-                } else {
-                    format!("已覆盖文件 {path}")
-                };
-                Ok(serde_json::json!({
-                    "success": true,
-                    "path": path,
-                    "created": data.created,
-                    "message": message,
-                }))
+                let prepared = write_content_of(&args)?;
+                let data = p
+                    .write(&ctx, &path, &prepared.content, prepared.create)
+                    .await?;
+                receipt::WriteReceipt::new(&path, data.created, prepared.is_dir).into_value()
             })
         },
     },
@@ -279,92 +230,45 @@ pub static SPECS: &[ToolSpec] = &[
                 let old_string = args.get("old_string").and_then(Value::as_str).unwrap_or_default();
                 let new_string = args.get("new_string").and_then(Value::as_str).unwrap_or_default();
                 let data = p.edit(&ctx, &path, old_string, new_string).await?;
-                // provider 已给出可读说明（如「内容已为最新」）时优先采用；否则据 replaced 生成
-                let message = match data.message {
-                    Some(m) if !m.is_empty() => m,
-                    _ if data.replaced == 0 => {
-                        format!("已编辑 {path}: 内容已为最新，无需修改")
-                    }
-                    _ => format!("已编辑 {path}: 替换了 {} 处", data.replaced),
-                };
-                Ok(serde_json::json!({
-                    "success": true,
-                    "path": path,
-                    // 无操作（`old_string == new_string`）在结果里是结构化的：
-                    // 读侧据此跳过，不必匹配 `message` 的中文措辞。
-                    "replaced": data.replaced,
-                    "message": message,
-                }))
+                receipt::EditReceipt::new(&path, data.replaced, data.message.as_deref()).into_value()
             })
         },
     },
     ToolSpec {
         name: "vdfs_search",
-        description: "文件名模式搜索（Glob）。pattern 为文件名 Glob（如 '**/*.rs'、'src/**/*.toml'）；path 为可选搜索基目录（相对工作目录，缺省工作目录根）。仅返回普通文件，目录不返回。",
+        description: "文件名匹配搜索（Glob）：glob 为文件名 Glob（如 '**/*.rs'、'src/**/*.toml'）；path 为可选搜索基目录（相对工作目录，缺省工作目录根）。仅返回普通文件，目录不返回。按文件内容正则搜索用 content_search。",
         schema: || {
             serde_json::json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "可选搜索基目录（相对工作目录），缺省为工作目录根" },
-                    "pattern": { "type": "string", "description": "Glob 模式，如 '**/*.rs'" }
+                    "glob": { "type": "string", "description": "文件名 Glob 模式，如 '**/*.rs'" }
                 },
-                "required": ["pattern"]
+                "required": ["glob"]
             })
         },
         examples: &[
-            "{\"pattern\":\"**/*.rs\"}",
-            "{\"pattern\":\"src/**/*.toml\"}",
+            "{\"glob\":\"**/*.rs\"}",
+            "{\"glob\":\"src/**/*.toml\"}",
         ],
         risk: CapabilityRiskLevel::Low,
         behaviors: &[],
         approval: None,
         call: |p, args, ctx| {
             Box::pin(async move {
-                super::ensure_required(&args, "pattern")?;
+                super::ensure_required(&args, "glob")?;
                 let path = args
                     .get("path")
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string();
-                let pattern = args
-                    .get("pattern")
+                let glob = args
+                    .get("glob")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let data = p.search(&ctx, &path, pattern).await?;
-                Ok(search_receipt(data))
+                let data = p.search(&ctx, &path, glob).await?;
+                receipt::SearchReceipt::from_result(data).into_value()
             })
         },
     },
 ];
-
-/// `vdfs_search` 的回执封装（结果列表 + 总计 + 截断提示）。
-const SEARCH_MAX_RESULTS: usize = 1000;
-
-fn search_receipt(mut data: crate::response::VdfsSearchResult) -> Value {
-    let mut results = std::mem::take(&mut data.results);
-    let mut truncated = data.truncated;
-    if results.len() > SEARCH_MAX_RESULTS {
-        truncated = true;
-        results.truncate(SEARCH_MAX_RESULTS);
-    }
-    results.sort();
-
-    let message = if results.is_empty() {
-        "未找到匹配的文件。".to_string()
-    } else {
-        let mut msg = results.join("\n");
-        if truncated {
-            msg.push_str(&format!(
-                "\n\n[结果已截断：显示前 {SEARCH_MAX_RESULTS} 个匹配]"
-            ));
-        }
-        msg.push_str(&format!("\n\n总计: {} 个文件", results.len()));
-        msg
-    };
-
-    serde_json::json!({
-        "results": results,
-        "truncated": truncated,
-        "message": message,
-    })
-}

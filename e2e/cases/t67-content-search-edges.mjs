@@ -62,7 +62,7 @@ export default defineCase(
         id: 'mode-content',
         match: '内容模式',
         toolCalls: [
-          { id: 'c_content', name: 'content_search', arguments: { pattern: MARK_A, output_mode: 'content' } },
+          { id: 'c_content', name: 'content_search', arguments: { regex: MARK_A, output_mode: 'content' } },
         ],
       },
       // ⚠️ 每个 `afterTool` 场景都带 `once`（夹具陷阱 14：不带就吃掉每一个工具结果轮 ⇒ 无限循环）。
@@ -71,7 +71,7 @@ export default defineCase(
         afterTool: true,
         once: true,
         toolCalls: [
-          { id: 'c_files', name: 'content_search', arguments: { pattern: MARK_A, output_mode: 'files_with_matches' } },
+          { id: 'c_files', name: 'content_search', arguments: { regex: MARK_A, output_mode: 'files_with_matches' } },
         ],
       },
       {
@@ -79,7 +79,7 @@ export default defineCase(
         afterTool: true,
         once: true,
         toolCalls: [
-          { id: 'c_count', name: 'content_search', arguments: { pattern: MARK_A, output_mode: 'count' } },
+          { id: 'c_count', name: 'content_search', arguments: { regex: MARK_A, output_mode: 'count' } },
         ],
       },
       {
@@ -87,14 +87,14 @@ export default defineCase(
         afterTool: true,
         once: true,
         toolCalls: [
-          { id: 'c_page', name: 'content_search', arguments: { pattern: MARK_A, offset: 1, head_limit: 2 } },
+          { id: 'c_page', name: 'content_search', arguments: { regex: MARK_A, offset: 1, head_limit: 2 } },
         ],
       },
       {
         id: 'truncated',
         afterTool: true,
         once: true,
-        toolCalls: [{ id: 'c_trunc', name: 'content_search', arguments: { pattern: MARK_B } }],
+        toolCalls: [{ id: 'c_trunc', name: 'content_search', arguments: { regex: MARK_B } }],
       },
       { id: 'final', afterTool: true, content: '边界都验完了。' },
     ]).start();

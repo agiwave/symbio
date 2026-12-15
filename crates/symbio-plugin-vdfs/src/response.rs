@@ -14,10 +14,9 @@
 //! 树形展开不在这一层：它是「列一层、对可遍历子目录再列一层」的组合，归调用方
 //! 自己做（前端命令面板、工具面都只发 `vdfs.read`）。
 //!
-//! 原子动作的响应形状（stat → `VdfsNode`、list → `Vec<VdfsItem>`、read →
-//! `VdfsContent`、write → `vdfs_write::Response`、action → 动作自己的回包（`action::Outcome`）、
-//! delete / mkdir → 空载荷）由各实现方经
-//! `symbio_plugin_api::respond` 装配，本文件不再复制。
+//! 资源树原语的响应形状（`vdfs_read::Response` → 读、`vdfs_write::Response` → 写、
+//! `vdfs.delete` → 由访问层回 `action::Outcome`、属主动作 → 动作自己的回包）由各实现
+//! 方经 `symbio_plugin_api::respond` 装配，本文件不再复制。
 
 use serde::{Deserialize, Serialize};
 

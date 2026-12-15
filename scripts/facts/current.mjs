@@ -599,7 +599,8 @@ function render() {
   L.push(
     "对同一个动作闭集（词表见 §2.2），前端链路与 LLM 工具链路**各有各的子集**：" +
       `逐条动作见 §2.2，工具短名见 §2.1（\`vdfs_*\` 那 ${capabilityFacts(ROOT).vdfsToolCount} 条）。` +
-      "`watch` / `unwatch` **不经工具暴露**，故工具面是动作面的真子集。",
+      "工具面把资源树原语与访问层组合操作（`vdfs_edit` / `vdfs_search`）投影给模型；" +
+      "provider 自持动作与实时订阅由前端按节点自述触发，不自动变成模型工具。",
   );
   L.push("");
 

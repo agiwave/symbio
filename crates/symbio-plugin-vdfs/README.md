@@ -76,17 +76,17 @@ URL 的 scheme 判定**早于** VDFS 路径规范化——`//`、query、fragmen
 **读只有一个工具。** `vdfs_stat` / `vdfs_list` / `vdfs_read` 曾各占一个：模型拿到一个地址时
 并不知道它是「像文档一样有正文」还是「像目录一样有子项」，只能先猜一次、错了再换一个，
 于是每读一个陌生地址平均两次往返。现在 `vdfs_read` 一次调用给三面——`node`（自述）、
-`children`（子项）、`body`（正文）——缺省按访问位给（`l` 位给 `children`、`r` 位给 `body`），
-`parts` 用于明确收窄。LLM 工具面只留常用参数（`path` / `parts` / `offset` / `limit` /
-`ignore`）；`children` 窗口（`limit` / `before` / `with_hidden`）与三面一起住在契约
-`vdfs_read::Request`，供前端与内部调用使用，不展开成工具参数。
+`children`（子项）、`body`（正文）——缺省按访问位给（恒给 `node`、`l` 位给 `children`、
+`r` 位给 `body`）。LLM 工具面只留常用参数（`path` / `offset` / `max_lines` / `ignore`）；
+契约层的 `parts` 收窄与 `children` 窗口（`limit` / `before` / `with_hidden`）供前端与
+内部调用使用，不展开成工具参数。
 
 ## 两条链路，同一批 provider
 
 前端与 LLM 消费**同一批**注册的挂载 provider，因此不存在「前端支持而 LLM 不支持」的资源；
-差异只在呈现——前端拿域响应原样渲染，工具在 `execute` 内封装。工具集是动作的**子集**：
-递归树由调用层逐层读 `children` 组合（前端 `walkAdr`）；`watch` / `unwatch` 不经 LLM 工具
-暴露，实时订阅归宿主前端，其它动作由详情 `actions` 声明后按需触发。
+差异只在呈现——前端拿域响应原样渲染，工具在 `execute` 内封装。工具把资源树原语与访问层
+组合操作投影给模型：递归树由调用层逐层读 `children` 组合（前端 `walkAdr`）；provider 自持
+动作与实时订阅由前端按节点自述触发，不自动变成模型工具。
 
 **操作与工具清单以 [docs/004-ref/006-当前事实表.md](../../docs/004-ref/006-当前事实表.md "RE-006-当前事实表") §3 为准**（动作闭集是
 `crates/symbio-platform/src/contract` 各动作模块的 `ACTION_KEY`；工具集完整性由 `tools/mod.rs` 的

@@ -181,7 +181,11 @@ impl AgentPlugin {
                     std::fs::write(&file, prompt)
                         .map_err(|e| VdfsError::invalid(format!("写入 AGENTS.md 失败：{e}")))?;
                 }
-                Ok(VdfsReply::Read(content))
+                Ok(VdfsReply::Write(vdfs_write::Response {
+                    adr: None,
+                    name: None,
+                    created: false,
+                }))
             }
             VdfsOp::Delete => Err(VdfsError::Forbidden("基本信息不可删除".to_string())),
             _ => Err(VdfsError::invalid(format!("该路径不可操作：{path}"))),

@@ -16,7 +16,7 @@
 //! ## 地址协议（实现在 `crate::protocols`）
 //!
 //! 1. **http/https**：`vdfs_read` 只读 GET 网页 / 接口正文；不支持其它动作；
-//! 2. **虚拟目录 `vap://`**：交 parent（composite 注册根）；`vdfs_list('vap://')`
+//! 2. **虚拟目录 `vap://`**：交 parent（composite 注册根）；`vdfs_read('vap://')`
 //!    即可枚举当前可访问的全部类别；
 //! 3. **其余地址 = 本机文件系统**：相对路径从工作目录开始（`README.md`），绝对路径照
 //!    操作系统解析（首部的 `/` 是绝对锚点：`/docs` 是文件系统根下的 docs，
@@ -41,6 +41,7 @@
 
 pub mod list;
 pub mod read;
+pub(crate) mod receipt;
 pub mod spec;
 
 use serde_json::Value;
@@ -84,6 +85,56 @@ pub(crate) fn content_of(args: &Value) -> Result<VdfsContent, PluginError> {
             "写入需要 text 或 b64 之一作为内容".to_string(),
         )),
     }
+}
+
+/// `vdfs_write` 的入参解析结果：已校验的载荷 + 节点类型 + 创建意图位。
+pub(crate) struct WriteContent {
+    pub content: VdfsContent,
+    pub is_dir: bool,
+    pub create: bool,
+}
+
+/// 把 `vdfs_write` 的参数装配成内容体（与前端协议的写契约同一形状）。
+///
+/// `kind` 是**节点自身的一个属性**（契约 `own` 面的 `kind`），不是写动作的特殊
+/// 分支：它原样进 `attrs`，与正文一起交给同一次 `vdfs.write`；缺省 `file` 让既有
+/// 调用零改动。目录没有正文，带上 `text` / `b64` 明说拒绝而不是静默丢弃。
+pub(crate) fn write_content_of(args: &Value) -> Result<WriteContent, PluginError> {
+    let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("file");
+    if kind != "file" && kind != "dir" {
+        return Err(PluginError::ValidationError(format!(
+            "kind 只能是 file 或 dir：{kind}"
+        )));
+    }
+    let create = args
+        .get("create")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let is_dir = kind == "dir";
+    let content = if is_dir {
+        let has_body = ["text", "b64"].iter().any(|k| {
+            args.get(*k)
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.is_empty())
+        });
+        if has_body {
+            return Err(PluginError::ValidationError(
+                "kind=dir 是建目录，不能带 text / b64：目录没有正文".to_string(),
+            ));
+        }
+        VdfsContent::dir()
+    } else {
+        let mut content = content_of(args)?;
+        if create {
+            content = content.with_create();
+        }
+        content
+    };
+    Ok(WriteContent {
+        content,
+        is_dir,
+        create,
+    })
 }
 
 /// 校验 schema 声明为 `required` 的**字符串**参数确实存在且非空。

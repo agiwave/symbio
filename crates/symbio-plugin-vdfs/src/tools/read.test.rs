@@ -5,11 +5,9 @@
 //! ——这是**每读一个陌生地址平均两次往返**的来源。本文件把合并后的判据逐条钉住：
 //!
 //! 1. **缺省一次拿齐**：目录给 `children`、文件给 `body`，`node` 恒给；
-//! 2. **`parts` 可收窄**，但未知面名 / 空数组 / 非字符串必须**报错**——静默忽略会
-//!    让模型以为「要了但没给」，它会再试一次，比直接拒绝更贵；
-//! 3. **显式点名给不出的面要说明下一步**，不能静默返回空（空值读起来像「这里什么
-//!    都没有」，真相是「你问错了面」）；
-//! 4. 正文仍在 `body.content` 字符串里（消费方 `extract_result` 第 1 条判据），
+//! 2. **工具面不暴露契约层的 `parts` / `children` 窗口**：参数只有
+//!    `path` / `offset` / `max_lines` / `ignore`，避免把工具面撑成第二个协议；
+//! 3. 正文仍在 `body.content` 字符串里（消费方 `extract_result` 第 1 条判据），
 //!    带行号与分页读数。
 
 use super::*;
@@ -46,7 +44,7 @@ async fn read(args: Value, workdir: &str) -> Result<Value, PluginError> {
 async fn a_text_file_gives_node_and_body_in_one_call() {
     let dir = fixture();
     let data = read(
-        json!({ "path": "note.txt", "offset": 2, "limit": 1 }),
+        json!({ "path": "note.txt", "offset": 2, "max_lines": 1 }),
         &dir.path().to_string_lossy(),
     )
     .await
@@ -85,7 +83,7 @@ async fn a_text_file_gives_node_and_body_in_one_call() {
 }
 
 /// 工具面只留常用参数：`children` 窗口（`limit` / `before` / `with_hidden`）
-/// 住在域契约里，不展开给 LLM，避免参数膨胀与同名歧义。
+/// 与契约层的 `parts` 收窄不展开给 LLM，避免参数膨胀与同名歧义。
 #[test]
 fn meta_keeps_llm_surface_minimal() {
     let meta = ReadTool::new(empty_fs()).meta();
@@ -96,7 +94,11 @@ fn meta_keeps_llm_surface_minimal() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, vec!["ignore", "limit", "offset", "parts", "path"]);
+    assert_eq!(keys, vec!["ignore", "max_lines", "offset", "path"]);
+    assert!(
+        meta.input_schema["properties"].get("parts").is_none(),
+        "parts 是契约层收窄，不属于模型参数"
+    );
 }
 
 /// 目录：缺省给 `node` + `children`，**一次调用**就知道里面有什么。
@@ -132,87 +134,6 @@ async fn a_directory_gives_node_and_children_in_one_call() {
         "回执要自带账目：{}",
         data["message"]
     );
-}
-
-/// `parts` 收窄：只想知道类型与访问位时，不该顺手把整个目录列一遍。
-#[tokio::test]
-async fn parts_narrow_the_answer_to_the_named_faces() {
-    let dir = fixture();
-    let data = read(
-        json!({ "path": "sub", "parts": ["node"] }),
-        &dir.path().to_string_lossy(),
-    )
-    .await
-    .expect("读自述应成功");
-    assert_eq!(data["node"]["name"], json!("sub"));
-    assert!(data.get("children").is_none(), "没点 children 就不给");
-    assert!(data.get("body").is_none());
-    assert!(data.get("message").is_none(), "没收窄之外的面就不该有回执");
-}
-
-/// 点一个节点给不出的面：**不报错**，那一面就是不给。
-///
-/// 这是 `parts` 的核心语义——**只能收窄，不能发明**。报错会把 `node` 一起收走，
-/// 等于罚调用方再问一次；不报错时它仍拿到自述与访问位，一次往返就答完「这地址
-/// 是什么形状」。
-#[tokio::test]
-async fn asking_a_directory_for_its_body_just_omits_the_face() {
-    let dir = fixture();
-    let data = read(
-        json!({ "path": "sub", "parts": ["node", "body"] }),
-        &dir.path().to_string_lossy(),
-    )
-    .await
-    .expect("读目录不是错误");
-    assert!(data.get("body").is_none(), "目录没有正文面");
-    assert_eq!(
-        data["node"]["name"],
-        json!("sub"),
-        "自述照给：一次往返就能判断这地址是什么形状"
-    );
-    assert!(data.get("children").is_none(), "没点 children 就不给");
-}
-
-/// 反过来：文件没有 `children` 面，同样不报错。
-#[tokio::test]
-async fn asking_a_file_for_children_just_omits_the_face() {
-    let dir = fixture();
-    let data = read(
-        json!({ "path": "note.txt", "parts": ["node", "children"] }),
-        &dir.path().to_string_lossy(),
-    )
-    .await
-    .expect("读文件不是错误");
-    assert!(data.get("children").is_none(), "文件没有子项面");
-    assert_eq!(data["node"]["name"], json!("note.txt"));
-    assert!(data.get("body").is_none(), "没点 body 就不给");
-}
-
-/// 未知面名 / 空数组 / 非字符串：全部报错（静默忽略会让模型再试一次）。
-#[tokio::test]
-async fn a_malformed_parts_argument_is_rejected_with_the_valid_names() {
-    let dir = fixture();
-    let wd = dir.path().to_string_lossy().to_string();
-
-    let err = read(json!({ "path": "sub", "parts": ["childern"] }), &wd)
-        .await
-        .expect_err("拼错的面名要报错");
-    let text = err.to_string();
-    assert!(text.contains("childern"), "要点名那个不认识的字段：{text}");
-    assert!(
-        text.contains("node") && text.contains("children") && text.contains("body"),
-        "拒绝时要给出可选值：{text}"
-    );
-
-    let err = read(json!({ "path": "sub", "parts": [] }), &wd)
-        .await
-        .expect_err("空数组要报错");
-    assert!(err.to_string().contains("不能为空"), "{err}");
-
-    let err = read(json!({ "path": "sub", "parts": "node" }), &wd)
-        .await
-        .expect_err("非数组要报错");
-    assert!(err.to_string().contains("必须是数组"), "{err}");
 }
 
 /// 路径不存在：以地址为主语，物理位置标明「在工作目录 … 下找」——上下文，不是候选地址。

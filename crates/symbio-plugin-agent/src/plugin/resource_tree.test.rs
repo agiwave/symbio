@@ -127,7 +127,7 @@ fn hidden_directories_are_not_listed() {
     assert_eq!(listed[0].name, "agent");
 }
 
-/// 超出 `MAX_ENTRIES_PER_DIR` 的条目被截断，并点名「还有 N 条」+ 指路 `vdfs_list`。
+/// 超出 `MAX_ENTRIES_PER_DIR` 的条目被截断，并点名「还有 N 条」+ 指路 `vdfs_read`。
 #[test]
 fn entries_over_cap_are_truncated_with_remainder_count() {
     let entries: Vec<VdfsItem> = (0..(MAX_ENTRIES_PER_DIR + 3))

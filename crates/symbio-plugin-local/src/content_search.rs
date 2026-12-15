@@ -140,18 +140,18 @@ impl ContentSearchTool {
         plugin: Option<&Arc<dyn Plugin>>,
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<Value> {
-        validate_params(args, &["pattern"]).map_err(PluginError::ValidationError)?;
+        validate_params(args, &["regex"]).map_err(PluginError::ValidationError)?;
 
-        let pattern = match args.get("pattern").and_then(|v| v.as_str()) {
+        let regex = match args.get("regex").and_then(|v| v.as_str()) {
             Some(p) if !p.is_empty() => p,
             _ => {
                 return Err(PluginError::ValidationError(
-                    "Missing or empty 'pattern' argument".into(),
+                    "Missing or empty 'regex' argument".into(),
                 ))
             }
         };
 
-        if pattern.is_empty() {
+        if regex.is_empty() {
             return Err(PluginError::ValidationError(
                 "不允许使用空模式。".to_string(),
             ));
@@ -209,7 +209,7 @@ impl ContentSearchTool {
 
         match self
             .search(
-                pattern,
+                regex,
                 plugin,
                 ctx,
                 rel_root,
@@ -251,7 +251,7 @@ impl ContentSearchTool {
     #[allow(clippy::too_many_arguments)]
     async fn search(
         &self,
-        pattern: &str,
+        regex: &str,
         plugin: &Arc<dyn Plugin>,
         ctx: &Arc<dyn PluginInvokeRequest>,
         rel_root: &str,
@@ -273,7 +273,7 @@ impl ContentSearchTool {
             .dot_matches_new_line(multiline)
             .octal(false);
         let matcher = rb
-            .build(pattern)
+            .build(regex)
             .map_err(|e| format!("无效的正则表达式: {e}"))?;
 
         // 文件名过滤：显式 include(glob) + type(ripgrep 类型名) 经 globset 合并
@@ -518,12 +518,12 @@ impl ContentSearchTool {
         CapabilityMeta {
             name: "content_search".to_string(),
             description:
-                "文件内容搜索（正则表达式）。跨平台，直接调用 ripgrep 库，遵循 .gitignore。"
+                "文件内容搜索（正则表达式）。跨平台，直接调用 ripgrep 库，遵循 .gitignore。按文件名 glob 搜索用 vdfs_search。"
                     .to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "pattern": {
+                    "regex": {
                         "type": "string",
                         "description": "正则表达式模式"
                     },
@@ -569,13 +569,13 @@ impl ContentSearchTool {
                         "description": "跳过前 N 行再返回（翻页取回被截断段落；结果尾部的分页读数会直接给出下一个 offset 与命中总数）"
                     }
                 },
-                "required": ["pattern"]
+                "required": ["regex"]
             }),
             category: Some(symbio_plugin_api::CapabilityCategory::FileOperation),
             risk: Some(CapabilityRiskLevel::Low),
             examples: Some(vec![
-                "pattern='fn main'".to_string(),
-                "pattern='TODO', include='*.rs'".to_string(),
+                "regex='fn main'".to_string(),
+                "regex='TODO', include='*.rs'".to_string(),
             ]),
             ..Default::default()
         }
