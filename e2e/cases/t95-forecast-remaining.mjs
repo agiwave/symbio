@@ -69,7 +69,13 @@ export default defineCase(
         match: ASK,
         once: true,
         content: '我先把任务登记进清单。',
-        toolCalls: [{ id: 'call_1', name: 'todo_write', arguments: { todos: TODOS } }],
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'vdfs_write',
+            arguments: { path: 'vap://task/table', text: JSON.stringify({ todos: TODOS }) },
+          },
+        ],
       },
       { id: 'after-todo', afterTool: true, content: '任务清单已登记。' },
     ]).start();

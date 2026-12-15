@@ -19,13 +19,10 @@
 pub const PORT_MODEL_ASSIST: &str = "model.assist";
 /// 工具端口：`tool` 声明，`model` 在债表里等它。
 pub const PORT_TOOL: &str = "tool";
-
 /// 模型端口；与 [`PORT_TOOL`] 同属多义拼写，消费方应 import 常量。
 pub const PORT_MODEL: &str = "model";
-
 /// 子智能体启动端口：`agent` 调用，宿主为每个 worker 请求装配执行体。
 pub const PORT_AGENT_SUBAGENT: &str = "agent.subagent";
-
 /// 智能体收件箱路径段：`agent` 自持的落点（投递走 `message.post`，这个段不是写面）。
 pub const SEG_INBOX: &str = "inbox";
 
@@ -34,3 +31,6 @@ pub const COND_CAP_TEST_CONNECTION: &str = "cap.test_connection";
 
 /// 派活能力名（治理层 `Capability::AssignWork` 的书写形态）。
 pub const CAP_ASSIGN_WORK: &str = symbio_platform::sdk::authz::CAP_ASSIGN_WORK;
+/// 资源写行为名：`vdfs_write` 声明，拥有 VDFS 资源的插件各自实现
+/// （按地址过滤、从 `text` 解析资源载荷并在 `after` 造格）。
+pub const RESOURCE_WRITE: &str = "resource_write";

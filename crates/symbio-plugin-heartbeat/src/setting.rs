@@ -5,7 +5,7 @@
 //! 智能体 metadata 是**透传的场景数据**：存储侧（`crates/symbio-plugin-agent`）只按键做浅合并，
 //! 不认识任何键的内容（`heartbeat` 与 `my_plugin_flag` 对它而言是同一种东西）。
 //! 「这块数据是什么意思」的 owner 是本插件——读写它的两半（[`crate::scheduler`]
-//! 的扫描与 [`crate::tool`] 的设置入口）因此共用这一个形状，
+//! 的扫描与 [`crate::resource`] 的设置入口）因此共用这一个形状，
 //! 而不是各拼一份 JSON。
 //!
 //! 唯一的例外要说清：智能体写路径在推导自主轮的运行参数时会读 `heartbeat.include_history`
@@ -15,15 +15,15 @@
 //! ## 落盘的通道
 //!
 //! 写走 `vdfs.write(agent/<id>)` 的 `{"metadata": {…}}` 浅合并：**按顶层键整块替换**，
-//! 与本结构的「一次写全部四格」正好同义（部分更新在 [`crate::tool`] 里
+//! 与本结构的「一次写全部四格」正好同义（部分更新在 [`crate::resource`] 里
 //! 由先读后写完成，不在存储侧）。
 
 use serde::{Deserialize, Serialize};
 
 /// 智能体心跳任务配置
 ///
-/// 存储于 `Agent.metadata.heartbeat`，由「智能体」配置页（[`super::option`]）或模型侧工具
-/// （[`super::tool`]）写入；[`super::scheduler`] 据此判定「这个智能体现在该不该开一轮」。
+/// 存储于 `Agent.metadata.heartbeat`，由「智能体」配置页（[`super::option`]）或 VDFS 资源
+/// （[`super::resource`]）写入；[`super::scheduler`] 据此判定「这个智能体现在该不该开一轮」。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HeartbeatConfig {
     /// 是否启用心跳任务
@@ -94,7 +94,7 @@ impl HeartbeatConfig {
 
     /// 配置的对外视图（与 `metadata.heartbeat` 的存储结构一致）。
     ///
-    /// 设置工具的每次回执都回这一份：配置型写入的历史版本对后续推理没有参考价值，
+    /// 资源读取的每次回执都回这一份：配置型写入的历史版本对后续推理没有参考价值，
     /// 回显生效值才是那一格该留下的东西。
     pub fn view(&self) -> serde_json::Value {
         serde_json::json!({

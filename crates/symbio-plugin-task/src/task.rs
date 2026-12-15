@@ -9,8 +9,8 @@
 //! | 调度段 [`prompt_section`] | 请求视图置顶一段 `role=user` 的提示 | 上下文 provider（`context`） |
 //! | 收束调度 | 就绪集 → `task.ready` / `task.assigned` | 收束贡献（[`ScheduleContributor`]） |
 //!
-//! 任务不是另开一份存储：任务就是事实源里的 `task.*` 事件（ 同族纪律）。清单本身
-//! （[`crate::todo_write`]）是纯内存、智能体作用域的；本模块只**转写观察到的声明**，
+//! 任务不是另开一份存储：任务就是事实源里的 `task.*` 事件（ 同族纪律）。清单声明
+//! 落在 [`crate::resource`] 的 `<根>/task/table` 资源上；本模块只**转写观察到的声明**，
 //! 不自己维护任务图。
 //!
 //! ## 六条口径（为什么是这样）
@@ -58,6 +58,7 @@ use symbio_plugin_api::effects::{
 use symbio_plugin_api::events::EVENT_AGENT_CONFIG;
 use symbio_plugin_api::reports::ReportCtx;
 use symbio_plugin_api::settle::{Contribution, Contributor, SettleFace, Settling};
+use symbio_plugin_api::vocab::RESOURCE_WRITE;
 use symbio_plugin_api::PRINCIPAL_SCHEDULER;
 use symbio_plugin_api::{actor_can_assign_work, Entity, Event, Verb};
 
@@ -66,11 +67,12 @@ use crate::decl::{
     EVENT_TASK_PROGRESS, EVENT_TASK_READY, EVENT_TASK_REWORK_CREATED,
 };
 use crate::readyset::{ready_view, ReadySetView};
+use crate::resource::{is_target, payload_of_args};
 
 // ==================== 声明态：任务表的输入形状 ====================
 //
 // 写侧（[`TaskTable`]）与落/读侧（本模块的折叠）同属本插件，没有第二个消费方。
-// `todo_write` 只声明行为名，不交记录类型——声明随效果端口走（DE-025 ）。
+// 写口只声明共享行为名 `resource_write`，不交记录类型——声明随效果端口走（DE-025 ）。
 
 /// 未声明 id 时的兜底格式（`task_{序号}`，序号从 1 起）。
 ///
@@ -81,11 +83,10 @@ pub(crate) fn default_task_id(index: usize) -> String {
     format!("task_{}", index + 1)
 }
 
-/// 一项任务的声明态（一次 `todo_write` 调用里的一项）。
+/// 一项任务的声明态（一次任务表资源写里的一项）。
 #[derive(Debug, Clone)]
 pub(crate) struct TaskItem {
-    /// 任务 id。**缺席时按 [`default_task_id`] 兜底**——工具侧填默认值，本模块对
-    /// 已经成形的载荷再兜一次底，两处同一函数。
+    /// 任务 id。**缺席时按 [`default_task_id`] 兜底**。
     pub id: String,
     /// 任务内容（入 `task.opened` 的 `goal`）。
     pub goal: String,
@@ -96,7 +97,7 @@ pub(crate) struct TaskItem {
     pub status: TaskStatus,
 }
 
-/// 任务状态（与 [`crate::todo_write`] 的 `status` 枚举同集）。
+/// 任务状态（与 [`crate::resource`] 契约里的 `status` 枚举同集）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum TaskStatus {
     /// 未开始。
@@ -457,15 +458,15 @@ fn step(entry: &mut Entry, list_id: &str, item: &TaskItem) -> Vec<Emitted> {
     out
 }
 
-/// 把一次 `todo_write` 声明折成**待落格**的 `task.*` 草稿。
+/// 把一次任务表资源写声明折成**待落格**的 `task.*` 草稿。
 ///
 /// - `produced_by` = 本轮 `user.message` 的 seq（溯源锚，I2）；
 /// - 事件号 `v2t-{词干}-{调用 id}-{n}`：宿主给的幂等词干挡跨请求撞键，调用 id 保证
-///   **同一轮里两次 `todo_write` 不撞**（各算各的 `n`），`n` 是本次声明内的序号；
+///   **同一轮里两次声明不撞**（各算各的 `n`），`n` 是本次声明内的序号；
 /// - 只产草稿，**不写事实源**：写口仍是宿主的唯一写入口（I1）。
 ///
 /// 观察状态从**两段历史**折叠：轮初快照 + 本轮已落格的草稿。少了后者，同一轮里
-/// 第二个 `todo_write` 会把第一个刚开的格再开一次——那是「两条声明各说各的」，
+/// 第二个声明会把第一个刚开的格再开一次——那是「两条声明各说各的」，
 /// 不是「后一条覆盖前一条」。
 fn drafts(call: &EffectCall<'_>, items: &[TaskItem]) -> Vec<FactDraft> {
     let mut map = rebuild(call.facts());
@@ -487,20 +488,13 @@ fn drafts(call: &EffectCall<'_>, items: &[TaskItem]) -> Vec<FactDraft> {
     out
 }
 
-/// 任务表行为名。**本 crate 自报**：工具 [`crate::todo_write::TodoWriteTool`] 在
-/// `CapabilityMeta.behaviors` 里声明它，本模块的 [`TaskTable`] 实现它，宿主只做收集。
-///
-/// 声明方与实现方同属一个能力包，所以名字住这里而不是 `plugin-api` 的共享词汇——
-/// 只有一个 owner 的名字不跨 crate 转手（`vocab` 的判据：出现在两个插件里才搬进去）。
-pub(crate) const TASK_TABLE_BEHAVIOR: &str = "task_table";
-
-/// 从 `todo_write` 的参数里读出声明项（形状即 [`TASK_TABLE_BEHAVIOR`] 的契约）。
+/// 从任务表资源的 JSON 载荷里读出声明项。
 ///
 /// 只认 `todos[]` 里的 `id` / `content` / `status` / `depends_on`：其余字段（`priority`
 /// 之类）是给模型看的提示，不落事实。`content` 为空的项跳过——没有目标的任务开出来
-/// 也只是噪声；`id` 缺席按位次兜底，与工具侧同一格式。
-fn declared_items(args: &serde_json::Value) -> Vec<TaskItem> {
-    let Some(todos) = args.get("todos").and_then(serde_json::Value::as_array) else {
+/// 也只是噪声；`id` 缺席按位次兜底。
+fn declared_items(payload: &serde_json::Value) -> Vec<TaskItem> {
+    let Some(todos) = payload.get("todos").and_then(serde_json::Value::as_array) else {
         return Vec::new();
     };
     todos
@@ -541,20 +535,14 @@ fn declared_items(args: &serde_json::Value) -> Vec<TaskItem> {
         .collect()
 }
 
-/// 任务表的**效果与写侧判断**：一次成功的 `todo_write` 声明 → `task.*` 草稿
+/// 任务表的**效果与写侧判断**：一次成功的任务表资源写 → `task.*` 草稿
 /// （DE-025 ）；不持权威的主体连写都不许写（DE-033 §3 / ）。
 ///
-/// ## 为什么实现住这里，而不是工具所在的那个插件
+/// ## owner
 ///
-/// 行为名 [`TASK_TABLE_BEHAVIOR`] 的 owner 是**任务词族**的 owner：格位、角色与
-/// 折叠（[`step`] / [`rebuild`] / [`crate::readyset`]）都在本插件。工具那边只声明「我写
-/// 任务表」，不需要也不应该知道 `task.*` 有几格。两侧各自声明，中间没有中心映射表。
-///
-/// ## 参数形状是契约的一部分
-///
-/// 「写任务表」这个名字包含了 `todos[]` 的形状（[`declared_items`]）。换一个工具来
-/// 写任务表，它要交同一个形状——那正是行为名跨进程的意义；而**改名**（`todo_write`
-/// → 别的名字）不影响本模块一个字。
+/// 共享行为名 [`RESOURCE_WRITE`] 在本插件这一侧由任务词族的 owner 实现：格位、角色与
+/// 折叠（[`step`] / [`rebuild`] / [`crate::readyset`]）都在本插件，只处理写目标为
+/// `task/table` 的调用；其它资源写由各自 owner 处理。
 pub(crate) struct TaskTable;
 
 impl ToolBehavior for TaskTable {
@@ -564,11 +552,11 @@ impl ToolBehavior for TaskTable {
     }
 
     fn behavior(&self) -> &'static str {
-        TASK_TABLE_BEHAVIOR
+        RESOURCE_WRITE
     }
 
     fn kind(&self) -> Kind {
-        Kind::LandsFacts
+        Kind::Conditional
     }
 
     /// 写侧资格（[DE-033 §3](../../../docs/003-design/033-多步任务与返工.md "DE-033-多步任务与返工")）：
@@ -582,6 +570,9 @@ impl ToolBehavior for TaskTable {
     /// 拒止**不记承诺**：工具没跑，「声明过什么」无从说起。判断不产事件——写资格
     /// 是执行窗口的资格，不是一项事实。
     fn before(&self, req: &BeforeRequest<'_>) -> BeforeDecision {
+        if !is_target(req.args) {
+            return BeforeDecision::Allow;
+        }
         let matrix = symbio_plugin_api::production_matrix();
         let may_write = matrix.can_write_name(req.principal, symbio_plugin_api::CAP_DEFINE_WORK)
             || matrix.can_write_name(req.principal, symbio_plugin_api::CAP_ASSERT_VERIFICATION);
@@ -592,7 +583,7 @@ impl ToolBehavior for TaskTable {
             BeforeRefusal::new(
                 "任务表",
                 format!(
-                    "主体 {} 不持 define.work / assert.verification，不得写任务表（todo_write）",
+                    "主体 {} 不持 define.work / assert.verification，不得写任务表",
                     req.principal
                 ),
                 symbio_plugin_api::failure_kind::PERMISSION_DENIED,
@@ -602,12 +593,15 @@ impl ToolBehavior for TaskTable {
     }
 
     fn after(&self, call: &EffectCall<'_>) -> Vec<FactDraft> {
-        // 失败的调用没有声明：`todo_write` 自己会拒掉坏清单，此时「模型声明了什么」
+        // 失败的调用没有声明：资源写自己会拒掉坏清单，此时「模型声明了什么」
         // 只是它试过什么，不是清单状态。
         if !call.success {
             return Vec::new();
         }
-        let items = declared_items(call.args);
+        let Some(payload) = payload_of_args(call.args) else {
+            return Vec::new();
+        };
+        let items = declared_items(&payload);
         if items.is_empty() {
             return Vec::new();
         }

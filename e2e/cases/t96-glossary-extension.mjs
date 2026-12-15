@@ -8,7 +8,7 @@ import './_selfrun.mjs';
 //
 // | 面 | 提交点 | 本用例的读数 |
 // |---|---|---|
-// | 工具 | `traverse` + `CapabilityRow::tool` | 模型请求的 `tools` 里出现 `glossary_define` |
+// | 资源 | `Plugin::route` + VDFS 动作分发 | 模型请求的系统提示词资源树里出现 `glossary/define` 地址，经通用 `vdfs_write` 写入 |
 // | 领域事实 | `submit_declarations!`（`Domain × Opened`） | 工具轮结束后 `glossary.defined` 真的落格 |
 // | 效果 | `submit_behavior!` + `CapabilityMeta.behaviors` | 下一轮上下文里出现那条术语 |
 // | 前置判断 | `ToolBehavior::before` | 同键同释义再定义一次，工具结果带回 `Refused: …` |
@@ -21,8 +21,8 @@ import './_selfrun.mjs';
 // ## 停用侧取什么
 //
 // 与 T89 同一口径：同一套夹具、同一类消息，只翻 `glossary` 的装配位。运行期停用拿掉
-// 的是插件实例与它注册的工具；声明 / 行为 / provider 是链接期贡献，因此这里断言的
-// 是「工具面消失 + 智能体照常跑完 + 事实源没有新格」。
+// 的是插件实例与它注册的资源路由；声明 / 行为 / provider 是链接期贡献，因此这里断言的是
+// 「资源树与写入路径消失 + 智能体照常跑完 + 事实源没有新格」。
 import {
   agentAdr, modelAdr, MockLlm,
   makeHomedir,
@@ -60,8 +60,11 @@ function scenarios() {
       toolCalls: [
         {
           id: 'call_g1',
-          name: 'glossary_define',
-          arguments: { term: TERM, definition: OLD_DEF },
+          name: 'vdfs_write',
+          arguments: {
+            path: 'vap://glossary/define',
+            text: JSON.stringify({ term: TERM, definition: OLD_DEF }),
+          },
         },
       ],
     },
@@ -74,8 +77,11 @@ function scenarios() {
       toolCalls: [
         {
           id: 'call_g2',
-          name: 'glossary_define',
-          arguments: { term: TERM, definition: NEW_DEF },
+          name: 'vdfs_write',
+          arguments: {
+            path: 'vap://glossary/define',
+            text: JSON.stringify({ term: TERM, definition: NEW_DEF }),
+          },
         },
       ],
     },
@@ -88,8 +94,11 @@ function scenarios() {
       toolCalls: [
         {
           id: 'call_g3',
-          name: 'glossary_define',
-          arguments: { term: TERM, definition: NEW_DEF },
+          name: 'vdfs_write',
+          arguments: {
+            path: 'vap://glossary/define',
+            text: JSON.stringify({ term: TERM, definition: NEW_DEF }),
+          },
         },
       ],
     },
@@ -121,7 +130,7 @@ function requestText(body) {
 const renderedLine = (definition) => `- ${TERM}：${definition}`;
 
 export default defineCase(
-  'T96 横向扩展验收：新能力 glossary 只经 plugin-api 接入——工具 / 领域事实 / 效果 / 前置判断 / 上下文在真实链路生效',
+  'T96 横向扩展验收：新能力 glossary 只经 plugin-api 接入——资源 / 领域事实 / 效果 / 前置判断 / 上下文在真实链路生效',
   async () => {
     const llm = await new MockLlm(scenarios()).start();
     const hd = homedirFor(llm.port, { glossaryEnabled: true });
@@ -144,8 +153,13 @@ export default defineCase(
       assertEq(afterFirst.length, 2, `工具轮 + 收尾轮两次请求，实际 ${afterFirst.length}`);
       const tools = toolNames(afterFirst[0].body);
       assert(
-        tools.includes('glossary_define'),
-        `新能力注册的工具应进模型工具面（实际: ${tools.join(',')}）`,
+        tools.includes('vdfs_write'),
+        `通用写入工具应在模型工具面（实际: ${tools.join(',')}）`,
+      );
+      const firstRequest = requestText(afterFirst[0].body);
+      assert(
+        firstRequest.includes('glossary/define'),
+        `系统资源树应给出可写的术语资源地址（实际: ${firstRequest.slice(0, 800)}）`,
       );
 
       // ── 第二轮：provider 把落格的术语渲染进下一轮 prompt ─────────────
@@ -284,9 +298,14 @@ export default defineCase(
       const tools = toolNames(reqs[0].body);
       assert(
         !tools.includes('glossary_define'),
-        `停用 glossary 后工具面不该含 glossary_define（实际: ${tools.join(',')}）`,
+        `停用 glossary 后工具面不该含旧专用工具（实际: ${tools.join(',')}）`,
       );
-      assert(tools.length > 0, '停用 glossary 只该拿掉它的工具，其余插件的能力应仍在');
+      assert(tools.length > 0, '停用 glossary 只该拿掉它的能力，其余插件的能力应仍在');
+      const offRequest = requestText(reqs[0].body);
+      assert(
+        !offRequest.includes('glossary/define'),
+        `停用 glossary 后资源树不该列出术语资源地址（实际: ${offRequest.slice(0, 800)}）`,
+      );
 
       const offEvents = readFileSyncSafe(
         join(offHd.homedir, 'agent', 'e2e-t96-off', 'v2-events.wal'),

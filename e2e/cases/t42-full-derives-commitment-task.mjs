@@ -55,7 +55,7 @@ import {
 /** 本用例的智能体 id */
 const AID = 'e2e-t42';
 
-/** 第 1 轮触发串：声明任务图（`todo_write`）。 */
+/** 第 1 轮触发串：声明任务图（`vdfs_write` 写 `task/table`）。 */
 const DECLARE = '登记任务';
 /** 第 2 轮触发串：委托子智能体（`agent_run`）。 */
 const DELEGATE = '委托评审';
@@ -80,7 +80,13 @@ export default defineCase(
         match: DECLARE,
         once: true,
         content: '我先把任务登记进清单。',
-        toolCalls: [{ id: 'call_1', name: 'todo_write', arguments: { todos: TODOS } }],
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'vdfs_write',
+            arguments: { path: 'vap://task/table', text: JSON.stringify({ todos: TODOS }) },
+          },
+        ],
       },
       { id: 'r1-final', once: true, content: '任务清单已登记。' },
       // ── 第 2 轮：委托子智能体（`agent_run` ⇒ 代际立约）────────────────────

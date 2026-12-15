@@ -1,6 +1,6 @@
-//! 工具入参的判据：`term` / `definition` 都必须是非空字符串且在声明上界内。
+//! 资源入参的判据：`term` / `definition` 都必须是非空字符串且在声明上界内。
 
-use super::extract_pair;
+use super::{extract_pair, parse_definition};
 use serde_json::json;
 use symbio_plugin_api::PluginError;
 
@@ -43,6 +43,14 @@ fn an_overlong_definition_is_rejected() {
     let args = json!({ "term": "债", "definition": long });
     assert!(matches!(
         extract_pair(&args),
+        Err(PluginError::ValidationError(_))
+    ));
+}
+
+#[test]
+fn invalid_json_text_is_rejected() {
+    assert!(matches!(
+        parse_definition("{not json"),
         Err(PluginError::ValidationError(_))
     ));
 }

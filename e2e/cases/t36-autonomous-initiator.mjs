@@ -43,13 +43,13 @@ import { join } from 'node:path';
 // 于是**同一个 tick、同一条链路**同时给出闸门的两侧判决——「行为可见地不同」的
 // 唯一变量就是闸门，不是别的。
 //
-// ## 心跳怎么装：经 **heartbeat 工具**（用户可见入口），不碰内部存储
+// ## 心跳怎么装：经 **heartbeat 资源**（用户可见入口），不碰内部存储
 //
-// 装心跳的正路是模型在智能体里调 `heartbeat` 工具（`action=set`，agent 插件内聚的
-// 设置入口）——它与触发、调度走同一条生产机制。`interval_seconds` 取下限 10s
-// （调度器 15s 一 tick + 0–30s 抖动），触发轮以心跳提示词作为用户发言落进转写，
-// 于是「有没有过闸」在**转写读出口**上直接可读（`vdfs.read` 智能体叶子，前端加载
-// 历史同一出口）。
+// 装心跳的正路是模型在智能体里用通用 `vdfs_write` 写 `heartbeat/config` 资源
+// （`action=set`，配置校验与落盘在心跳插件内聚）——它与触发、调度走同一条生产机制。
+// `interval_seconds` 取下限 10s（调度器 15s 一 tick + 0–30s 抖动），触发轮以心跳提示词
+// 作为用户发言落进转写，于是「有没有过闸」在**转写读出口**上直接可读（`vdfs.read`
+// 智能体叶子，前端加载历史同一出口）。
 //
 // 长驻 CLI 用**中立智能体 id**：REPL 启动时会把自己那个智能体的 `updated_at` 推到 now，
 // 拿被测智能体当 REPL 智能体就会把被测智能体的空闲基线抹掉（SID_OK 于是比 SID_BROAD
@@ -153,8 +153,11 @@ export default defineCase(
         toolCalls: [
           {
             id: 'call_hb_ok',
-            name: 'heartbeat',
-            arguments: { action: 'set', interval_seconds: INTERVAL, prompt: PROMPT_OK },
+            name: 'vdfs_write',
+            arguments: {
+              path: 'vap://heartbeat/config',
+              text: JSON.stringify({ action: 'set', interval_seconds: INTERVAL, prompt: PROMPT_OK }),
+            },
           },
         ],
       },
@@ -166,8 +169,11 @@ export default defineCase(
         toolCalls: [
           {
             id: 'call_hb_broad',
-            name: 'heartbeat',
-            arguments: { action: 'set', interval_seconds: INTERVAL, prompt: PROMPT_BROAD },
+            name: 'vdfs_write',
+            arguments: {
+              path: 'vap://heartbeat/config',
+              text: JSON.stringify({ action: 'set', interval_seconds: INTERVAL, prompt: PROMPT_BROAD }),
+            },
           },
         ],
       },
@@ -251,7 +257,7 @@ export default defineCase(
       (await cli.actionInvoke(agentAdr(aid), 'agent.stats', {}, { agent_adr: agentAdr(aid) })).body?.data;
 
     /**
-     * 某个智能体「装心跳那一轮」发出去的 `heartbeat` 调用参数。
+     * 某个智能体「装心跳那一轮」发出去的 `vdfs_write`（写 `heartbeat/config`）调用参数。
      *
      * 筛法是「最后一条 user 消息含该智能体的发言」——与 mock 的 `match` 同口径，读的是
      * **这条智能体自己的**调用。原先只在全量请求上 `.some(includes(PROMPT_OK))`：两条
@@ -267,8 +273,9 @@ export default defineCase(
           return String(users.at(-1)?.content ?? '').includes(marker);
         })
         .flatMap((r) => (r.body.messages ?? []).flatMap((m) => m.tool_calls ?? []))
-        .filter((c) => c.function?.name === 'heartbeat')
-        .map((c) => c.function?.arguments ?? '');
+        .filter((c) => c.function?.name === 'vdfs_write')
+        .map((c) => c.function?.arguments ?? '')
+        .filter((a) => a.includes('heartbeat/config'));
 
     /**
      * 超时时的现场快照。

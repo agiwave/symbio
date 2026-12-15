@@ -9,7 +9,7 @@ impl: done
 
 # Glossary 插件（项目术语表）
 
-把「这个项目里某个词到底指什么」变成一条可复用的事实：模型用工具登记术语，之后每一轮的提示词里都带着当前术语表。同一个词再次登记会覆盖旧释义；同样的释义重复登记在执行前被拒。
+把「这个项目里某个词到底指什么」变成一条可复用的事实：模型经 VDFS 资源登记术语，之后每一轮的提示词里都带着当前术语表。同一个词再次登记会覆盖旧释义；同样的释义重复登记在执行前被拒。
 
 ## 为什么它是能力面，不是玩具
 
@@ -21,13 +21,13 @@ impl: done
 
 | 面 | 实现 | 接入方式 |
 |---|---|---|
-| 工具 | [`src/tool.rs`](src/tool.rs) 的 `glossary_define` | `Plugin::traverse` 注册 `Capability` |
+| 资源 | [`src/resource.rs`](src/resource.rs) 的 `<根>/glossary/define`（读模板 / 写 JSON） | `Plugin::route` 分发 VDFS 动作 |
 | 领域事实 | [`src/decl.rs`](src/decl.rs) 的 `glossary.defined`（`Domain × Opened`） | `submit_declarations!` |
 | 效果行为 | [`src/behavior.rs`](src/behavior.rs) 的 `glossary_record` | `submit_behavior!` |
 | 前置判断 | [`src/behavior.rs`](src/behavior.rs) 的 `ToolBehavior::before`（同样的释义重复登记在执行前拒） | 同一个 `submit_behavior!` |
 | 上下文段 | [`src/context.rs`](src/context.rs) 的 `glossary_context` | `submit_context_provider!` |
 
-本插件**不导出跨插件视图**：读面就是上下文注入，没有别的插件要按名字读术语表。工具也**不声明 `tool_namespace`**——两者都会把生成物写进别的 crate，而本能力的边界是「只改自己与生成物」。
+本插件**不导出跨插件视图**：读面就是上下文注入，没有别的插件要按名字读术语表。写入口复用通用 `vdfs_write`，资源地址由系统提示词里的资源树直接给出——不注册专用工具，也不把生成物写进别的 crate，边界是「只改自己与生成物」。
 
 ## 范围
 

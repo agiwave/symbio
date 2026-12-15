@@ -65,10 +65,7 @@ const ROOT = rootArg ? path.resolve(rootArg.slice('--root='.length)) : path.reso
 const DEFAULT_BASELINE = [
   'agent_run',
   'content_search',
-  'glossary_define',
-  'heartbeat',
   'post_message',
-  'todo_write',
   'vdfs_delete',
   'vdfs_edit',
   'vdfs_read',

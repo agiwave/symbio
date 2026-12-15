@@ -394,7 +394,8 @@ async fn inner_write_is_atomic_and_uses_the_shared_mutation_lock() {
         "内层写必须等待整包发布使用的同一把锁"
     );
     drop(guard);
-    tokio::time::timeout(std::time::Duration::from_secs(5), writer)
+    // Windows 覆盖写入会经 PowerShell 保留 ACL，门禁并发负载下 5s 过紧。
+    tokio::time::timeout(std::time::Duration::from_secs(30), writer)
         .await
         .expect("内层写不得在释放锁后继续卡住")
         .expect("内层写任务不得 panic")

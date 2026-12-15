@@ -151,8 +151,8 @@ pub(crate) fn member_adr(id: &str) -> String {
 
 #[derive(Debug, Default)]
 struct RoomAgentState {
-    /// 已经处理到的消息序号。
-    watermark: u64,
+    /// 已经处理到的消息序号（与成员状态资源里的 `last_seq` 同义）。
+    processed_seq: u64,
     /// 该成员在这个房间里是否正有一轮在处理。
     running: bool,
 }
@@ -235,7 +235,7 @@ impl round::IncomingMessages for GroupInbox {
 /// 群聊里 agent→agent 的往返没有天然终点：真实模型上实测过研究员与写手互相 @
 /// 确认十几轮。判据是**最后一条人（非 agent）发言之后，智能体发出的带点名发言数**
 /// ——回执（无点名的发言）不消耗预算，因为它一定来自某一次派活。到达上限后 agent
-/// 的新派活不再唤醒成员（水位照旧推进），只为被点名的成员写一条可见进展，等人
+/// 的新派活不再唤醒成员（处理进度照旧推进），只为被点名的成员写一条可见进展，等人
 /// 接手——人再发一条就重新开始计数。
 ///
 /// 上限按「一次人发言能撑起多少步工作」定：主控把需求拆给 设计 → 开发 → 测试 是
@@ -410,7 +410,7 @@ fn format_incoming(messages: &[(&RoomMessage, bool)], self_id: &str) -> String {
     lines.join("\n")
 }
 
-/// 群聊运行的进程内状态：水位与在跑的任务。
+/// 群聊运行的进程内状态：已处理进度与在跑的任务。
 #[derive(Default)]
 pub(crate) struct GroupRuntime {
     states: Mutex<HashMap<(String, String), RoomAgentState>>,
@@ -461,7 +461,7 @@ pub(crate) async fn participants(
 
 /// 经父容器发起一次 vdfs 动作调用并把回包折成契约类型（群聊侧的统一调用形）。
 ///
-/// 房间、水位与进度文件都在**别的插件的目录**里，本插件没有直写权——跨插件
+/// 房间、处理进度与工作流文件都在**别的插件的目录**里，本插件没有直写权——跨插件
 /// 只走 route（与轮次 / 工具同一条路）。`addr` 是**资源地址**（[`root_addr`]
 /// 给出根，再拼房间路径），动作契约随 `payload` 走。
 ///
@@ -487,7 +487,7 @@ impl AgentPlugin {
         self.get_parent()
             .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))
     }
-    /// 房间有新消息：按成员水位与被 @ 情况为每个 Agent 排一轮。
+    /// 房间有新消息：按成员处理进度与被 @ 情况为每个 Agent 排一轮。
     pub(crate) fn schedule_group(
         self: &Arc<Self>,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -552,19 +552,16 @@ impl AgentPlugin {
             }) {
                 continue;
             }
-            let persisted = match member_state_ref(&snapshot, &member_adr) {
-                Some(state_ref) => self.read_watermark(&router, ctx, &state_ref).await,
-                None => 0,
-            };
+            let persisted = member_processed_seq(&snapshot, &member_adr);
             let key = (room_adr.to_string(), member_adr.clone());
             let advance_without_round = {
                 let mut states = self.group.states.lock().await;
                 let state = states.entry(key.clone()).or_insert(RoomAgentState {
-                    watermark: persisted,
+                    processed_seq: persisted,
                     running: false,
                 });
-                state.watermark = state.watermark.max(persisted);
-                let unseen_from = state.watermark;
+                state.processed_seq = state.processed_seq.max(persisted);
+                let unseen_from = state.processed_seq;
                 let deliverable = snapshot
                     .messages
                     .iter()
@@ -587,7 +584,7 @@ impl AgentPlugin {
                     starts.push((key, agent, snapshot.clone(), unseen_from));
                     continue;
                 }
-                // 没有该成员要处理的新消息：这些房间发言仍已「看过」。水位必须落盘，
+                // 没有该成员要处理的新消息：这些房间发言仍已「看过」。处理进度必须落盘，
                 // 否则进程恢复或下一次通知会把同一条旧消息重新判成未读。
                 latest > unseen_from
             };
@@ -595,7 +592,7 @@ impl AgentPlugin {
                 continue;
             }
             let written = match member_state_ref(&snapshot, &member_adr) {
-                Some(state_ref) => self.write_watermark(&router, ctx, &state_ref, latest).await,
+                Some(state_ref) => self.write_progress(&router, ctx, &state_ref, latest).await,
                 None => Err("房间快照缺少成员状态地址".to_string()),
             };
             match &written {
@@ -603,14 +600,14 @@ impl AgentPlugin {
                     let mut states = self.group.states.lock().await;
                     if let Some(state) = states.get_mut(&key) {
                         if !state.running {
-                            state.watermark = state.watermark.max(latest);
+                            state.processed_seq = state.processed_seq.max(latest);
                         }
                     }
                 }
                 Err(error) => {
                     symbio_plugin_api::plugin_warn!(
                         "agent",
-                        "写入跳过消息的群聊水位失败（{room_adr} / {member_adr}）：{error}"
+                        "写入跳过消息的成员处理进度失败（{room_adr} / {member_adr}）：{error}"
                     );
                 }
             }
@@ -662,7 +659,7 @@ impl AgentPlugin {
                 agent.id
             );
         }
-        // 运行期间插入过的新消息会把水位推到更后面；水位只记「已经处理到哪」。
+        // 运行期间插入过的新消息会把进度推到更后面；进度只记「已经处理到哪」。
         let final_seq = match &result {
             Ok(seq) => *seq,
             Err(_) => round_seq,
@@ -672,13 +669,13 @@ impl AgentPlugin {
             if let Ok(router) = self.group_router() {
                 let written = match member_state_ref(&snapshot, &member_adr(&agent.id)) {
                     Some(state_ref) => {
-                        self.write_watermark(&router, &ctx, &state_ref, final_seq)
+                        self.write_progress(&router, &ctx, &state_ref, final_seq)
                             .await
                     }
                     None => Err("房间快照缺少成员状态地址".to_string()),
                 };
                 if let Err(error) = written {
-                    symbio_plugin_api::plugin_warn!("agent", "写入群聊水位失败：{error}");
+                    symbio_plugin_api::plugin_warn!("agent", "写入成员处理进度失败：{error}");
                     succeeded = false;
                 }
             } else {
@@ -690,7 +687,7 @@ impl AgentPlugin {
             if let Some(state) = states.get_mut(&key) {
                 state.running = false;
                 if succeeded {
-                    state.watermark = state.watermark.max(final_seq);
+                    state.processed_seq = state.processed_seq.max(final_seq);
                 }
             }
         }
@@ -719,7 +716,7 @@ impl AgentPlugin {
             .map(|message| message.seq)
             .unwrap_or(snapshot.room.last_seq);
         // 房间是共享环境：这一轮跑着的时候别人还会发言。收件口只做增量，
-        // 插入的新消息会推进游标，轮末据此写水位、把没插入的消息再投递一次。
+        // 插入的新消息会推进游标，轮末据此写处理进度、把没插入的消息再投递一次。
         let inbox = Arc::new(GroupInbox::new(
             router.clone(),
             ctx.clone(),
@@ -757,37 +754,15 @@ impl AgentPlugin {
         Ok(inbox.cursor().await)
     }
 
-    /// 读成员在房间里的游标：状态就是一份普通 JSON 资源，缺文件即「还没读过」。
-    async fn read_watermark(
-        &self,
-        router: &Arc<dyn Plugin>,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        state_ref: &str,
-    ) -> u64 {
-        chat_protocol::call(
-            router,
-            state_ref,
-            symbio_plugin_api::vdfs_read::ACTION_KEY,
-            json!({ "parts": ["body"] }),
-            ctx,
-        )
-        .await
-        .ok()
-        .and_then(|response| vdfs_body_of(response).ok())
-        .and_then(|content| content.text)
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|value| value.get("last_seq").and_then(Value::as_u64))
-        .unwrap_or_default()
-    }
-
-    /// 写成员游标：只前进由 chat 在写入端取新旧较大值保证。
-    async fn write_watermark(
+    /// 写成员处理进度：只前进由 chat 在写入端取新旧较大值保证。
+    async fn write_progress(
         &self,
         router: &Arc<dyn Plugin>,
         ctx: &Arc<dyn PluginInvokeRequest>,
         state_ref: &str,
         last_seq: u64,
     ) -> Result<(), String> {
+        // 状态资源体的字段保持 `last_seq`（与 chat 的既有数据兼容）。
         let body = serde_json::to_string(&json!({ "last_seq": last_seq }))
             .map_err(|error| error.to_string())?;
         action_call(
@@ -855,25 +830,34 @@ fn member_work_ref(snapshot: &RoomSnapshot, principal_adr: &str) -> Result<Strin
         .ok_or_else(|| "房间快照缺少成员工作流地址".to_string())
 }
 
-/// 从房间快照的成员投影里取本成员的读游标地址（`state_ref`）。
+/// 从房间快照的成员投影里取本成员的处理进度（已消费到的消息序号）。
+fn member_processed_seq(snapshot: &RoomSnapshot, principal_adr: &str) -> u64 {
+    member_of(snapshot, principal_adr)
+        .and_then(|member| member.get("processed_seq"))
+        .and_then(Value::as_u64)
+        .unwrap_or_default()
+}
+
+/// 从房间快照的成员投影里取本成员的处理进度资源地址（`state_ref`）。
 fn member_state_ref(snapshot: &RoomSnapshot, principal_adr: &str) -> Option<String> {
     member_field(snapshot, principal_adr, "state_ref")
 }
 
 fn member_field(snapshot: &RoomSnapshot, principal_adr: &str, field: &str) -> Option<String> {
-    snapshot
-        .members
-        .iter()
-        .find(|member| {
-            member
-                .get("principal")
-                .and_then(|principal| principal.get("principal_adr"))
-                .and_then(Value::as_str)
-                == Some(principal_adr)
-        })
+    member_of(snapshot, principal_adr)
         .and_then(|member| member.get(field))
         .and_then(Value::as_str)
         .map(str::to_string)
+}
+
+fn member_of<'a>(snapshot: &'a RoomSnapshot, principal_adr: &str) -> Option<&'a Value> {
+    snapshot.members.iter().find(|member| {
+        member
+            .get("principal")
+            .and_then(|principal| principal.get("principal_adr"))
+            .and_then(Value::as_str)
+            == Some(principal_adr)
+    })
 }
 
 /// 群聊背景：成员、规则和更早的历史，放在系统提示里。

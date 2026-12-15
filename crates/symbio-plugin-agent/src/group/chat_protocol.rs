@@ -1,7 +1,7 @@
 //! 群聊动作的**调用方言**：本插件只保留要发出的那几个动作。
 //!
 //! 跨插件动作（`message.post`）的标识与请求 / 回包形状按 DE-009-资源树规范 §6.2 住在契约层，
-//! 这里从门面重导出。房间成员、读游标这类资源不再有专用动作，本插件按地址直接
+//! 这里从门面重导出。房间成员、处理进度这类资源不再有专用动作，本插件按地址直接
 //! 发标准 `vdfs.read` / `vdfs.write`。
 
 pub use symbio_plugin_api::message_post::{Response as PostResponse, ACTION_KEY as MESSAGE_POST};

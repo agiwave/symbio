@@ -108,7 +108,6 @@ fn constraint_field_is_a_generic_rule_table() {
         "mcp_argument",
         "agent",
         "agent",
-        "heartbeat_action",
     ] {
         assert!(kinds.contains(&kind), "规则表缺少 {kind} 候选");
     }

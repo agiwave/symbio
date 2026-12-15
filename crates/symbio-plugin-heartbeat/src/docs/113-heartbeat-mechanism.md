@@ -9,14 +9,14 @@ impl: done
 
 # 智能体心跳机制（heartbeat）
 
-> **文档类型：Design（机制设计）** — 智能体空闲心跳的调度语义、设置工具与 CLI 守护模式。
+> **文档类型：Design（机制设计）** — 智能体空闲心跳的调度语义、配置资源与 CLI 守护模式。
 
 ## 概述
 
 心跳 = 智能体空闲超过阈值后，自动以「心跳提示词」注入一轮用户消息，驱动 agent 无人工介入地执行周期任务。由四部分组成：
 
 1. **调度器**（`crates/symbio-plugin-heartbeat/src/scheduler.rs`）：每 15s 经地址面读一次智能体清单（`vdfs.read(agent)`），对「已启用 + 空闲满阈值」的智能体向智能体地址投递一条 `message.post`（`trigger` 字段带触发声明）。
-2. **设置工具**（`crates/symbio-plugin-heartbeat/src/tool.rs`）：agent 在对话中可调用 `heartbeat` 工具对本智能体 set/get/cancel，读写走 `stat` / `write(agent/<id>)`。
+2. **配置资源**（`crates/symbio-plugin-heartbeat/src/resource.rs`）：VDFS 挂载 `<根>/heartbeat/config`，经通用 `vdfs_write` 对本智能体 set/cancel，经 `vdfs_read` 读当前配置与自描述契约，读写走 `stat` / `write(agent/<id>)`。
 3. **选项行**（`crates/symbio-plugin-heartbeat/src/option.rs`）：智能体选项栏那一格的声明，保存走前端已在用的 `option` 绑定写通道。
 4. **CLI 守护模式**（`symbio-cli --heartbeat`）：无人值守驻留进程，专司渲染心跳智能体的工作/空闲状态——**触发本身不在 CLI 里**，它就是这个插件的那条常驻循环。
 
@@ -36,16 +36,19 @@ impl: done
 - tick 间隔 15s，单 tick 最多补触发 2 个智能体。
 - 实际触发节奏 = `interval + tick 粒度 + jitter`（如 30s 间隔实测 ≈ 36-50s 一跳）。
 - 心跳消息：id `hb_<aid>_<毫秒>`，`meta.heartbeat = true`（给前端）+ `meta.trigger`（给写路径的触发声明），以心跳提示词作为用户消息进入正常回合管线（工具调用、事件、持久化与普通消息完全一致）。
-- 配置持久化于 `agent.json` 的 `metadata.heartbeat`；工具写回会刷新 `updated_at`（写配置即视为活动）。
+- 配置持久化于 `agent.json` 的 `metadata.heartbeat`；资源写回会刷新 `updated_at`（写配置即视为活动）。
 - 每 tick 的成本 = 一次 `list(agent)`（含 schema 广播）+ 一次容器子树广播，量级与前端点一次智能体列表相同；**不为省它缓存清单**（缓存会造出第二份 `metadata.heartbeat` 副本）。
 
-## heartbeat 工具 API
+## heartbeat/config 资源 API
+
+经通用 `vdfs_write` 写 JSON 对象，`action` 缺省为 `"set"`：
 
 | action | 行为 |
 | --- | --- |
 | `set` | 启用/更新：`interval_seconds`（≥ 10）、`prompt`（非空）、`include_history`（布尔）；部分更新，未提及字段保留 |
-| `get` | 读取当前配置（含 `enabled`） |
 | `cancel` | 停用：`enabled=false`，配置保留，可随时 `set` 重启 |
+
+`vdfs_read` 读取节点自描述契约与当前配置（含 `enabled`）；删除该资源被拒绝。
 
 ## CLI 守护模式
 
@@ -70,5 +73,5 @@ symbio-cli --heartbeat [--homedir <路径>]
 
 - 多进程共享同一 store 时存在极小的同 tick 竞态窗口（A 进程刚触发、心跳消息尚未落盘时 B 进程同 tick 扫描）；守护模式部署建议 store 隔离。
 - 日志中的 `~/.symbio/...` 为静态模板文本，不代表实际 homedir 解析结果。
-- **可停用也可删除**：本插件是市场可选插件（`submit_plugin_decl!(…, optional)`）——不进默认装配、不在必装集，两条破坏性动作都不受限。停用的可执行形态是注册表的 `set_enabled(false)` ⇒ `stop(Disabled)`：常驻循环在停机窗口内退出（超时要 `abort`），能力表里的 `heartbeat` 两行（工具 + 选项）随下一轮收集消失，智能体那一侧一行不少。判据两处各钉一半：本片 `plugin.test.rs`，容器侧 `crates/symbio-plugin-composite/src/composite.test.rs`（经工厂 id + 真实 `mount_all`，不 import 兄弟模块）。
+- **可停用也可删除**：本插件是市场可选插件（`submit_plugin_decl!(…, optional)`）——不进默认装配、不在必装集，两条破坏性动作都不受限。停用的可执行形态是注册表的 `set_enabled(false)` ⇒ `stop(Disabled)`：常驻循环在停机窗口内退出（超时要 `abort`），能力表里的 `heartbeat` 两行（配置资源 + 选项）随下一轮收集消失，智能体那一侧一行不少。判据两处各钉一半：本片 `plugin.test.rs`，容器侧 `crates/symbio-plugin-composite/src/composite.test.rs`（经工厂 id + 真实 `mount_all`，不 import 兄弟模块）。
 - **停用后已存的配置不动**：`metadata.heartbeat` 是智能体的数据，不是本插件的数据——它的 owner 是那块 metadata 的语义，谁在场都能读；卸载智能体才带走它。

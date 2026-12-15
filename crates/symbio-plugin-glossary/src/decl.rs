@@ -3,13 +3,11 @@
 //! 领域事实落在 `Entity::Domain` 扩展位：`core` / `kernel` 不认识「术语表」这个词，
 //! 写闸按本插件自己的 `EventDecl` 放行，读侧一律不解释。
 //!
-//! 事实名、工具名、行为名都**由本 crate 自报**：宿主只做收集，不按名字写分支。
+//! 事实名与行为名都**由本 crate 自报**：宿主只做收集，不按名字写分支。
 
 use symbio_plugin_api::ring::{Decl, Pattern};
 use symbio_plugin_api::{Entity, EventDecl, FactDecl, PluginDeclarations, Verb};
 
-/// LLM 可见工具名。
-pub(crate) const GLOSSARY_TOOL: &str = "glossary_define";
 /// 一条术语定义（`Domain × Opened`）。
 pub(crate) const GLOSSARY_DEFINED: &str = "glossary.defined";
 /// 归属本插件的领域事实：`glossary.defined`。

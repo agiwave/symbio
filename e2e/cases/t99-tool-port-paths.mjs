@@ -53,8 +53,7 @@ const REPLY_PLAIN = '纯对话照常（T99）';
 const REPLY_AFTER = '工具缺失已如实回报，本轮收尾（T99）';
 
 /** 停用后应从工具面消失的代表工具（local / web 各取代表）。
- *  skill 不再有工具面贡献（执行能力已移除），停用与否都不影响工具面。
- *  `todo_write` 不在此列：它归 `task` 插件，而这条用例停的是工具贡献插件。 */
+ *  skill 不再有工具面贡献（执行能力已移除），停用与否都不影响工具面。 */
 const GONE_TOOLS = [
   'web_search', // web
   'content_search', // local

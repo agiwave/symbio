@@ -47,7 +47,7 @@ fn from_metadata_missing_fields_use_defaults() {
     assert!(hb.include_history);
 }
 
-/// `view()` 与 `from_metadata` 是**同一份四格**：设置工具的每次回执回这一份，
+/// `view()` 与 `from_metadata` 是**同一份四格**：资源读取每次回执都回这一份，
 /// 调度侧下一次读的是它写进去的那份——写出去的读回来必须一模一样。
 #[test]
 fn view_round_trips_through_metadata() {

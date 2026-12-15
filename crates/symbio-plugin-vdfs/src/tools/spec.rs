@@ -180,7 +180,7 @@ pub static SPECS: &[ToolSpec] = &[
             "{\"path\":\"docs/notes\",\"kind\":\"dir\"}",
         ],
         risk: CapabilityRiskLevel::Medium,
-        behaviors: &[crate::behavior::FILE_CHANGE],
+        behaviors: &[crate::behavior::FILE_CHANGE, symbio_plugin_api::vocab::RESOURCE_WRITE],
         approval: Some(ApprovalSummary::targeted(
             "写入文件 / 创建目录",
             ApprovalEffect::FILE_MODIFY,

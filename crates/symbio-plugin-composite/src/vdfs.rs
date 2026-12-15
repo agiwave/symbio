@@ -352,6 +352,17 @@ impl CompositeVdfs {
             instances.get(name).cloned()
         };
         let Some(child) = child else {
+            if self
+                .registry
+                .entries()
+                .iter()
+                .any(|entry| entry.name == name)
+            {
+                return Err(VdfsError::not_found(format!(
+                    "插件「{name}」已停用或未挂载，资源不可用"
+                ))
+                .into());
+            }
             return disk_half(ctx, path).await;
         };
 

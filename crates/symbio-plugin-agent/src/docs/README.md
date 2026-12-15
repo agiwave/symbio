@@ -29,7 +29,7 @@ impl: done
 | [DE-104-module-layout](104-module-layout.md "DE-104-module-layout") | 现行规范 | 插件怎么分域：五个判据、编排层/领域层落点、测试布局、可见性与共享面、纯搬移自证 |
 | [DE-101-context-compression-design](101-context-compression-design.md "DE-101-context-compression-design") | 现行设计总览 | 上下文压缩 L0–L6 分层机制、优先取舍、不变量（实现细节见 `../README.md`） |
 | [DE-108-turn-tool-mechanisms](108-turn-tool-mechanisms.md "DE-108-turn-tool-mechanisms") | 现行机制 | 工具失败如何回传（信息性、不中断循环）、Turn 终态如何定 |
-| [DE-113-heartbeat-mechanism](../../../symbio-plugin-heartbeat/src/docs/113-heartbeat-mechanism.md "DE-113-heartbeat-mechanism") | 现行设计 | 智能体空闲心跳：调度语义、设置工具、CLI 守护模式、homedir 传导 |
+| [DE-113-heartbeat-mechanism](../../../symbio-plugin-heartbeat/src/docs/113-heartbeat-mechanism.md "DE-113-heartbeat-mechanism") | 现行设计 | 智能体空闲心跳：调度语义、配置资源、CLI 守护模式、homedir 传导 |
 | [DE-106-perf](106-perf.md "DE-106-perf") | 现行设计 | 智能体/转写的前端性能设计 + 存储拆分（元数据与消息分文件，清单慢的根因解药） |
 | [DE-109-vdfs-agent-messages](109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages") | 现行设计 | 智能体消息的 VDFS 化：转写即列表、流式即追加；地址与节点形状、变更语义、不变量 |
 | [DE-107-agent-options](107-agent-options.md "DE-107-agent-options") | 现行规范 | 智能体选项 = 智能体配置表单：同一份 `DetailDefinition` 的两种渲染形态（选项栏 / 详情页），三条通路（`node.schema` / `attributes.metadata` / `vdfs.write`），收集走统一 `Registry`（选项行）|

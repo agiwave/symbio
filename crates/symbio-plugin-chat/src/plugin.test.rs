@@ -706,19 +706,19 @@ async fn join_starts_at_the_current_seq_and_rejoin_rebuilds_the_boundary() {
 
     action(&plugin, id, "join", json!({ "principal_adr": AGENT_GUEST })).await;
     assert_eq!(
-        plugin.store.read_watermark(id, AGENT_GUEST).await.unwrap(),
+        plugin.store.read_progress(id, AGENT_GUEST).await.unwrap(),
         2
     );
 
-    // 已处理到更后面时重复邀请不能把水位拉回房间末条之前。
+    // 已处理到更后面时重复邀请不能把处理进度拉回房间末条之前。
     plugin
         .store
-        .write_watermark(id, AGENT_GUEST, 3)
+        .write_progress(id, AGENT_GUEST, 3)
         .await
         .unwrap();
     action(&plugin, id, "join", json!({ "principal_adr": AGENT_GUEST })).await;
     assert_eq!(
-        plugin.store.read_watermark(id, AGENT_GUEST).await.unwrap(),
+        plugin.store.read_progress(id, AGENT_GUEST).await.unwrap(),
         3
     );
 
@@ -733,7 +733,7 @@ async fn join_starts_at_the_current_seq_and_rejoin_rebuilds_the_boundary() {
     action(&plugin, id, "send", json!({ "text": "离开期间的新消息二" })).await;
     action(&plugin, id, "join", json!({ "principal_adr": AGENT_GUEST })).await;
     assert_eq!(
-        plugin.store.read_watermark(id, AGENT_GUEST).await.unwrap(),
+        plugin.store.read_progress(id, AGENT_GUEST).await.unwrap(),
         4
     );
 }
@@ -802,6 +802,8 @@ async fn members_are_resources_added_by_collection_write_and_removed_by_address(
         key,
         crate::store::STATE_FILE
     )));
+    // 当前处理进度也直接投影在成员上，调度方不用再读一次状态正文。
+    assert_eq!(member["processed_seq"], 0);
 
     // 重复加入不重复落成员。
     let again = payload_as::<vdfs_write::Response>(
@@ -886,7 +888,7 @@ async fn state_resource_is_readable_writable_and_only_moves_forward() {
     let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert_eq!(value["last_seq"], 5);
 
-    // 回退写入不生效：地址可写，但游标只能前进。
+    // 回退写入不生效：地址可写，但处理进度只能前进。
     vdfs(
         &plugin,
         &vctx(),
@@ -900,15 +902,35 @@ async fn state_resource_is_readable_writable_and_only_moves_forward() {
     assert_eq!(
         plugin
             .store
-            .read_watermark("room", PERSON_LOCAL)
+            .read_progress("room", PERSON_LOCAL)
             .await
             .unwrap(),
         5
     );
 
-    // 快照成员直接给出状态地址，调用方不自己拼目录。
+    // 节点自述字段契约与当前进度，路径自解释而不是裸 JSON 文件。
+    let node = node_of(
+        vdfs(
+            &plugin,
+            &vctx(),
+            &state_path,
+            vdfs_read::Request::node_only(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(node.attributes.get("last_seq"), Some(&json!(5)));
+    let contract = node.schema_contract().expect("状态资源应声明写入契约");
+    assert_eq!(
+        contract["body"]["properties"]["last_seq"]["type"],
+        "integer"
+    );
+
+    // 快照成员直接给出状态地址与当前进度，调用方不自己拼目录或再读正文。
     let snapshot = plugin.store.snapshot("room").await.unwrap();
     assert!(snapshot.members[0].state_ref.ends_with(&state_path));
+    assert_eq!(snapshot.members[0].processed_seq, Some(5));
 
     // 非成员的键没有状态：地址属于成员，不是任意路径。
     let error = vdfs(
@@ -1076,7 +1098,7 @@ async fn messages_use_monotonic_seq_even_when_room_metadata_regresses() {
 }
 
 #[tokio::test]
-async fn watermark_only_moves_forward() {
+async fn member_progress_only_moves_forward() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
     seed_room(
@@ -1088,19 +1110,19 @@ async fn watermark_only_moves_forward() {
 
     plugin
         .store
-        .write_watermark("room", AGENT_AUTO, 7)
+        .write_progress("room", AGENT_AUTO, 7)
         .await
         .unwrap();
     plugin
         .store
-        .write_watermark("room", AGENT_AUTO, 4)
+        .write_progress("room", AGENT_AUTO, 4)
         .await
         .unwrap();
 
     assert_eq!(
         plugin
             .store
-            .read_watermark("room", AGENT_AUTO)
+            .read_progress("room", AGENT_AUTO)
             .await
             .unwrap(),
         7
@@ -1736,18 +1758,18 @@ async fn room_address_write_updates_title_and_members() {
     assert_eq!(
         plugin
             .store
-            .read_watermark("room", AGENT_OPTIONAL)
+            .read_progress("room", AGENT_OPTIONAL)
             .await
             .unwrap(),
         0
     );
 
     // 与成员集合写入相同：写面新增成员从当前末条开始，不回放加入前的广播；
-    // 重复保存成员关系不能把已推进的水位拉回末条。
+    // 重复保存成员关系不能把已推进的处理进度拉回末条。
     action(&plugin, "room", "send", json!({ "text": "加入后的消息" })).await;
     plugin
         .store
-        .write_watermark("room", AGENT_OPTIONAL, 2)
+        .write_progress("room", AGENT_OPTIONAL, 2)
         .await
         .unwrap();
     // 故意高于当前末条，验证重复保存不会把它改回 1。
@@ -1767,7 +1789,7 @@ async fn room_address_write_updates_title_and_members() {
     assert_eq!(
         plugin
             .store
-            .read_watermark("room", AGENT_OPTIONAL)
+            .read_progress("room", AGENT_OPTIONAL)
             .await
             .unwrap(),
         2
@@ -1796,7 +1818,7 @@ async fn room_address_write_updates_title_and_members() {
     assert_eq!(
         plugin
             .store
-            .read_watermark("room", AGENT_OPTIONAL)
+            .read_progress("room", AGENT_OPTIONAL)
             .await
             .unwrap(),
         2

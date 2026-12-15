@@ -207,9 +207,9 @@ default_provider_id: openai_main
 metadata；「名称」那一格写 metadata。写侧按「键缺席 = 不动那份文件」处理——只改名
 的保存不会抹掉已写的人格（见 `plugin/vdfs_catalog.rs` 的 `definition_at`）。
 
-`resource_tree_enabled`（缺省 `false`）控制开轮时是否把 `vap://` 下挂的**系统资源树**
-（两层：根下各目录 + 各目录里的条目）合并进系统提示词，智能体据此用
-`vdfs_read` / `vdfs_write` 寻址系统资源，不必依赖专门的工具。
+`resource_tree_enabled`（缺省 `true`）控制开轮时是否把 `vap://` 下挂的**系统资源树**
+（两层：根下各目录 + 各目录里的条目，逐项带可直接寻址的完整地址）合并进系统提示词，
+智能体据此用 `vdfs_read` / `vdfs_write` 寻址系统资源，不必依赖专门的工具。
 取不到根 / 列不出 ⇒ 不注入（降级，开轮不因一段可选提示词而失败）。
 
 ### MCP 插件

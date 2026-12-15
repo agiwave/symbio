@@ -167,6 +167,19 @@ test('SC-006 基线在册且处数相符 ⇒ 绿（存量占额度）', () => {
   assert.match(r.stdout, /SC-006 存量 1 处/)
 })
 
+test('SC-006 基线忽略 note / baseline-allow 元数据键', () => {
+  const r = run({
+    agent: { 'autonomous.rs': 'let h = meta.get("heartbeat").and_then(|v| v.get("include_history"));\n' },
+    baseline: {
+      ...SC006_BASELINE,
+      note: '账本元数据不参与对账',
+      'baseline-allow': ['agent/autonomous.rs.heartbeat.count→(none) 工具已退场'],
+    },
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /SC-006 存量 1 处/)
+})
+
 test('SC-006：核心树里出现工具名 ⇒ 红（不限于比较位置）', () => {
   const r = run({ sdk: { 'lib.rs': 'const DEFAULT_TOOL: &str = "agent_run";\n' } })
   assert.equal(r.status, 1)

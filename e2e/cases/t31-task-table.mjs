@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 // T31 任务表（任务事实 → 就绪集 → 调度段）：
-// 模型调 `todo_write` 声明一张**带依赖的任务图** ⇒ 收束时把声明落成任务事实 ⇒
+// 模型用 `vdfs_write` 写 `task/table` 资源声明一张**带依赖的任务图** ⇒ 收束时把声明落成任务事实 ⇒
 // 读出口 `agent/stats` 的 `readyset` 列与请求视图的**调度段**都从同一份事实源算出来。
 //
 // ## 本用例钉的是什么
@@ -64,7 +64,7 @@ const TODOS = [
 ];
 
 export default defineCase(
-  'T31 任务表：todo_write 声明入格 → readyset 列与请求调度段同源（[t1, t3]）',
+  'T31 任务表：vdfs_write 声明入格 → readyset 列与请求调度段同源（[t1, t3]）',
   async () => {
     const llm = await new MockLlm([
       // 第一次请求：模型一次性声明整张任务图（`once` 保证只烧一次，
@@ -75,7 +75,11 @@ export default defineCase(
         once: true,
         content: '我先把任务登记进清单。',
         toolCalls: [
-          { id: 'call_1', name: 'todo_write', arguments: { todos: TODOS } },
+          {
+            id: 'call_1',
+            name: 'vdfs_write',
+            arguments: { path: 'vap://task/table', text: JSON.stringify({ todos: TODOS }) },
+          },
         ],
       },
       // 工具结果回灌（结构化消息 ⇒ 最后一条 role = tool）。
@@ -132,8 +136,8 @@ export default defineCase(
       );
       const tools1 = (reqs[0].body.tools ?? []).map((t) => t.function?.name);
       assert(
-        tools1.includes('todo_write'),
-        `第一次请求的工具清单应含 \`todo_write\`（能力注册表名 = LLM 可见名）——实际: ${tools1.join(', ')}`,
+        tools1.includes('vdfs_write'),
+        `第一次请求的工具清单应含 \`vdfs_write\`（通用资源写入口）——实际: ${tools1.join(', ')}`,
       );
 
       // 调度段此刻**不该**出现：任务还没落格，且调度段是轮首取一次、本轮复用——那一刻取到的是空。
@@ -147,7 +151,7 @@ export default defineCase(
       // ── 证据 ③：下一次请求带调度段，且点名的是**真的就绪**的那两条 ────────
       //
       // 断言只看**调度段自己那条消息**：请求体里本来就带着工具调用的参数历史
-      // （`落地实现` 在 `todo_write` 的入参里），拿整包当判据等于在断言「历史里
+      // （`落地实现` 在 `vdfs_write` 的入参里），拿整包当判据等于在断言「历史里
       // 有历史」。
       const nextMsgs = reqs[2].body.messages ?? [];
       // 请求级三段是**系统注入的读视图** ⇒ `role: system`（标成 `user`

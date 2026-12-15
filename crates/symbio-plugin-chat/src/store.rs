@@ -13,9 +13,10 @@ use std::path::{Path, PathBuf};
 /// 跨插件词汇面。
 pub(crate) const ATTACHMENTS_DIR: &str = "attachments";
 
-/// 参与方状态文件（`participant_data/<键>/agent-state.json`）：读游标，内容 `{last_seq}`。
+/// 参与方状态文件（`participant_data/<键>/agent-state.json`）：成员处理进度，内容 `{last_seq}`。
 ///
-/// 它是**只前进**的资源：地址可读可写，写入由本插件取新旧较大值。
+/// 表示成员在本房间已消费到的消息序号，不是人类已读回执。它是**只前进**的资源：
+/// 地址可读可写，写入由本插件取新旧较大值。
 pub(crate) const STATE_FILE: &str = "agent-state.json";
 
 /// chat owner 的地址投影；仅在本插件内部使用。
@@ -269,18 +270,35 @@ impl Store {
 
     pub async fn snapshot(&self, id: &str) -> Result<RoomSnapshot, String> {
         let file = self.load_room(id).await?;
+        let mut members = Vec::with_capacity(file.members.len());
+        for mut member in file.members {
+            self.hydrate_member(id, &mut member).await;
+            members.push(member);
+        }
         Ok(RoomSnapshot {
             room: file.room,
-            members: file
-                .members
-                .into_iter()
-                .map(|mut member| {
-                    member.project(&room_adr(id));
-                    member
-                })
-                .collect(),
+            members,
             messages: self.list_messages(id).await?,
         })
+    }
+
+    /// 补全成员的地址投影与当前处理进度（快照、成员资源读与节点列共用的唯一入口）。
+    pub async fn hydrate_member(&self, room_key: &str, member: &mut Member) {
+        member.project(&room_adr(room_key));
+        member.processed_seq = match self
+            .read_progress(room_key, &member.principal.principal_adr)
+            .await
+        {
+            Ok(last_seq) => Some(last_seq),
+            Err(error) => {
+                symbio_plugin_api::plugin_warn!(
+                    "chat",
+                    "读取成员处理进度失败（{room_key} / {}）：{error}",
+                    member.principal.principal_adr
+                );
+                None
+            }
+        };
     }
 
     fn participant_dir(&self, room_key: &str, principal_adr: &str) -> PathBuf {
@@ -289,13 +307,13 @@ impl Store {
             .join(member_key(principal_adr))
     }
 
-    fn watermark_path(&self, room_key: &str, principal_adr: &str) -> PathBuf {
+    fn progress_path(&self, room_key: &str, principal_adr: &str) -> PathBuf {
         self.participant_dir(room_key, principal_adr)
             .join(STATE_FILE)
     }
 
-    pub async fn read_watermark(&self, room_key: &str, principal_adr: &str) -> Result<u64, String> {
-        let path = self.watermark_path(room_key, principal_adr);
+    pub async fn read_progress(&self, room_key: &str, principal_adr: &str) -> Result<u64, String> {
+        let path = self.progress_path(room_key, principal_adr);
         if !path.exists() {
             return Ok(0);
         }
@@ -306,17 +324,17 @@ impl Store {
             .unwrap_or_default())
     }
 
-    pub async fn write_watermark(
+    pub async fn write_progress(
         &self,
         room_key: &str,
         principal_adr: &str,
         last_seq: u64,
     ) -> Result<(), String> {
-        // 同一成员的跳过扫描与轮末完成可能先后到达；水位表示「已处理到哪里」，
+        // 同一成员的跳过扫描与轮末完成可能先后到达；进度表示「已处理到哪里」，
         // 只能前进，不能让较慢的旧扫描把较新的完成位置写回去。
-        let last_seq = last_seq.max(self.read_watermark(room_key, principal_adr).await?);
+        let last_seq = last_seq.max(self.read_progress(room_key, principal_adr).await?);
         self.write_json(
-            &self.watermark_path(room_key, principal_adr),
+            &self.progress_path(room_key, principal_adr),
             &serde_json::json!({ "last_seq": last_seq }),
         )
         .await

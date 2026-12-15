@@ -43,7 +43,7 @@ fn agent_option_fields_declare_the_option_bar_in_order() {
 /// 故在这里钉死。
 ///
 /// 心跳字段不在这张表里：它随调度搬进了独立的心跳调度插件，那个键的**读方**是
-/// 心跳插件（设置工具与调度器）而不是智能体解析链，因此本插件不再声明它。
+/// 心跳插件（配置资源与调度器）而不是智能体解析链，因此本插件不再声明它。
 #[test]
 fn field_keys_are_the_metadata_keys_the_parsers_read() {
     let keys: BTreeSet<String> = plugin()

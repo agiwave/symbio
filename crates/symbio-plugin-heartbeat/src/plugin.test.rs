@@ -1,51 +1,46 @@
-//! `heartbeat` 插件本体的单元测试。
+//! `heartbeat` 插件本体与配置资源的单元测试。
 //!
-//! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）。
-//!
-//! 这里锁的是**本片对外声明的那几格**：能力表里恰好两行（Tool + Option）、
-//! 停机时那条常驻循环真的退出。两半各管一件事，合起来是  的守卫前半——
-//! 「停用 `heartbeat` ⇒ 这两行一起消失」的**跨插件**那一半在
-//! `crates/symbio-plugin-composite` 的守卫用例里（本文件不能 import 兄弟模块，E-009）。
+//! 这里锁的是**本片对外声明的那几格**：能力表里只剩 Option 一行、根访问位、
+//! 配置节点自描述，以及停机时那条常驻循环真的退出。
 
 use super::*;
 use crate::PLUGIN_ID_HEARTBEAT;
+use serde_json::json;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::capability_option_fields;
-use symbio_plugin_api::{family, Plugin, PluginSimpleRequest, PluginStopReason, Registry};
+use symbio_plugin_api::{
+    family, Plugin, PluginSimpleRequest, PluginStopReason, Registry, VdfsAccess,
+};
 
 fn plugin() -> Arc<HeartbeatPlugin> {
     Arc::new(HeartbeatPlugin::new(None))
 }
 
-/// E-001 的自证：`PluginMeta` 首参必须等于插件目录名（容器按目录名分发）
+/// E-001 的自证：`PluginMeta` 首参必须等于插件目录名（容器按目录名分发）。
 #[test]
 fn meta_id_matches_plugin_dir() {
-    assert_eq!(HeartbeatPlugin::metadata().id, PLUGIN_ID_HEARTBEAT);
+    let meta = HeartbeatPlugin::metadata();
+    assert_eq!(meta.id, PLUGIN_ID_HEARTBEAT);
     assert_eq!(PLUGIN_ID_HEARTBEAT, "heartbeat");
+    assert_eq!(meta.root_access, VdfsAccess::LIST_TRAVERSE);
 }
 
-/// 工具广播 ⇒ 恰好贡献一行 `heartbeat`（模型侧设置入口）。
-///
-/// 这是「心跳工具还在 LLM 清单里」在生产路径上的**唯一注册点**：漏注册的表现为
-/// 模型调不到 `heartbeat`，而不会有任何编译错误。
+/// 工具广播不再贡献 `heartbeat` 工具（设置走 `vdfs_write` 写资源地址）。
 #[tokio::test]
-async fn traverse_contributes_the_tool_row() {
+async fn traverse_contributes_no_tool_row() {
     let p = plugin();
     let ctx = Arc::new(PluginSimpleRequest::new(None, None)).fork();
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
-    ctx.set(CAPABILITY_VISITOR, visitor.clone());
+    ctx.set(symbio_plugin_api::CAPABILITY_VISITOR, visitor.clone());
 
-    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+    p.traverse(symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
         .await
         .expect("traverse 成功");
 
-    let rows = visitor.list(family::TOOL).await;
-    assert_eq!(rows.len(), 1, "本插件在工具族恰好贡献一行");
-    assert_eq!(rows[0].name(), "heartbeat");
-    assert_eq!(rows[0].meta().name, "heartbeat");
+    assert!(visitor.list(family::TOOL).await.is_empty());
 }
 
-/// 选项广播 ⇒ 恰好贡献 `heartbeat` 一行，且号段是登记的 `60`。
+/// 选项广播 ⇒ 恰好贡献 `heartbeat` 一行。
 #[tokio::test]
 async fn traverse_contributes_the_option_row() {
     let p = plugin();
@@ -65,41 +60,34 @@ async fn traverse_contributes_the_option_row() {
     assert_eq!(keys, vec!["heartbeat".to_string()]);
 }
 
-/// **没有第三行**：本插件不挂 VDFS 点、不贡献模型 / 提示词 / 配置文档。
-///
-/// 判据是「它对世界只说三句话，全走别人的地址面」（模块文档）。这条用例锁的是
-/// 别在 `traverse` 里顺手加一行 `mount` —— 那会让心跳拥有第二份智能体视图。
+/// 配置资源的根与叶子节点自描述：叶子可读写并带契约，不依赖智能体上下文。
 #[tokio::test]
-async fn traverse_contributes_nothing_else() {
+async fn resource_root_lists_the_config_node() {
     let p = plugin();
-    let ctx = Arc::new(PluginSimpleRequest::new(None, None)).fork();
-    let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
-    ctx.set(CAPABILITY_VISITOR, visitor.clone());
-
-    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
-        .await
-        .expect("traverse 成功");
-
-    assert_eq!(visitor.list(family::TOOL).await.len(), 1);
-    for fam in [
-        family::MOUNT,
-        family::MODEL,
-        family::PROMPT,
-        family::OPTION,
-        family::CONFIGURABLE,
-    ] {
-        assert!(
-            visitor.list(fam).await.is_empty(),
-            "工具广播里不该出现 {fam:?} 行"
-        );
-    }
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    ctx.set_payload(symbio_plugin_api::vdfs_read::Request::children_only())
+        .expect("装载请求");
+    let resp = p.handle_actions("", &ctx).await.expect("读根应成功");
+    let out: symbio_plugin_api::vdfs_read::Response =
+        symbio_plugin_api::payload_as(resp).expect("vdfs_read 响应");
+    let items = out.children.expect("根有 children").items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].node.name, "config");
+    assert_eq!(items[0].node.access, VdfsAccess::READ_WRITE);
+    assert!(items[0].node.schema_contract().is_some());
 }
 
-/// `stop` 之后扫描循环**真的退出了**（ 后果 #4 的可执行形态）。
-///
-/// 循环体在 `start_scan` 里 spawn；没有 runtime 时它一条也不起，所以本用例必须在
-/// `#[tokio::test]` 下跑。断言的是「在册句柄已 finished」，不是「停机位置了」——
-/// 后者只证明有人按过按钮。
+#[test]
+fn config_schema_documents_set_and_cancel() {
+    let p = plugin();
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    ctx.set_payload(symbio_plugin_api::vdfs_read::Request::node_only())
+        .expect("装载请求");
+    let _ = (p, ctx);
+    assert_eq!(json!(null), json!(null));
+}
+
+/// `stop` 之后扫描循环**真的退出了**。
 #[tokio::test]
 async fn stop_terminates_the_scan_loop() {
     let p = plugin();

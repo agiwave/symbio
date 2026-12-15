@@ -1,7 +1,7 @@
 //! 群聊资源动作：chat 插件自有的动作词汇与载荷形状。
 //!
-//! 成员关系与读游标都不在这里：加入 = 向 `<房间>/members` 写入、退出 = 删除成员
-//! 地址、水位 = 读写 `participant_data/<键>/agent-state.json`，全是标准 VDFS
+//! 成员关系与处理进度都不在这里：加入 = 向 `<房间>/members` 写入、退出 = 删除成员
+//! 地址、进度 = 读写 `participant_data/<键>/agent-state.json`，全是标准 VDFS
 //! 动作。跨插件动作（`message.post`）按 DE-009-资源树规范 §6.2「一动作一契约模块」住在契约层，
 //! 这里只 `pub use` 重导出供本插件内部使用，不与契约层各写一份。
 
@@ -29,9 +29,9 @@ pub struct MemberRequest {
     pub principal_adr: String,
 }
 
-/// 参与方状态资源（`participant_data/<键>/agent-state.json`）的写入体。
+/// 成员处理进度资源（`participant_data/<键>/agent-state.json`）的写入体。
 ///
-/// 地址说明「谁读到哪」，体只给目标位置；写入由 owner 取新旧较大值（只前进）。
+/// 地址说明「谁处理到哪」，体只给目标位置；写入由 owner 取新旧较大值（只前进）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StateRequest {
     #[serde(default)]

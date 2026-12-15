@@ -10,7 +10,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 工具面没有它 | 首次模型请求的 `tools`：启用侧有 `heartbeat`，停用侧没有，其余工具仍在 |
+// | 资源面没有它 | 首次模型请求的系统提示词资源树：启用侧有 `heartbeat/config`，停用侧没有；两侧都没有专用 `heartbeat` 工具 |
 // | 不再产生主动事实 | 停用侧一个完整触发窗内，转写里不出现那条提示词（LLM 侧也没收到过） |
 // | 系统完整运行 | 停用侧照常跑完普通轮次，窗口之后还能再跑一轮（不是在等一个坏掉的系统） |
 // | 触发确实到过点 | 同窗的启用侧真的把提示词落进了转写——否则「停用侧没有」可能只是还没到点 |
@@ -125,6 +125,15 @@ async function bootSide(label, { heartbeatEnabled }) {
     return trimAddr(path);
   };
 
+  const requestOfTurn = async (marker) => {
+    const reqs = await llm.requests();
+    for (const r of reqs) {
+      const users = (r.body.messages ?? []).filter((m) => m.role === 'user');
+      if (String(users.at(-1)?.content ?? '').includes(marker)) return r;
+    }
+    return null;
+  };
+
   const side = {
     label,
     llm,
@@ -167,14 +176,21 @@ async function bootSide(label, { heartbeatEnabled }) {
     },
     /** 最后一次 user 消息是 `marker` 的那次请求里的工具名（工具面读数）。 */
     async toolsOfTurn(marker) {
-      const reqs = await llm.requests();
-      for (const r of reqs) {
-        const users = (r.body.messages ?? []).filter((m) => m.role === 'user');
-        if (String(users.at(-1)?.content ?? '').includes(marker)) {
-          return (r.body.tools ?? []).map((t) => t.function?.name).filter(Boolean);
-        }
-      }
-      return null;
+      const r = await requestOfTurn(marker);
+      return r ? (r.body.tools ?? []).map((t) => t.function?.name).filter(Boolean) : null;
+    },
+    /** 最后一次 user 消息是 `marker` 的那次请求里的系统提示词（资源树读数）。 */
+    async systemOfTurn(marker) {
+      const r = await requestOfTurn(marker);
+      if (!r) return null;
+      return (r.body.messages ?? [])
+        .filter((m) => m.role === 'system')
+        .map((m) => (typeof m.content === 'string'
+          ? m.content
+          : Array.isArray(m.content)
+            ? m.content.map((p) => p.text ?? '').join('')
+            : ''))
+        .join('\n');
     },
     stop() {
       cli.stop();
@@ -210,7 +226,7 @@ async function diagnose(enabled, disabled) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export default defineCase(
-  'T90 主动开口是插件能力：停用 heartbeat 后工具面消失、一个触发窗内不产生提示词事实，系统完整运行',
+  'T90 主动开口是插件能力：停用 heartbeat 后资源地址消失、一个触发窗内不产生提示词事实，系统完整运行',
   async () => {
     // 两侧互不依赖，一起起：串行起会把「两个 mock + 两个 CLI」的启动时间相加，而它们
     // 本来可以重叠（`nextPort()` 是同步游标，两边的号段照样分开）。
@@ -237,21 +253,29 @@ export default defineCase(
         });
       }
 
-      // ── 工具面：这是「能力在不在」最直接的一条读数 ─────────────────────
+      // ── 资源面：这是「能力在不在」最直接的一条读数 ─────────────────────
       const onTools = await enabled.toolsOfTurn(MSG);
       const offTools = await disabled.toolsOfTurn(MSG);
       assert(onTools !== null, '启用侧应留下普通轮的请求记录（工具面读数）');
       assert(offTools !== null, '停用侧应留下普通轮的请求记录（工具面读数）');
       assert(
-        onTools.includes('heartbeat'),
-        `启用 heartbeat 时工具面应含 heartbeat（实际: ${onTools.join(',')}）`,
+        !onTools.includes('heartbeat') && !offTools.includes('heartbeat'),
+        `心跳配置不再有专用工具，两侧工具面都不该含 heartbeat（实际: ${onTools.join(',')} / ${offTools.join(',')}）`,
+      );
+      const onSys = await enabled.systemOfTurn(MSG);
+      const offSys = await disabled.systemOfTurn(MSG);
+      assert(onSys !== null, '启用侧应留下普通轮的系统提示词记录（资源树读数）');
+      assert(offSys !== null, '停用侧应留下普通轮的系统提示词记录（资源树读数）');
+      assert(
+        onSys.includes('heartbeat/config'),
+        `启用 heartbeat 时资源树应含 heartbeat/config 地址（实际: ${onSys.slice(0, 600)}）`,
       );
       assert(
-        !offTools.includes('heartbeat'),
-        `停用 heartbeat 后工具面不该含 heartbeat（实际: ${offTools.join(',')}）`,
+        !offSys.includes('heartbeat/config'),
+        `停用 heartbeat 后资源树不该含 heartbeat/config 地址（实际: ${offSys.slice(0, 600)}）`,
       );
       // 负面读数要有下限：工具面整体变空会让「不含」白绿，而那意味着别的插件也丢了。
-      assert(offTools.length > 0, '停用 heartbeat 只该拿掉它自己的工具，其余插件的能力应仍在');
+      assert(offTools.length > 0 && onTools.length > 0, '停用 heartbeat 只该拿掉它自己的资源，其余插件的能力应仍在');
 
       // ── 启用侧：等到心跳真的落进转写（「到点」的实测时刻）──────────────
       try {

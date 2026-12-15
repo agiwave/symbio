@@ -50,11 +50,16 @@ pub struct Member {
     /// 该成员在本房间的工作流地址；只在快照投影里填充，不落 `room.json`。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub work_ref: String,
-    /// 该成员在房间里的**读游标**资源地址（`participant_data/<键>/agent-state.json`）。
+    /// 该成员在房间里的**处理进度**资源地址（`participant_data/<键>/agent-state.json`）。
     ///
     /// 只前进：标准写入取新旧较大值。同样只在快照投影里填充，不落 `room.json`。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub state_ref: String,
+    /// 该成员在本房间已消费到的消息序号；只在快照/成员投影里填充，不落 `room.json`。
+    ///
+    /// 与 `state_ref` 指向同一份进度资源，直接投影在这一格，调度方读快照即可。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processed_seq: Option<u64>,
     #[serde(default)]
     pub auto_join: bool,
     #[serde(default)]
@@ -64,7 +69,7 @@ pub struct Member {
 }
 
 impl Member {
-    /// 成员资源的地址投影：成员地址、工作流地址、读游标地址。
+    /// 成员资源的地址投影：成员地址、工作流地址、处理进度地址。
     ///
     /// 三格都由 owner 生成，只在读取投影里填充（不落 `room.json`）：片名的存储键
     /// 是内部形状，调用方只应原样持有结果。快照、成员资源读与节点属性共用这一处。
@@ -89,6 +94,7 @@ impl From<ParticipantDescriptor> for Member {
             adr: String::new(),
             work_ref: String::new(),
             state_ref: String::new(),
+            processed_seq: None,
             auto_join: value.membership.auto_join,
             required: value.membership.required,
             // 「能不能移出」在这里就是**唯一结论**：必留成员（房间创建者这类）一并

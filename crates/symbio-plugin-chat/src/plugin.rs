@@ -305,7 +305,7 @@ impl ChatPlugin {
                 let principal_adr = &member.principal.principal_adr;
                 if !previous.contains(principal_adr) {
                     self.store
-                        .write_watermark(room_id, principal_adr, file.room.last_seq)
+                        .write_progress(room_id, principal_adr, file.room.last_seq)
                         .await
                         .map_err(VdfsError::internal)?;
                 }
@@ -565,7 +565,7 @@ impl ChatPlugin {
     ) -> VdfsResult<bool> {
         require_principal_adr(principal_adr)?;
         // handle_actions 已在成员写 / 消息发送共用的房间锁内调用本方法，
-        // 因此成员关系、初始水位和消息序号相对彼此原子推进。
+        // 因此成员关系、初始处理进度和消息序号相对彼此原子推进。
         let mut file = self
             .store
             .load_room(room_id)
@@ -587,9 +587,9 @@ impl ChatPlugin {
                 .ok_or_else(|| VdfsError::not_found("参与方不存在"))?;
             // 入群前的历史不是给新成员的任务：首次加入（以及退出后重新加入）
             // 从当前末条开始投递。加入与发送共用房间锁，因此这里读到的
-            // last_seq 与水位写入之间不会插进另一条消息。
+            // last_seq 与进度写入之间不会插进另一条消息。
             self.store
-                .write_watermark(room_id, principal_adr, file.room.last_seq)
+                .write_progress(room_id, principal_adr, file.room.last_seq)
                 .await
                 .map_err(VdfsError::internal)?;
             file.members.push(Member::from(participant));
@@ -692,11 +692,12 @@ impl ChatPlugin {
                     .load_room(room_id)
                     .await
                     .map_err(VdfsError::not_found)?;
-                Ok(file
-                    .members
-                    .into_iter()
-                    .map(|member| VdfsItem::new(member_node(&member, room_id)))
-                    .collect())
+                let mut items = Vec::with_capacity(file.members.len());
+                for mut member in file.members {
+                    self.store.hydrate_member(room_id, &mut member).await;
+                    items.push(VdfsItem::new(member_node(&member, room_id)));
+                }
+                Ok(items)
             }
             ["participant_data", rest @ ..] => list_files(
                 &self.store.root().join(room_id).join("participant_data"),
@@ -767,11 +768,12 @@ impl ChatPlugin {
                     .load_room(room_id)
                     .await
                     .map_err(VdfsError::not_found)?;
-                let member = file
+                let mut member = file
                     .members
                     .into_iter()
                     .find(|member| member_key(&member.principal.principal_adr) == *key)
                     .ok_or_else(|| VdfsError::not_found("成员不存在"))?;
+                self.store.hydrate_member(room_id, &mut member).await;
                 Ok(member_node(&member, room_id))
             }
             ["participant_data", rest @ ..] => {
@@ -913,7 +915,7 @@ impl ChatPlugin {
                     .into_iter()
                     .find(|member| member_key(&member.principal.principal_adr) == *key)
                     .ok_or_else(|| VdfsError::not_found("成员不存在"))?;
-                member.project(&room_adr(room_id));
+                self.store.hydrate_member(room_id, &mut member).await;
                 Ok(VdfsContent::text(
                     serde_json::to_string_pretty(&member)
                         .map_err(|e| VdfsError::internal(e.to_string()))?,
@@ -1051,14 +1053,14 @@ impl ChatPlugin {
                     created,
                 })
             }
-            // 参与方读游标是**只前进**的资源：地址可写，写入取新旧较大值。
+            // 成员处理进度是**只前进**的资源：地址可写，写入取新旧较大值。
             ["participant_data", key, crate::store::STATE_FILE] => {
                 let request: actions::StateRequest =
                     serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
                         .map_err(|e| VdfsError::invalid(format!("参与方状态格式错误：{e}")))?;
                 let principal_adr = self.member_principal(room_id, key).await?;
                 self.store
-                    .write_watermark(room_id, &principal_adr, request.last_seq)
+                    .write_progress(room_id, &principal_adr, request.last_seq)
                     .await
                     .map_err(VdfsError::internal)?;
                 vdfs_notify_change(&room_path_adr(path));
@@ -1384,6 +1386,43 @@ fn member_node(member: &Member, room_id: &str) -> VdfsNode {
         .insert("work_ref".into(), json!(projected.work_ref));
     node.attributes
         .insert("state_ref".into(), json!(projected.state_ref));
+    if let Some(processed_seq) = projected.processed_seq {
+        node.attributes
+            .insert("processed_seq".into(), json!(processed_seq));
+    }
+    node
+}
+
+/// 成员处理进度资源节点：可读可写、只前进，带字段自述与当前序号属性。
+async fn member_state_node(path: &Path) -> VdfsNode {
+    let mut node = VdfsNode::file(crate::store::STATE_FILE, "处理进度", VdfsAccess::READ_WRITE)
+        .with_ext("json")
+        .with_description("成员在本房间已消费到的消息序号（不是人类已读回执），写入只前进")
+        .with_schema_contract(json!({
+            "own": {
+                "type": "object",
+                "description": "只覆盖写入体，不能改资源名或结构"
+            },
+            "body": {
+                "type": "object",
+                "description": "成员处理进度；写入由 owner 取新旧较大值，因此只前进",
+                "properties": {
+                    "last_seq": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "已处理到的消息序号"
+                    }
+                },
+                "required": ["last_seq"]
+            }
+        }));
+    if let Ok(bytes) = tokio::fs::read(path).await {
+        if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+            if let Some(last_seq) = value.get("last_seq").and_then(Value::as_u64) {
+                node.attributes.insert("last_seq".into(), json!(last_seq));
+            }
+        }
+    }
     node
 }
 
@@ -1410,6 +1449,8 @@ async fn list_files(root: &Path, rest: &[&str]) -> Result<Vec<VdfsNode>, String>
             nodes.push(stream_file_node(&name));
         } else if metadata.is_dir() {
             nodes.push(VdfsNode::dir(&name, &name, VdfsAccess::LIST_WRITE_TRAVERSE));
+        } else if name == crate::store::STATE_FILE {
+            nodes.push(member_state_node(&dir.join(&name)).await);
         } else {
             nodes.push(extension_file_node(&name, &dir.join(&name)).await);
         }
@@ -1440,6 +1481,8 @@ async fn stat_file(root: &Path, rest: &[&str]) -> VdfsResult<VdfsNode> {
         Ok(stream_file_node(name))
     } else if metadata.is_dir() {
         Ok(VdfsNode::dir(name, name, VdfsAccess::LIST_WRITE_TRAVERSE))
+    } else if name == crate::store::STATE_FILE {
+        Ok(member_state_node(&path).await)
     } else {
         Ok(extension_file_node(name, &path).await)
     }

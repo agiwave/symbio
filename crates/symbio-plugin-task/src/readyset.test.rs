@@ -33,7 +33,7 @@ use symbio_plugin_api::events::EVENT_AGENT_CONFIG;
 use symbio_plugin_api::testkit::{check_all, EventStore, Seq, Store, PRINCIPAL_MAIN};
 use symbio_plugin_api::{Entity, Event, Verb, PRINCIPAL_SCHEDULER, TASK_CAP};
 
-/// 开一个任务（载荷 `{ task_id, depends_on, goal }`——与 `todo_write` 落格的形状同构）。
+/// 开一个任务（载荷 `{ task_id, depends_on, goal }`——与任务表资源声明的形状同构）。
 fn open_task(store: &EventStore, id: &str, depends_on: &[&str]) {
     store
         .append(

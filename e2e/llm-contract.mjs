@@ -126,14 +126,13 @@ export function lastUserOf(req) {
  * 那正是这道判据存在的意义。
  *
  * 「出厂」= 默认装配集：可选插件（如 `glossary` / `heartbeat`）不再默认装配，
- * 它们的工具是「装了该插件才有」的条件工具，不进本表；用例要验证它们时须在
+ * 它们的能力是「装了该插件才有」的条件资源，不进本表；用例要验证它们时须在
  * 夹具里显式安装（见 t13 / t36 / t90 / t96）。
  */
 export const FACTORY_TOOLS = Object.freeze([
   'agent_run',
   'content_search',
   'post_message',
-  'todo_write',
   'vdfs_read',
   'vdfs_edit',
   'vdfs_search',

@@ -4,7 +4,7 @@
 
 use super::{
     overview_panel, overview_value, prompt_section, ScheduleContributor, ScheduleDecider, TaskItem,
-    TaskStatus, TaskTable, TASK_TABLE_BEHAVIOR,
+    TaskStatus, TaskTable,
 };
 use symbio_plugin_api::effects::{
     BeforeDecision, BeforeReadings, BeforeRequest, EffectEnv, EffectInput, ToolBehavior,
@@ -12,6 +12,7 @@ use symbio_plugin_api::effects::{
 use symbio_plugin_api::settle::{Contributor, SettleFace, Settling};
 use symbio_plugin_api::testkit::fact_source::draft_into_event;
 use symbio_plugin_api::testkit::{check_all, EventStore, Seq, Store, PRINCIPAL_MAIN};
+use symbio_plugin_api::vocab::RESOURCE_WRITE;
 use symbio_plugin_api::PRINCIPAL_SCHEDULER;
 use symbio_plugin_api::{actor_can_assign_work, Entity, Event, EventDecl, Pattern, Scope, Verb};
 
@@ -39,16 +40,24 @@ fn item(id: &str, goal: &str, deps: &[&str], status: TaskStatus) -> TaskItem {
     }
 }
 
-/// 一次声明的清单（= 一次 `todo_write` 调用里的 `todos[]`）。
+/// 一次声明的清单（= 一次写 `task/table` 调用里的 `todos[]`）。
 struct Decl(Vec<TaskItem>);
 
 fn decl(items: Vec<TaskItem>) -> Decl {
     Decl(items)
 }
 
-/// 一项声明 → `todo_write` 的参数形状（生产里由工具交出来，测试里由这里拼）。
-fn args_of(items: &[TaskItem]) -> serde_json::Value {
+/// 任务表资源的 `vdfs_write` 参数形状。
+fn write_args(payload: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
+        "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "task/table"),
+        "text": payload.to_string(),
+    })
+}
+
+/// 一项声明 → 任务表资源的 `vdfs_write` 参数形状。
+fn args_of(items: &[TaskItem]) -> serde_json::Value {
+    write_args(serde_json::json!({
         "todos": items
             .iter()
             .map(|i| {
@@ -64,7 +73,7 @@ fn args_of(items: &[TaskItem]) -> serde_json::Value {
                 })
             })
             .collect::<Vec<_>>()
-    })
+    }))
 }
 
 /// 一份**合法**压缩快照里的节点（与 `turn_exec` 落格的形状同构）。
@@ -87,7 +96,7 @@ fn snapshot_node(id: &str) -> symbio_plugin_api::chat_node::ChatNode {
 ///
 /// 走的是**生产那条通路**（DE-025 ）：拼一次调用的纯值 → 交效果端口问
 /// 能力包要草稿 → 经唯一写入口落格。测试因此同时钉住两件事：任务的成格判据，
-/// 以及「这条效果确实由 `task_table` 的声明选出来」。
+/// 以及「这条效果确实由共享 `resource_write` 的声明选出来」。
 fn write_all(store: &EventStore, round: u64, decls: &[Decl]) {
     // 任务事件的溯源锚 = 本轮用户格。夹具此前写死 `0`：日志从 0 起时那条边
     // 指向**自己**（I2 只查非空所以一直是绿的）。没有根就先种一条，锚点取它。
@@ -106,13 +115,13 @@ fn write_all(store: &EventStore, round: u64, decls: &[Decl]) {
     };
     let items: Vec<TaskItem> = decls.iter().flat_map(|d| d.0.clone()).collect();
     let input = EffectInput {
-        tool: "task/todo_write".into(),
+        tool: "vdfs_write".into(),
         call_id: format!("call-{round}"),
         args: args_of(&items),
         success: true,
         result: String::new(),
         why: String::new(),
-        declared: &[TASK_TABLE_BEHAVIOR],
+        declared: &[RESOURCE_WRITE],
     };
     let snapshot = store.range(Seq::new(0));
     let stem = format!("t{round}");
@@ -636,11 +645,11 @@ fn a_spec_without_assign_work_writes_nothing() {
 // （同轮两次调用各算各的序号）。
 
 /// 一次调用的效果输入（生产里由 `record_effect` 从注册表元数据抄出 `declared`）。
-fn effect(call_id: &str, args: serde_json::Value, success: bool) -> EffectInput {
+fn effect(call_id: &str, payload: serde_json::Value, success: bool) -> EffectInput {
     EffectInput {
-        tool: "task/todo_write".into(),
+        tool: "vdfs_write".into(),
         call_id: call_id.into(),
-        args,
+        args: write_args(payload),
         success,
         result: String::new(),
         why: if success {
@@ -648,7 +657,7 @@ fn effect(call_id: &str, args: serde_json::Value, success: bool) -> EffectInput 
         } else {
             "被拒".into()
         },
-        declared: &[TASK_TABLE_BEHAVIOR],
+        declared: &[RESOURCE_WRITE],
     }
 }
 
@@ -696,7 +705,7 @@ fn seed_anchor(store: &EventStore) -> u64 {
         .value()
 }
 
-/// 失败的调用不产草稿：`todo_write` 拒掉坏清单时，「模型试过什么」不是清单状态。
+/// 失败的调用不产草稿：资源写拒掉坏清单时，「模型试过什么」不是清单状态。
 #[test]
 fn a_failed_declaration_yields_no_draft() {
     let store = EventStore::new();
@@ -775,7 +784,7 @@ fn declared_items_follow_the_tool_side_shape() {
 /// **同一轮两次声明**：第二条看得见第一条刚落的格，不会把它再开一次。
 ///
 /// 反向自检：把 `EffectEnv::applied` 换成空切片 ⇒ 本条红（`task.opened` 出现两次）。
-/// 那不是理论风险——并行工具调用在一轮里叫两次 `todo_write` 是常态。
+/// 那不是理论风险——并行工具调用在一轮里写两次任务表是常态。
 #[test]
 fn a_second_declaration_in_the_same_turn_sees_the_first() {
     let store = EventStore::new();
@@ -836,20 +845,20 @@ fn event_ids_stay_unique_across_two_calls_in_one_turn() {
 
 // ==================== 写侧判断（DE-033 §3 / DE-025 ） ====================
 //
-// 判据住在**本插件的 `TaskTable::before`**：工具声明 `task_table`，宿主把批首读好的
-// 主体交进来，本实现只答「这个主体能不能写」。名字与主体的匹配在工具执行体的声明表
-// （`symbio-plugin-tool` 的 `declared_of`），这里只钉资格本身。
+// 判据住在**本插件的 `TaskTable::before`**：资源写声明 `resource_write`，宿主把批首读好的
+// 主体交进来，本实现只答「这个主体能不能写任务表」。
 
-fn judgement<'a>(args: &'a serde_json::Value, principal: &'a str) -> BeforeRequest<'a> {
-    BeforeRequest {
-        tool: "task/todo_write",
+fn judgement(payload: &serde_json::Value, principal: &str) -> BeforeDecision {
+    let args = write_args(payload.clone());
+    TaskTable.before(&BeforeRequest {
+        tool: "vdfs_write",
         call_id: "call-1",
-        args,
+        args: &args,
         principal,
-        declared: &[TASK_TABLE_BEHAVIOR],
+        declared: &[RESOURCE_WRITE],
         facts: &[],
         readings: BeforeReadings::default(),
-    }
+    })
 }
 
 /// `define.work` 的三个持有者与 `assert.verification` 的两个持有者都能写任务表。
@@ -863,10 +872,7 @@ fn role_holders_may_write_the_task_table() {
         let principal =
             symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("agent/{agent}"));
         assert!(
-            matches!(
-                TaskTable.before(&judgement(&args, &principal)),
-                BeforeDecision::Allow
-            ),
+            matches!(judgement(&args, &principal), BeforeDecision::Allow),
             "主体 `{principal}` 持权威，必须能写任务表"
         );
     }
@@ -877,7 +883,7 @@ fn role_holders_may_write_the_task_table() {
 fn the_trivial_agent_may_write_the_task_table() {
     let args = serde_json::json!({});
     assert!(matches!(
-        TaskTable.before(&judgement(&args, PRINCIPAL_MAIN)),
+        judgement(&args, PRINCIPAL_MAIN),
         BeforeDecision::Allow
     ));
 }
@@ -894,8 +900,7 @@ fn producer_only_principals_are_refused_the_task_table() {
     for agent in ["worker", "peer-b", "market", "gatekeeper", "reflex"] {
         let principal =
             symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("agent/{agent}"));
-        let BeforeDecision::Refuse(refusal) = TaskTable.before(&judgement(&args, &principal))
-        else {
+        let BeforeDecision::Refuse(refusal) = judgement(&args, &principal) else {
             panic!("主体 `{principal}` 不持权威，必须被拒");
         };
         assert_eq!(refusal.gate, "任务表");
@@ -923,8 +928,29 @@ fn producer_only_principals_are_refused_the_task_table() {
 fn an_unbound_subagent_is_refused_the_task_table() {
     let args = serde_json::json!({});
     assert!(matches!(
-        TaskTable.before(&judgement(&args, "agent/reviewer")),
+        judgement(&args, "agent/reviewer"),
         BeforeDecision::Refuse(_)
+    ));
+}
+
+/// 写别的资源不受任务表写侧资格约束。
+#[test]
+fn writes_to_other_resources_are_not_gated() {
+    let args = serde_json::json!({
+        "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "notes/a.txt"),
+        "text": "x"
+    });
+    assert!(matches!(
+        TaskTable.before(&BeforeRequest {
+            tool: "vdfs_write",
+            call_id: "call-1",
+            args: &args,
+            principal: "agent/worker",
+            declared: &[RESOURCE_WRITE],
+            facts: &[],
+            readings: BeforeReadings::default(),
+        }),
+        BeforeDecision::Allow
     ));
 }
 

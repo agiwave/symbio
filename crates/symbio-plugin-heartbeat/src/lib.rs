@@ -4,12 +4,11 @@
 //!
 //! 「智能体空闲达到间隔之后，自动把一条提示词交进这个智能体的收件箱」。本插件只回答
 //! 「**什么时候**该开一轮」：间隔、按智能体 id 的确定性错峰、空闲基线、常驻扫描循环，
-//! 加上这一设置的两个入口（模型侧工具 + 智能体选项栏那一行）。
+//! 加上配置的两个入口（VDFS 资源 `heartbeat/config` + 智能体选项栏那一行）。
 //!
 //! 「这次开轮是系统自己发起的」在事实源里的样子（触发 / 自检 / 欲 / 闸门四格）与
 //! 运行参数的推导**不在本插件**：那是智能体存储所有者的写窗口纪律，住在
-//! `crates/symbio-plugin-agent/src/transcript/autonomous.rs`，经收件箱写路径进入（归属裁决见
-//! ）。
+//! `crates/symbio-plugin-agent/src/transcript/autonomous.rs`，经收件箱写路径进入。
 //!
 //! ## 为什么是一个独立插件（而不是 agent 里的一个模块）
 //!
@@ -36,17 +35,17 @@
 //!
 //! | 文件 | 职责 |
 //! |---|---|
-//! //! | [`plugin`] | 插件本体：能力行贡献（Tool + Option 两行）、常驻循环的启动与停机 |
+//! | [`plugin`] | 插件本体：选项行贡献、配置资源路由、常驻循环的启动与停机 |
 //! | [`scheduler`] | 扫描循环：tick、错峰、空闲基线、触发一次写入 |
 //! | [`setting`] | `Agent.metadata.heartbeat` 那块数据的形状（本片写、智能体侧透传） |
-//! | [`tool`] | 模型侧设置入口（`heartbeat` 工具：set / get / cancel） |
+//! | [`resource`] | `<根>/heartbeat/config` 的 VDFS 读写与校验（set / cancel） |
 //! | [`option`] | 智能体选项栏那一行的声明（字段 + 子表单定义） |
 
 mod option;
 mod plugin;
+mod resource;
 mod scheduler;
 mod setting;
-mod tool;
 
 /// 本插件的部署身份：目录名即实例名（E-001 守），字面量只此一处。
 pub(crate) const PLUGIN_ID_HEARTBEAT: &str = "heartbeat";

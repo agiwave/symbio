@@ -171,7 +171,6 @@ export const TASKS = [
   { id: 'sel-delete', face: 'select', tool: 'vdfs_delete', ask: '删掉 tmp/old.txt 这个文件。' },
   { id: 'sel-websearch', face: 'select', tool: 'web_search', ask: '搜一下互联网上关于 rust async 生命周期 的教程。' },
   { id: 'sel-url-read', face: 'select', tool: 'vdfs_read', ask: '用 vdfs_read 读取 https://example.com 这个网页的内容给我看。' },
-  { id: 'sel-todo', face: 'select', tool: 'todo_write', ask: '把「分析架构、拆分模块、补测试」列成本智能体的结构化任务清单。' },
   { id: 'sel-agent', face: 'select', tool: 'agent_run', ask: '把「调研本仓库的压缩策略并写一份小结」这件事委托给一个独立的子智能体去做。' },
 
   // ---- control：不该调用工具 ----

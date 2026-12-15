@@ -189,6 +189,9 @@ function profileKeys(protocolsRoot) {
   return keys
 }
 
+/** 基线文件里与档案对账无关的元数据键（与 baseline-scope-audit 同一口径）。 */
+const SC006_BASELINE_META = new Set(['note', 'baseline-allow'])
+
 /**
  * SC-006 逐处基线：`{ "<仓库相对路径>": { "<工具名>": { count, why | reason } } }`。
  *
@@ -213,6 +216,7 @@ function loadSc006Baseline(file) {
   }
   const cells = new Map()
   for (const [rel, names] of Object.entries(data)) {
+    if (SC006_BASELINE_META.has(rel)) continue
     if (!names || typeof names !== 'object' || Array.isArray(names)) {
       return { fatal: `SC-006 基线 \`${rel}\` 的值必须是「工具名 → 条目」的对象` }
     }

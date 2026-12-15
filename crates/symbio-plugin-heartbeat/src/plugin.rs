@@ -1,8 +1,8 @@
 //! Heartbeat 插件本体：能力行贡献与常驻扫描循环的启停
 //!
-//! 本文件只干「一个插件要声明的那几件事」：自述、能力行（Tool + Option 两行）、
-//! 常驻循环的启动与停机。判空闲的算术在 [`super::scheduler`]，设置入口在
-//! [`super::tool`]，选项行声明在 [`super::option`]。
+//! 本文件只干「一个插件要声明的那几件事」：自述、选项行、VDFS 配置资源路由、
+//! 常驻循环的启动与停机。判空闲的算术在 [`super::scheduler`]，配置资源面在
+//! [`super::resource`]，选项行声明在 [`super::option`]。
 //!
 //! ## 启动点为什么在 `build` 而不是 `start`
 //!
@@ -18,7 +18,7 @@
 //! 只叫醒已经在睡的人）。本片只有一条循环，句册因此退化成一格，判据不变。
 
 use super::option::{heartbeat_field, ORDER_HEARTBEAT};
-use super::tool::HeartbeatTool;
+use super::resource::config_adr;
 use crate::PLUGIN_ID_HEARTBEAT;
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -26,8 +26,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use symbio_plugin_api::{
     CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, CAPABILITY_VISITOR,
-    OPTION_VISITOR, TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS,
+    PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, VdfsAccess, OPTION_VISITOR,
+    TRAVERSE_AVAILABLE_OPTIONS,
 };
 use tokio::sync::RwLock;
 
@@ -92,6 +92,7 @@ impl HeartbeatPlugin {
             )
             .with_version("0.1.0")
             .with_icon(r#"<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>"#)
+            .with_root_access(VdfsAccess::LIST_TRAVERSE)
     }
 
     /// 起常驻扫描循环。没有 runtime 时（裸构造的单测）**一条都不起**：那种场景没有
@@ -193,46 +194,28 @@ impl Plugin for HeartbeatPlugin {
         Ok(())
     }
 
-    /// 本插件不占用**路由面**：它对世界的三句话全是地址面（见模块文档）。
-    ///
-    /// 留着这个 `impl` 是因为 `Plugin::route` 没有默认体。任何路径都回答
-    /// `NotFound`，不猜、不回落。
+    /// 路由只服务 VDFS 资源动作；其它路径明确 NotFound，不猜、不回落。
     async fn route(
         self: Arc<Self>,
         path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
+        }
         Err(PluginError::NotFound(format!(
-            "[heartbeat] 本插件没有路由（一切读写走地址面）：{path}"
+            "[heartbeat] 无自有协议路由：{path}；请经 VDFS 访问 {}",
+            config_adr()
         )))
     }
 
-    /// 能力收集：贡献两行——`heartbeat` 工具（模型侧设置入口）与 `heartbeat` 选项行
-    /// （智能体选项栏那一格）。
-    ///
-    /// 命中哪条广播就注册哪一行，两次广播各走各自的收集器（工具族
-    /// [`CAPABILITY_VISITOR`] / 选项族 [`OPTION_VISITOR`]），与智能体的其他贡献方
-    /// （agent → 智能体、model → Model）同构。**没有第三行**：本插件不暴露 VDFS
-    /// 挂载点，它对世界说的三句话都是从**别人**的地址面读写的。
+    /// 能力收集：只贡献 `heartbeat` 选项行（智能体选项栏那一格）。
+    /// 配置读写走 VDFS 资源 `heartbeat/config`，不再注册独立工具。
     async fn traverse(
         self: Arc<Self>,
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        if path == TRAVERSE_AVAILABLE_TOOLS && ctx.get(CAPABILITY_VISITOR).is_some() {
-            let tool = HeartbeatTool::new(Arc::downgrade(&self));
-            let meta = tool.meta();
-            let facts: symbio_plugin_api::collectors::FactsOf =
-                Arc::new(HeartbeatTool::intent_facts);
-            symbio_plugin_api::collectors::register_tool_with_facts(
-                &ctx,
-                meta,
-                None,
-                Some(facts),
-                Arc::new(tool),
-            )
-            .await;
-        }
         if path == TRAVERSE_AVAILABLE_OPTIONS {
             if let Some(visitor) = ctx.get(OPTION_VISITOR) {
                 visitor

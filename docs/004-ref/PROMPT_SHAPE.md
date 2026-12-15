@@ -11,9 +11,9 @@
 
 | 请求 | 消息数 | 消息序列（role + 结构载体） | system 小节标签序列 | 工具数 |
 |---|---|---|---|---|
-| req0 | 2 | system → user | 【工作区记忆】  | 13 |
-| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 13 |
-| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 13 |
+| req0 | 2 | system → user | 【无标签】【工作区记忆】  | 12 |
+| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【无标签】【工作区记忆】    | 12 |
+| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【无标签】【工作区记忆】【长期记忆】      | 12 |
 
 ## 规模观测（**不进判据**：同一列里既有装配代码的字，也有负载的字）
 
@@ -22,9 +22,9 @@
 
 | 请求 | 消息数 | 消息序列 | system 小节标签 | 工具数 | 正文字节 | 工具 schema 字节 | 请求体总字节 |
 |---|---|---|---|---|---|---|---|
-| req0 | 2 | system → user | 【工作区记忆】  | 13 | 1191 | 12022 | 13446 |
-| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 13 | 1247 | 12022 | 13738 |
-| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 13 | 1696 | 12022 | 14254 |
+| req0 | 2 | system → user | 【无标签】【工作区记忆】  | 12 | 2546 | 10782 | 13597 |
+| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【无标签】【工作区记忆】    | 12 | 2602 | 10782 | 13889 |
+| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【无标签】【工作区记忆】【长期记忆】      | 12 | 3051 | 10782 | 14405 |
 
 ## 基线（判据本体）
 
@@ -59,6 +59,10 @@
       "system_sections": [
         [
           {
+            "tag": null,
+            "chars": 1188
+          },
+          {
             "tag": "工作区记忆",
             "chars": 565
           }
@@ -66,7 +70,7 @@
         []
       ],
       "tools": {
-        "count": 13,
+        "count": 12,
         "names": [
           "post_message",
           "agent_run",
@@ -74,7 +78,6 @@
           "content_search",
           "mcp__mockserv__echo",
           "mcp__mockserv__add",
-          "todo_write",
           "vdfs_read",
           "vdfs_edit",
           "vdfs_search",
@@ -82,7 +85,7 @@
           "vdfs_delete",
           "web_search"
         ],
-        "schema_bytes": 12022
+        "schema_bytes": 10782
       }
     },
     {
@@ -123,6 +126,10 @@
       "system_sections": [
         [
           {
+            "tag": null,
+            "chars": 1188
+          },
+          {
             "tag": "工作区记忆",
             "chars": 565
           }
@@ -132,7 +139,7 @@
         []
       ],
       "tools": {
-        "count": 13,
+        "count": 12,
         "names": [
           "post_message",
           "agent_run",
@@ -140,7 +147,6 @@
           "content_search",
           "mcp__mockserv__echo",
           "mcp__mockserv__add",
-          "todo_write",
           "vdfs_read",
           "vdfs_edit",
           "vdfs_search",
@@ -148,7 +154,7 @@
           "vdfs_delete",
           "web_search"
         ],
-        "schema_bytes": 12022
+        "schema_bytes": 10782
       }
     },
     {
@@ -201,6 +207,10 @@
       "system_sections": [
         [
           {
+            "tag": null,
+            "chars": 1188
+          },
+          {
             "tag": "工作区记忆",
             "chars": 150
           },
@@ -216,7 +226,7 @@
         []
       ],
       "tools": {
-        "count": 13,
+        "count": 12,
         "names": [
           "post_message",
           "agent_run",
@@ -224,7 +234,6 @@
           "content_search",
           "mcp__mockserv__echo",
           "mcp__mockserv__add",
-          "todo_write",
           "vdfs_read",
           "vdfs_edit",
           "vdfs_search",
@@ -232,7 +241,7 @@
           "vdfs_delete",
           "web_search"
         ],
-        "schema_bytes": 12022
+        "schema_bytes": 10782
       }
     }
   ]

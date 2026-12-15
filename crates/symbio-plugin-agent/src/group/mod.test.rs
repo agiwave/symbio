@@ -422,3 +422,33 @@ fn member_description_does_not_swallow_chat_previews() {
         GroupAgent::from_summary(&AgentSummary::of(&agent)).expect("from_summary 应成功");
     assert_eq!(described.description, "一句话职责");
 }
+
+#[test]
+fn member_projected_progress_is_read_without_a_second_tool_round_trip() {
+    let state_ref = symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        "chat/r/participant_data/x/agent-state.json",
+    );
+    let snapshot = RoomSnapshot {
+        room: Room {
+            title: "产品群".into(),
+            last_seq: 9,
+        },
+        members: vec![
+            serde_json::json!({
+                "principal": { "principal_adr": USER, "title": "用户" },
+                "processed_seq": 4,
+                "state_ref": state_ref
+            }),
+            member(ASSISTANT, "助手"),
+        ],
+        messages: Vec::new(),
+    };
+    assert_eq!(member_processed_seq(&snapshot, USER), 4);
+    assert_eq!(member_processed_seq(&snapshot, ASSISTANT), 0);
+    assert_eq!(member_processed_seq(&snapshot, OTHER), 0);
+    assert_eq!(
+        member_state_ref(&snapshot, USER).as_deref(),
+        Some(state_ref.as_str())
+    );
+}

@@ -109,7 +109,6 @@ fn rule_table_field() -> DetailField {
         ("mcp_argument", "MCP 参数"),
         ("agent", "子智能体"),
         ("agent", "智能体"),
-        ("heartbeat_action", "心跳动作"),
     ];
     let kind_opts: Vec<DetailOption> = kinds
         .iter()

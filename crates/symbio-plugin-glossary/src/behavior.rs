@@ -1,8 +1,9 @@
-//! 效果行为：一次成功的 `glossary_define` ⇒ 一条 `glossary.defined` 草稿。
+//! 效果行为：一次成功的术语表资源写 ⇒ 一条 `glossary.defined` 草稿。
 //!
 //! 实现只交 [`FactDraft`]，**不碰事实源**：唯一的写口补上宿主面再落格。
-//! 行为与工具通过 `CapabilityMeta.behaviors` 的**名字**相连——宿主两侧都不认识
-//! `glossary_define` 这个工具名。
+//! 与 [`symbio_plugin_api::vocab::RESOURCE_WRITE`] 通过声明名相连——宿主不认识
+//! 具体地址或工具名。只认写目标为 `glossary/define` 的调用；其它资源上的
+//! `vdfs_write` 放行且不造格。
 //!
 //! 幂等键用 `EffectCall::anchor`（宿主给的不透明词干）+ 调用 id：同一次重放不会把
 //! 一条定义记两次，而跨请求同名调用也不会互相吞掉。
@@ -12,16 +13,14 @@
 //! 悄悄吞掉的成功结果。换一条释义则放行——术语表允许覆盖。
 
 use symbio_plugin_api::behaviors::Kind;
+use symbio_plugin_api::vocab::RESOURCE_WRITE;
 use symbio_plugin_api::{
     BeforeDecision, BeforeRefusal, BeforeRequest, EffectCall, FactDraft, ToolBehavior,
 };
 use symbio_plugin_api::{Entity, Verb};
 
 use super::decl::{GLOSSARY_DEFINED, MAX_DEFINITION_CHARS, MAX_TERM_CHARS};
-
-/// 本行为管辖的名字。由本 crate 自报：工具在自己的 `CapabilityMeta.behaviors` 里
-/// 声明同一个常量，宿主只做收集。
-pub(crate) const GLOSSARY_RECORD: &str = "glossary_record";
+use super::resource::payload_of_args;
 
 /// 参数 / 事实载荷里的术语名：去空白后的非空串，长度在声明上界内。
 fn term_of(value: &serde_json::Value) -> Option<&str> {
@@ -36,7 +35,7 @@ fn definition_of(value: &serde_json::Value) -> Option<&str> {
         .then_some(definition)
 }
 
-/// 一条成功的调用 = 一条定义。失败的调用没有效果。
+/// 一条成功的资源写 = 一条定义。失败或非本资源的写没有效果。
 pub(crate) struct GlossaryRecord;
 
 impl ToolBehavior for GlossaryRecord {
@@ -45,11 +44,11 @@ impl ToolBehavior for GlossaryRecord {
     }
 
     fn behavior(&self) -> &'static str {
-        GLOSSARY_RECORD
+        RESOURCE_WRITE
     }
 
     fn kind(&self) -> Kind {
-        Kind::LandsFacts
+        Kind::Conditional
     }
 
     /// 同一智能体里已经用同样的释义定义过同一个术语 ⇒ 拒绝这次写入。
@@ -57,7 +56,10 @@ impl ToolBehavior for GlossaryRecord {
     /// 判据只看 `req.facts` 里的 `glossary.defined`（本插件自己的事件名）：既不需要
     /// 知道工具名，也不需要任何跨插件约定。
     fn before(&self, req: &BeforeRequest<'_>) -> BeforeDecision {
-        let (Some(term), Some(definition)) = (term_of(req.args), definition_of(req.args)) else {
+        let Some(payload) = payload_of_args(req.args) else {
+            return BeforeDecision::Allow;
+        };
+        let (Some(term), Some(definition)) = (term_of(&payload), definition_of(&payload)) else {
             return BeforeDecision::Allow;
         };
         let already = req.facts.iter().any(|e| {
@@ -79,7 +81,10 @@ impl ToolBehavior for GlossaryRecord {
         if !call.success {
             return Vec::new();
         }
-        let (Some(term), Some(definition)) = (term_of(call.args), definition_of(call.args)) else {
+        let Some(payload) = payload_of_args(call.args) else {
+            return Vec::new();
+        };
+        let (Some(term), Some(definition)) = (term_of(&payload), definition_of(&payload)) else {
             return Vec::new();
         };
         vec![FactDraft {

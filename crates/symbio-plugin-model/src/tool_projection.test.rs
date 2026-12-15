@@ -16,11 +16,11 @@ fn safe_names_pass_through_unchanged() {
     for name in [
         "vdfs_read",
         "shell",
-        "todo_write",
+        "post_message",
         "content_search",
         "content_search",
         "web_search",
-        "heartbeat",
+        "vdfs_write",
         "agent_run",
         "agent_com_acme_code-reviewer_demo_tool",
     ] {

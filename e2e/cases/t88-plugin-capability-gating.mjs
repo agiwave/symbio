@@ -12,7 +12,7 @@ import './_selfrun.mjs';
 //
 // 同一套夹具、同一条用户消息，只翻 `local` 的装配位：
 // - 启用：模型请求的 `tools` 里应出现 `local` 自己的工具（`content_search`）；
-// - 停用：同一组名字一个都不该出现，`task` 的 `todo_write` 照常在，且 CLI 仍以 0
+// - 停用：同一组名字一个都不该出现，`vdfs_read` 等其它出厂工具照常在，且 CLI 仍以 0
 //   退出、收尾正文照常落 stdout。
 //
 // 「启用时出现」不是多余的：只验停用侧的话，工具面整体为空也会绿——那证明不了
@@ -31,8 +31,7 @@ import {
   PROVIDER_ID,
 } from '../helpers.mjs';
 
-/** `local` 插件的代表工具（其余插件的工具同名概率为零，足以当装配位的读数）。
- *  `todo_write` 不在这里：它归 `task` 插件——工具与它落的任务表事实同属一个能力包。 */
+/** `local` 插件的代表工具（其余插件的工具同名概率为零，足以当装配位的读数）。 */
 const LOCAL_TOOLS = ['content_search'];
 
 /**
@@ -97,11 +96,11 @@ export default defineCase(
         `停用 local 后工具面不该含 ${name}（实际: ${disabled.join(',')}）`,
       );
     }
-    // 归属读数：`todo_write` 是 `task` 插件的工具，停掉 `local` 不该带走它——
+    // 归属读数：`vdfs_read` 归 vdfs 插件，停掉 `local` 不该带走它——
     // 能力跟着**拥有它的插件**走，不跟着名字所在的插件走。
     assert(
-      disabled.includes('todo_write'),
-      `todo_write 归 task 插件，停用 local 后应仍在工具面（实际: ${disabled.join(',')}）`,
+      disabled.includes('vdfs_read'),
+      `vdfs_read 归 vdfs 插件，停用 local 后应仍在工具面（实际: ${disabled.join(',')}）`,
     );
     // 负面读数也要有下限：工具面整个空掉会让「不含」白绿，而那意味着别的插件
     // 也被停用了——不是本用例要验的事实。

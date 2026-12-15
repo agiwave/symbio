@@ -12,15 +12,17 @@
 //! ```text
 //! 系统内部资源树
 //! vap://
-//! |--agent -- 智能体列表
-//! |-- xxx -- 智能体abc
-//! |--
-//! |--model -- 模型列表
-//! |-- mm1 -- 模型ghi
+//! |-- vap://agent -- 智能体列表
+//! |--   vap://agent/abc -- 智能体abc
+//! |-- vap://model -- 模型列表
+//! |--   vap://model/ghi -- 模型ghi
 //! ```
 //!
 //! - **一层** = 根下的各目录（每个目录是一个资源域）；
 //! - **两层** = 各目录里的条目。
+//!
+//! 目录与条目都直接写出可寻址的完整地址，智能体读到后可直接交给
+//! `vdfs_read` / `vdfs_write`，不必按层级自行拼接。
 //!
 //! 只有两层是**有意的**：再往下（智能体内部的转写 / 收件箱）是运行态细节，摊进每一轮
 //! 的上下文既贵又无关。要看更深的，智能体用 `vdfs_read` 自己下去看。
@@ -119,8 +121,9 @@ pub(crate) fn render_resource_tree(root: &str, tree: &[ResourceDir]) -> String {
     out.push('\n');
     out.push_str(root);
     for dir in tree {
-        out.push_str("\n|--");
-        out.push_str(&dir.name);
+        let dir_addr = join_addr(root, &dir.name);
+        out.push_str("\n|-- ");
+        out.push_str(&dir_addr);
         if !dir.label.is_empty() && dir.label != dir.name {
             out.push_str(" -- ");
             out.push_str(&dir.label);
@@ -128,8 +131,8 @@ pub(crate) fn render_resource_tree(root: &str, tree: &[ResourceDir]) -> String {
         let shown = dir.entries.len().min(MAX_ENTRIES_PER_DIR);
         for entry in dir.entries.iter().take(shown) {
             let label = node_label(&entry.node);
-            out.push_str("\n|-- ");
-            out.push_str(&entry.node.name);
+            out.push_str("\n|--   ");
+            out.push_str(&join_addr(&dir_addr, &entry.node.name));
             if !label.is_empty() && label != entry.node.name {
                 out.push_str(" -- ");
                 out.push_str(&label);
@@ -137,7 +140,7 @@ pub(crate) fn render_resource_tree(root: &str, tree: &[ResourceDir]) -> String {
         }
         if dir.entries.len() > shown {
             out.push_str(&format!(
-                "\n|-- … 还有 {} 条（用 vdfs_read 查看）",
+                "\n|--   … 还有 {} 条（用 vdfs_read 查看）",
                 dir.entries.len() - shown
             ));
         }

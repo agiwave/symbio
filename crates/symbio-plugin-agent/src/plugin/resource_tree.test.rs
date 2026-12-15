@@ -71,7 +71,7 @@ fn two_level_layout_with_labels() {
     assert_eq!(
         out,
         format!(
-            "系统内部资源树\n{ROOT}\n|--agent -- 智能体列表\n|-- abc -- 助手甲\n|--model -- 模型列表\n|-- ghi -- 模型子"
+            "系统内部资源树\n{ROOT}\n|-- {ROOT}agent -- 智能体列表\n|--   {ROOT}agent/abc -- 助手甲\n|-- {ROOT}model -- 模型列表\n|--   {ROOT}model/ghi -- 模型子"
         ),
         "两层排版必须逐行逐字一致：这是智能体读到的形状"
     );
@@ -86,7 +86,10 @@ fn label_equal_to_name_is_omitted() {
         vec![item(file_node("abc", "abc"))],
     )];
     let out = render_resource_tree(ROOT, &tree);
-    assert_eq!(out, format!("系统内部资源树\n{ROOT}\n|--agent\n|-- abc"));
+    assert_eq!(
+        out,
+        format!("系统内部资源树\n{ROOT}\n|-- {ROOT}agent\n|--   {ROOT}agent/abc")
+    );
 }
 
 /// 节点无标题时退回描述；两者都空则只留名字。
@@ -161,5 +164,8 @@ fn non_dir_nodes_are_not_expanded() {
 #[test]
 fn empty_directory_still_appears() {
     let out = render_resource_tree(ROOT, &[resource_dir("skill", "技能列表", vec![])]);
-    assert_eq!(out, format!("系统内部资源树\n{ROOT}\n|--skill -- 技能列表"));
+    assert_eq!(
+        out,
+        format!("系统内部资源树\n{ROOT}\n|-- {ROOT}skill -- 技能列表")
+    );
 }

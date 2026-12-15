@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T75 角色主体执行路径（相应批次，S02/S03）：
-// `vap://agent/worker` 经**委派链真跑一轮**——产物格的作者是工人自己；同一轮里它调
-// `todo_write` 被**任务表写侧闸**诚实拒止（纯产出主体不立任务，C15 的精神）。
+// `vap://agent/worker` 经**委派链真跑一轮**——产物格的作者是工人自己；同一轮里它写
+// `task/table` 资源被**任务表写侧闸**诚实拒止（纯产出主体不立任务，C15 的精神）。
 //
 // ## 本用例钉的是什么
 //
@@ -17,10 +17,10 @@ import './_selfrun.mjs';
 //
 // ## 场景（两个轮次）
 //
-// - **轮 1**（正对照）：`vap://agent/main` 调 `todo_write` ⇒ 照常执行（持 `define.work`），
+// - **轮 1**（正对照）：`vap://agent/main` 经 `vdfs_write` 写 `task/table` ⇒ 照常执行（持 `define.work`），
 //   任务格作者 = `vap://agent/main`。缺了这一格，「闸恒拒」也能全绿。
 // - **轮 2**：`agent_run` 委派 `worker` ⇒ 子智能体三发请求：真调 `vdfs_read`（产物格）、
-//   调 `todo_write`（被拒）、收尾正文（发言闸拒 ⇒ 转写里没有助手正文，产物收束已足）。
+//   写 `task/table`（被拒）、收尾正文（发言闸拒 ⇒ 转写里没有助手正文，产物收束已足）。
 //
 // ## 为什么断言「没有助手正文」
 //
@@ -53,7 +53,7 @@ import { join } from 'node:path';
 /** 主智能体：两轮（轮 1 立任务；轮 2 委派工人）。 */
 const AID = 'e2e-t75-roles';
 
-/** 轮 1 触发串：声明任务图（`todo_write`）。 */
+/** 轮 1 触发串：声明任务图（`vdfs_write` 写 `task/table`）。 */
 const Q1 = '登记任务';
 /** 轮 2 触发串：委派工人（`agent_run`）。 */
 const Q2 = '派工人干活';
@@ -96,7 +96,13 @@ export default defineCase(
         id: 'r1-todo',
         match: Q1,
         once: true,
-        toolCalls: [{ id: 'call_1', name: 'todo_write', arguments: { todos: TODOS } }],
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'vdfs_write',
+            arguments: { path: 'vap://task/table', text: JSON.stringify({ todos: TODOS }) },
+          },
+        ],
       },
       { id: 'r1-final', match: Q1, afterTool: true, content: '任务清单已登记。' },
       // ── 主智能体轮 2：委派工人（`agent_run` ⇒ 代际立约）──────────────────────
@@ -120,7 +126,7 @@ export default defineCase(
         once: true,
         toolCalls: [{ id: 'call_w1', name: 'vdfs_read', arguments: { path: 'README.md' } }],
       },
-      // 工人子智能体：第 2 发（工具结果轮）——调 `todo_write` ⇒ 被任务表闸拒
+      // 工人子智能体：第 2 发（工具结果轮）——写 `task/table` ⇒ 被任务表闸拒
       {
         id: 'w2-todo',
         match: WORKER_PROMPT,
@@ -129,8 +135,11 @@ export default defineCase(
         toolCalls: [
           {
             id: 'call_w2',
-            name: 'todo_write',
-            arguments: { todos: [{ id: 'w1', content: '工人自己记一笔', status: 'completed' }] },
+            name: 'vdfs_write',
+            arguments: {
+              path: 'vap://task/table',
+              text: JSON.stringify({ todos: [{ id: 'w1', content: '工人自己记一笔', status: 'completed' }] }),
+            },
           },
         ],
       },
@@ -279,7 +288,7 @@ export default defineCase(
         // 声誉列（两个事实各断一面）：
         // ① own 列的主体 = **目标智能体自己的**主体（子智能体 metadata.principal_adr=vap://agent/worker），不是请求方（长驻 CLI 绑主智能体）的主体——跨智能体查数
         //    时两者不同，接错就会把「别人看我的声誉」读成「别人的声誉」。
-        // ② 工人这一轮的权威动作是**产物**不是承诺（todo_write 已被闸拒）⇒
+        // ② 工人这一轮的权威动作是**产物**不是承诺（任务表写入已被闸拒）⇒
         //    它没立任何约 ⇒ by_principal 为空是正确事实，不是读数缺失。
         const rep = childStats.body?.data?.reputation;
         assertEq(rep?.own?.principal, 'vap://agent/worker', 'own 列的主体 = 目标智能体自己的主体（工人）');
@@ -312,7 +321,7 @@ export default defineCase(
         const toolNodes = msgs.filter((m) => msgRoleOf(m) === 'tool');
         assert(
           toolNodes.length >= 2,
-          `主智能体至少两个工具结果节点（todo_write + agent_run；实际 ${toolNodes.length}）`,
+          `主智能体至少两个工具结果节点（vdfs_write + agent_run；实际 ${toolNodes.length}）`,
         );
       } finally {
         api.stop();

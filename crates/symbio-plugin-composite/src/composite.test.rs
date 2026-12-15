@@ -535,18 +535,24 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
     );
     let composite = Arc::new(Composite::with_registry(Arc::clone(&registry)));
 
-    // —— 停用前：本插件那两行都在，智能体的行也都在 ——
+    // —— 停用前：本插件的资源挂载与选项都在，智能体的行也都在 ——
     assert!(
-        tool_names(&composite)
+        !tool_names(&composite)
             .await
             .contains(&"heartbeat".to_string()),
-        "工具族里有 heartbeat"
+        "工具族里没有 heartbeat 专用工具"
     );
     assert!(
         option_keys(&composite)
             .await
             .contains(&"heartbeat".to_string()),
         "选项族里有 heartbeat"
+    );
+    assert!(
+        mount_names(&composite)
+            .await
+            .contains(&"heartbeat".to_string()),
+        "停用前心跳资源挂载点在资源树里"
     );
 
     // —— 停用（前端那个开关背后的同一个动词）——
@@ -555,12 +561,12 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         .await
         .expect("可停用插件（非界面底座）应当停用成功");
 
-    // —— 停用后：Tool 行与 Option 行的 heartbeat 都不在 ——
+    // —— 停用后：资源挂载点与 Option 行的 heartbeat 都不在 ——
     assert!(
-        !tool_names(&composite)
+        !mount_names(&composite)
             .await
             .contains(&"heartbeat".to_string()),
-        "停用后工具族里不该再有 heartbeat（模型调不到它才是「停用」）"
+        "停用后资源树里不该再有 heartbeat 挂载点"
     );
     let keys = option_keys(&composite).await;
     assert!(

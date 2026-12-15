@@ -10,7 +10,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 任务**真的在跑** | 转写（生产读出口）里 `todo_write` 的往返 + `agent/stats` 就绪集有 t1 |
+// | 任务**真的在跑** | 转写（生产读出口）里 `vdfs_write` 写任务表的往返 + `agent/stats` 就绪集有 t1 |
 // | 插话**真的被取走处理** | 后续某一轮 **LLM 请求包**里出现插话正文（前端说的每句话模型都看到） |
 // | 插话轮**完整收束** | 历史里有插话的问答、三格用户发言齐 |
 // | 任务**不被挂起** | `agent/stats` 就绪集里 t1 始终在（`task.held` 无人写） |
@@ -21,8 +21,8 @@ import './_selfrun.mjs';
 //
 // ## 为什么先要有「在跑的任务」
 //
-// 任务格由 `todo_write` 声明在**收束**时落（[T31](t31-task-table.mjs) 同源），
-// 因此第一步必须真的跑一轮带 `todo_write` 的对话。
+// 任务格由 `vdfs_write` 写 `task/table` 声明在**收束**时落（[T31](t31-task-table.mjs) 同源），
+// 因此第一步必须真的跑一轮带任务表写入的对话。
 //
 // ## 为什么插话要赶在下一轮 final 之前
 //
@@ -78,7 +78,13 @@ export default defineCase(
         match: DECLARE,
         once: true,
         content: '我把长任务登记进清单。',
-        toolCalls: [{ id: 'call_1', name: 'todo_write', arguments: { todos: TODOS } }],
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'vdfs_write',
+            arguments: { path: 'vap://task/table', text: JSON.stringify({ todos: TODOS }) },
+          },
+        ],
       },
       { id: 'after-todo', afterTool: true, content: '清单已登记。' },
       // 第二轮：**慢吐**——拉长忙窗，给「忙窗里写插话」留出时序空间。
@@ -128,7 +134,7 @@ export default defineCase(
       // ── 第 1 轮：登记一个在跑任务（就绪集 = 用户可见的任务在场）──────────
       cli.send(`请${DECLARE}`);
       await waitFor(async () => (await readysetTaskIds(cli)).includes('t1'), {
-        what: '任务进就绪集（`todo_write` 经收束落成 task.opened）',
+        what: '任务进就绪集（`vdfs_write` 写任务表经收束落成 task.opened）',
         timeoutMs: 40_000,
       });
       assertEq(

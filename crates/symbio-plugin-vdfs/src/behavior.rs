@@ -49,6 +49,27 @@ fn op_of(tool: &str, args: &serde_json::Value) -> Option<FileOp> {
     }
 }
 
+/// 资源写行为的登记面：真正的实现住在拥有资源的插件里，这里只让
+/// `resource_write` 这个共享行为名在本插件装配时也保持已知（条件造格型，
+/// 0 草稿合法）；本实现不造格也不拦截。
+pub struct ResourceWrite;
+
+impl ToolBehavior for ResourceWrite {
+    fn owner(&self) -> &'static str {
+        "vdfs"
+    }
+
+    fn behavior(&self) -> &'static str {
+        symbio_plugin_api::vocab::RESOURCE_WRITE
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Conditional
+    }
+}
+
+symbio_plugin_api::submit_behavior!(ResourceWrite);
+
 /// 写族的产物富化：给产物格补 `file_op`。
 pub struct FileChange;
 

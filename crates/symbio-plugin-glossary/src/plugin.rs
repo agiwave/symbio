@@ -1,18 +1,16 @@
-//! Glossary 插件本体：只做「注册一个工具 + 不提供路由」。
+//! Glossary 插件本体：VDFS 资源挂载（`<根>/glossary/define`），不注册独立工具。
 //!
 //! 其余扩展面（声明 / 上下文 / 行为）走 `symbio-plugin-api` 的链接期收集，不需要
-//! 插件实例参与。**工具是实例提供的**：停用插件 ⇒ 实例不构造 ⇒ `traverse` 不注册
-//! ⇒ 工具从模型工具面消失。
+//! 插件实例参与。**资源由实例应答**：停用插件 ⇒ 实例不构造 ⇒ 地址不可达、行为不生效。
 
+use crate::resource::define_adr;
 use crate::PLUGIN_ID_GLOSSARY;
 use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
+    PluginMeta, PluginPayload, VdfsAccess,
 };
-
-use super::tool::GlossaryTool;
 
 pub struct GlossaryPlugin;
 
@@ -27,6 +25,7 @@ impl GlossaryPlugin {
             .with_description("定义项目术语（Domain×Opened），并把当前术语表作为上下文段喂回")
             .with_version("0.1.0")
             .with_icon(r#"<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>"#)
+            .with_root_access(VdfsAccess::LIST_TRAVERSE)
     }
 }
 
@@ -36,28 +35,18 @@ impl Plugin for GlossaryPlugin {
         Self::metadata()
     }
 
-    /// 本插件不占用路由面：工具走能力收集，事实走宿主写口。
     async fn route(
-        self: Arc<Self>,
-        path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Err(PluginError::NotFound(format!(
-            "[glossary] 本插件没有路由：{path}"
-        )))
-    }
-
-    async fn traverse(
         self: Arc<Self>,
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        if path == TRAVERSE_AVAILABLE_TOOLS && ctx.get(CAPABILITY_VISITOR).is_some() {
-            let tool = GlossaryTool;
-            let meta = tool.meta();
-            symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(tool)).await;
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
-        Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
+        Err(PluginError::NotFound(format!(
+            "[glossary] 无自有协议路由：{path}；请经 VDFS 访问 {}",
+            define_adr()
+        )))
     }
 }
 
