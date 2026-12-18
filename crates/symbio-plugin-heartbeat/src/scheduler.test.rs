@@ -53,14 +53,63 @@ fn idle_baseline_takes_newer_of_anchor_and_updated_at() {
 ///
 /// 确定性这一半是判据：随机抖动会让同一个智能体在不同 tick 得到不同间隔，
 /// 「刚触发过又差一点」与「这次差一点」都是热循环的来源。
+///
+/// 本测试同时是 `phase_ms` 读注入抖动上限的**唯一合法读点**：`OnceLock` 一旦
+/// 被别的测试写入就再也回不去，所以这里不注入、只断言出厂值下的有界性。
 #[test]
 fn phase_ms_is_deterministic_and_bounded() {
-    let upper = JITTER_SECS as i64 * 1_000;
+    let upper = jitter_secs() as i64 * 1_000;
     for id in ["s-1", "s-2", "", "智能体/含斜杠的 id"] {
         let p = phase_ms(id);
         assert_eq!(p, phase_ms(id), "同一 id 的抖动必须稳定");
         assert!(p >= 0 && p < upper, "抖动越界: {id} → {p}");
     }
+}
+
+/// 节奏注入的解析：只认 `1..=上限` 的整数秒，其余一律退回 `None`（= 出厂值）。
+///
+/// 注入是加速手段，解析这一格是它的护栏：非数字 / 零 / 负数 / 超上限都不能变成
+/// 一个能把生产心跳调没的入口。
+#[test]
+fn timing_override_parsing_accepts_only_sane_seconds() {
+    let os = |s: &str| Some(std::ffi::OsString::from(s));
+    // 合法：1..=上限
+    assert_eq!(parse_timing_override(os("1"), 60), Some(1));
+    assert_eq!(parse_timing_override(os(" 2 "), 60), Some(2));
+    assert_eq!(parse_timing_override(os("60"), 60), Some(60));
+    // 未设 / 非数字 / 零 / 负数 / 超上限：全部退回出厂
+    assert_eq!(parse_timing_override(None, 60), None);
+    assert_eq!(parse_timing_override(os("abc"), 60), None);
+    assert_eq!(parse_timing_override(os(""), 60), None);
+    assert_eq!(parse_timing_override(os("0"), 60), None);
+    assert_eq!(parse_timing_override(os("-3"), 60), None);
+    assert_eq!(parse_timing_override(os("61"), 60), None);
+    assert_eq!(parse_timing_override(os("999999"), 60), None);
+}
+
+/// 旋钮的语义边界：e2e 注入的小值在 4 倍上界内，比出厂更慢的节奏拒之门外。
+///
+/// 不写 `OnceLock`（进程级一次性，别的测试可能已读）：`tick_secs` / `jitter_secs`
+/// 只是 `OnceLock` 的读壳，「注入 → 优先、非法 → 出厂」这条语义由解析函数钉住。
+#[test]
+fn timing_override_bounds_match_e2e_usage() {
+    // 出厂值本身：未注入时读到的就是常量。
+    assert_eq!(TICK_SECS, 15);
+    assert_eq!(JITTER_SECS, 30);
+    // e2e 实际注入的两个值都在上界内（见 init 的 4 倍上界）。
+    assert_eq!(
+        parse_timing_override(Some("1".into()), TICK_SECS * 4),
+        Some(1)
+    );
+    assert_eq!(
+        parse_timing_override(Some("2".into()), JITTER_SECS * 4),
+        Some(2)
+    );
+    // 比出厂更慢的节奏不是旋钮的语义：超上界即拒。
+    assert_eq!(
+        parse_timing_override(Some("120".into()), TICK_SECS * 4),
+        None
+    );
 }
 
 /// 判据一：**未启用**什么都不看（配置在前，时间在后的顺序是判据的一部分）。

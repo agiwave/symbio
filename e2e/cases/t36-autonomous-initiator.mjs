@@ -126,8 +126,16 @@ const PROMPT_BROAD =
   '把当前所有尚未完成的工作项、它们各自的上下文、可能影响这些工作项推进的外部因素、' +
   '以及此前每一次尝试留下的结论都仔细检查一遍，然后持续不断地推进直到全部完成';
 
-/** 心跳间隔取下限 10s（调度器 15s 一 tick + 0–30s 抖动）。 */
-const INTERVAL = 10;
+/**
+ * 心跳间隔。**注入后取 1s**：`due()` 的到点门槛是 `interval_seconds + 相位`，
+ * 出厂下限 10s 会让「等一个 tick」变成「等 10s 空闲」——tick 注入的收益全被间隔
+ * 门槛吃掉。本用例已注入 `SYMBIO_HEARTBEAT_MIN_INTERVAL_SECS=1`（下限随 tick 收紧），
+ * 间隔因此能压到 1s，与 tick 同粒度。判据不变：到点触发、闸门分岔、只开一次。
+ *
+ * 不注入时（出厂下限 10s）本用例**不能**用 1s——写不进配置。`INTERVAL` 与注入
+ * 配套改，见 `scheduler.rs` 的 `MIN_INTERVAL_OVERRIDE_SECS` 注记。
+ */
+const INTERVAL = 1;
 
 export default defineCase(
   'T36 自主层接线：心跳到点成轮，闸门放行的智能体真的跑出来 / 拒收的什么都没有',
@@ -216,6 +224,15 @@ export default defineCase(
       agentAdr: agentAdr('e2e-t36-live'),
       modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
+      // 调度节奏注入：tick 15s→1s、抖动 30s→2s、间隔下限 10s→1s。判据一条不变
+      // （定时器真的接上、到点真的触发、第二次表达只开一次），变的只是「等一个 tick」
+      // 与「等一个间隔」的尺度——本用例原先白等 30s（两个 tick），现在 ≤3s。见
+      // `scheduler.rs` 的 `TICK_OVERRIDE_SECS` / `MIN_INTERVAL_OVERRIDE_SECS` 注记。
+      env: {
+        SYMBIO_HEARTBEAT_TICK_SECS: '1',
+        SYMBIO_HEARTBEAT_JITTER_SECS: '2',
+        SYMBIO_HEARTBEAT_MIN_INTERVAL_SECS: '1',
+      },
     });
 
     /** 建智能体并把一条消息写进收件箱（唯一输入入口：与 T16/T20 同一手法） */

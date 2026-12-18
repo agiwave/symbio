@@ -23,7 +23,7 @@ use super::setting::HeartbeatConfig;
 use serde_json::{json, Value};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
@@ -40,8 +40,89 @@ const TICK_SECS: u64 = 15;
 const MAX_PER_TICK: usize = 2;
 /// 心跳间隔的确定性抖动上限（秒）：按智能体 id 哈希错峰，避免同间隔智能体同时触发
 const JITTER_SECS: u64 = 30;
+/// 心跳间隔的出厂下限（秒）：与 `resource.rs` 的校验同源，注入时随 tick 一起收紧
+pub(crate) const MIN_INTERVAL_SECS: u64 = 10;
 
-/// 按智能体 id 派生的确定性抖动（0..`JITTER_SECS` 秒），用于错峰触发。
+/// 调度节奏的注入旋钮（秒）：`None` = 出厂值（[`TICK_SECS`] / [`JITTER_SECS`]）。
+///
+/// **为什么存在**：心跳的 e2e 判据是「定时器真的接上、到点真的触发」，它必须真等
+/// 一个 tick 才看得见——出厂 15s tick 让两条用例（t36 / t90）各白等 15–30s，
+/// 占 e2e 总工作量的两成。旋钮把「等待的粒度」交给测试：e2e 注入小值
+/// （tick 1s / jitter 2s），触发时刻随之提前，而**判据一条不变**——「定时器被驱动」
+/// 「到点触发」「只开一次」仍由真进程真等待证，只是不必等满出厂粒度。
+///
+/// 取值只接受 `1..=上限` 的整数秒（`init_timing_overrides_from_env` 另设 4 倍上界，
+/// 见该函数注记）；其余（未设 / 非法）= `None` = 出厂值。注入是加速手段，
+/// 不得成为把生产节奏调得更慢的入口。
+///
+/// 在**循环启动时读一次定格**（[`run_scan_loop`] 的 ticker）：运行中途改变量不生效，
+/// 也不该生效——扫描周期是进程级属性，不是逐轮可调的参数。
+static TICK_OVERRIDE_SECS: OnceLock<Option<u64>> = OnceLock::new();
+static JITTER_OVERRIDE_SECS: OnceLock<Option<u64>> = OnceLock::new();
+static MIN_INTERVAL_OVERRIDE_SECS: OnceLock<Option<u64>> = OnceLock::new();
+
+/// 读一个注入值：仅接受 `1..=上限` 的整数秒，其余（未设 / 非法 / 超上限）= `None`。
+fn parse_timing_override(raw: Option<std::ffi::OsString>, upper: u64) -> Option<u64> {
+    raw.and_then(|v| v.into_string().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|v| (1..=upper).contains(v))
+}
+
+/// 惰性自举：首次消费时读 env 并定格到 OnceLock。
+///
+/// 扫描周期是进程级属性，首读即定格；之后不再读 env（运行中途改变量不生效，
+/// 也不该生效）。非法值退回出厂值。
+///
+/// 上界取**出厂值的 4 倍**（60s / 120s）而不是任意大：旋钮的语义是「把等待压细」，
+/// 允许注入比出厂更慢的节奏等于给生产开了一个把心跳调没的入口。e2e 实际注入
+/// tick 1s / jitter 2s，离上界很远。
+fn bootstrap_timing_overrides_from_env() {
+    let _ = TICK_OVERRIDE_SECS.set(parse_timing_override(
+        std::env::var_os("SYMBIO_HEARTBEAT_TICK_SECS"),
+        TICK_SECS * 4,
+    ));
+    let _ = JITTER_OVERRIDE_SECS.set(parse_timing_override(
+        std::env::var_os("SYMBIO_HEARTBEAT_JITTER_SECS"),
+        JITTER_SECS * 4,
+    ));
+    let _ = MIN_INTERVAL_OVERRIDE_SECS.set(parse_timing_override(
+        std::env::var_os("SYMBIO_HEARTBEAT_MIN_INTERVAL_SECS"),
+        MIN_INTERVAL_SECS * 4,
+    ));
+}
+
+/// 扫描循环的 tick 秒数：注入值优先，否则出厂值。首次消费触发惰性自举。
+pub(crate) fn tick_secs() -> u64 {
+    bootstrap_timing_overrides_from_env();
+    TICK_OVERRIDE_SECS
+        .get()
+        .copied()
+        .unwrap_or(None)
+        .unwrap_or(TICK_SECS)
+}
+
+/// 抖动上限秒数：注入值优先，否则出厂值。首次消费触发惰性自举。
+pub(crate) fn jitter_secs() -> u64 {
+    bootstrap_timing_overrides_from_env();
+    JITTER_OVERRIDE_SECS
+        .get()
+        .copied()
+        .unwrap_or(None)
+        .unwrap_or(JITTER_SECS)
+}
+
+/// 间隔下限秒数：注入值优先，否则 `None`（使用方回退到自己的出厂下限）。
+/// 首次消费触发惰性自举。
+///
+/// `resource.rs` 的 `interval_seconds` 校验用它收紧下限——e2e 注入 tick 1s 后，
+/// 「低于 10s 无意义」的前提不再成立（1s 间隔配 1s tick 恰是最小可观测粒度）。
+/// 生产路径不注入，`None` ⇒ 出厂下限 10s 原样。
+pub(crate) fn min_interval_secs() -> Option<u64> {
+    bootstrap_timing_overrides_from_env();
+    MIN_INTERVAL_OVERRIDE_SECS.get().copied().unwrap_or(None)
+}
+
+/// 按智能体 id 派生的确定性抖动（0..[`jitter_secs`] 秒），用于错峰触发。
 ///
 /// 采用确定性哈希而非随机：同一智能体每次求得的抖动稳定，避免不同 tick 间反复抖动；
 /// 同时让间隔相同的多个智能体按 id 自然错开，缓解启动惊群。
@@ -49,7 +130,7 @@ const JITTER_SECS: u64 = 30;
 pub(crate) fn phase_ms(agent_id: &str) -> i64 {
     let mut hasher = DefaultHasher::new();
     agent_id.hash(&mut hasher);
-    (hasher.finish() % JITTER_SECS) as i64 * 1_000
+    (hasher.finish() % jitter_secs()) as i64 * 1_000
 }
 
 /// 空闲基线：内存锚点与磁盘侧 `updated_at` 取较新者。
@@ -172,11 +253,14 @@ impl HeartbeatPlugin {
     /// 每 [`TICK_SECS`] 秒一轮；停机位在**每轮开始前**与**扫描体内每次触发前**各查一次，
     /// 于是 `stop` 之后最多再走完当前这一轮，且此后**一条也不触发**。
     pub(crate) async fn run_scan_loop(self: Arc<Self>) {
-        let mut ticker = tokio::time::interval(Duration::from_secs(TICK_SECS));
+        // tick 在循环启动时读一次定格：扫描周期是进程级属性，运行中途不改（见
+        // `TICK_OVERRIDE_SECS` 的注记）。
+        let tick = tick_secs();
+        let mut ticker = tokio::time::interval(Duration::from_secs(tick));
         // 跳过首 tick（interval 首次 tick 立即返回），避免启动瞬间集中触发
         ticker.tick().await;
 
-        symbio_plugin_api::plugin_info!("heartbeat", "扫描循环已启动（间隔 {TICK_SECS}s）");
+        symbio_plugin_api::plugin_info!("heartbeat", "扫描循环已启动（间隔 {tick}s）");
 
         loop {
             let (wake, stopping) = self.stop_gate();

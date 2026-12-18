@@ -34,7 +34,17 @@ const CONFIG_LABEL: &str = "心跳配置";
 
 /// 心跳间隔下限（秒）：调度器扫描周期 15s + 抖动 0-30s，低于 10s 的间隔
 /// 没有可观测意义，只会制造密集空转。
+///
+/// **注入时随调度节奏一起收紧**（[`super::scheduler::min_interval_secs`]）：e2e 把
+/// tick 压到 1s 后，「低于 10s 无意义」的前提不再成立——1s 间隔配 1s tick 恰好是
+/// 「到点即触发」的最小可观测粒度。不收紧的话，e2e 只能装 10s 间隔、真等 10s 空闲，
+/// tick 注入的收益被间隔门槛吃掉。生产路径不注入，下限仍是 10s。
 const MIN_INTERVAL_SECS: u64 = 10;
+
+/// 当前生效的间隔下限（注入值优先，否则出厂值）。
+fn min_interval_secs() -> u64 {
+    super::scheduler::min_interval_secs().unwrap_or(MIN_INTERVAL_SECS)
+}
 
 /// 完整资源地址（变更通知按它匹配前缀）。
 pub(crate) fn config_adr() -> String {
@@ -265,9 +275,10 @@ impl HeartbeatPlugin {
                 match action.as_str() {
                     "set" => {
                         if let Some(v) = payload.get("interval_seconds").and_then(Value::as_u64) {
-                            if v < MIN_INTERVAL_SECS {
+                            let min = min_interval_secs();
+                            if v < min {
                                 return Err(VdfsError::invalid(format!(
-                                    "interval_seconds 不能小于 {MIN_INTERVAL_SECS}（调度器扫描周期 15s）"
+                                    "interval_seconds 不能小于 {min}（调度器扫描周期 15s）"
                                 ))
                                 .into());
                             }

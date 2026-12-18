@@ -673,7 +673,7 @@ const CLI_BUILTIN_GATEWAY_PORT = 9231; // gateway 默认端口（gateway/config.
  * 进程内插件树连同 gateway 一起消失——「发送」与「中止」两个入口要同时活着，
  * 只有常驻进程能做到（与浏览器前端同构）。
  */
-export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = null, mode = 'auto', modelAdr = null, principalAdr = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = { 'sec-fetch-site': 'same-origin' } }) {
+export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = null, mode = 'auto', modelAdr = null, principalAdr = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = { 'sec-fetch-site': 'same-origin' }, env: extraEnv = {} }) {
   const effectiveAgentAdr = givenAgentAdr ?? agentAdr('e2e-live');
   const argv = [
     '--homedir', homedir, '--workdir', workdir,
@@ -683,7 +683,7 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
   if (principalAdr) argv.push('--principal-adr', principalAdr);
   const child = spawn(cliExe(), argv, {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, E2E_STDIO: '1' },
+    env: { ...process.env, E2E_STDIO: '1', ...extraEnv },
   });
   const out = { code: '', stdout: '', stderr: '' };
   child.stdout.on('data', (d) => { out.stdout += d; });

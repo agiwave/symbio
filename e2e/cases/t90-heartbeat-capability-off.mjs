@@ -79,7 +79,13 @@ const INTERVAL = 1;
  */
 const FIRE_SETTLE_MS = 3_000;
 
-/** 启用侧等触发的上限：15s tick + 30s 相位 + 余量。 */
+/**
+ * 启用侧等触发的上限。
+ *
+ * 注入后（tick 1s / jitter 2s）到点时刻 = interval + 相位 + 首个 tick ≈ 4s，
+ * 90s 仍是保守兜底；**不注入时**（出厂 15s tick + 30s 相位）同一上限也够——
+ * 旋钮只改等待尺度，不改判据，超时线不必跟着旋钮变。
+ */
 const FIRE_TIMEOUT_MS = 90_000;
 
 const gatewayConfig = (port) => ({
@@ -116,6 +122,16 @@ async function bootSide(label, { heartbeatEnabled }) {
     agentAdr: agentAdr(`e2e-t90-live-${label}`),
     modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort,
+    // 调度节奏注入：tick 15s→1s、抖动 30s→2s、间隔下限 10s→1s。判据不变（启用侧
+    // 到点触发、停用侧一个触发窗内不产生提示词事实），变的只是「等一个 tick」的尺度。
+    // 本用例的心跳配置走建智能体 metadata 直写（不经资源校验），但下限注入与 t36
+    // 同口径，避免两条用例对同一旋钮各拿一套语义。见 `scheduler.rs` 的
+    // `TICK_OVERRIDE_SECS` / `MIN_INTERVAL_OVERRIDE_SECS` 注记。
+    env: {
+      SYMBIO_HEARTBEAT_TICK_SECS: '1',
+      SYMBIO_HEARTBEAT_JITTER_SECS: '2',
+      SYMBIO_HEARTBEAT_MIN_INTERVAL_SECS: '1',
+    },
   });
 
   const root = async () => {
