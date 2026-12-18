@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import {
@@ -14,8 +15,11 @@ import {
 } from './arch-dead-code-audit.mjs'
 import { expectAudit } from '../audit-assert.mjs'
 
-const AUDIT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')), 'arch-dead-code-audit.mjs')
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')))
+// 用 fileURLToPath 解 URL：`URL.pathname` 在 POSIX 上是 `/home/...`，手工去掉首 `/`
+// 再 path.resolve 会从当前目录拼出 `/repo/home/...`（Windows 的 `/C:/...` 才恰好能对）。
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const AUDIT = path.join(HERE, 'arch-dead-code-audit.mjs')
+const REPO = path.resolve(HERE, '..', '..')
 
 function tmpRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'ad-audit-'))

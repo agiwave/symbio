@@ -237,7 +237,13 @@ fn workdir(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<PathBuf> {
 /// 本层不自造第二条规则：**不要在 join 之前 `trim` 掉首部的 `/`**——那等于把绝对锚点
 /// 读成工作目录相对，凭空在 `{workdir}/docs` 造出一棵影子树。
 pub fn join_target(base: &Path, rel: &str) -> PathBuf {
-    let p = Path::new(rel);
+    // VDFS 地址空间里 `/` 与 `\` 是同一种分隔符（`vdfs_normalize_path`、
+    // `vdfs_has_parent_segment` 都按段处理两者）。POSIX 的 `Path` 却把 `\`
+    // 当普通文件名字符，于是 Windows 写法的地址（`notes\t120.txt`）在 Linux
+    // 上会指向一个根本不存在的单文件名。统一成 `/` 再交给操作系统，Windows
+    // 原生也认 `/`，两端行为一致。
+    let rel = rel.replace('\\', "/");
+    let p = Path::new(&rel);
     if p.is_absolute() {
         p.to_path_buf()
     } else {

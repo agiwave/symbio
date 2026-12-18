@@ -8,6 +8,37 @@ use symbio as _;
 
 use super::*;
 
+#[test]
+fn scheme_strip_keep_anchor_does_not_eat_posix_root() {
+    // 虚拟地址照旧剥方案前缀（根名只从协议常量取，测试也不写字面量）。
+    let root = symbio_plugin_api::VAP_SCHEME;
+    assert_eq!(
+        strip_vap_scheme_keep_anchor(&format!("{root}agent/x")),
+        "agent/x"
+    );
+    assert_eq!(
+        strip_vap_scheme_keep_anchor(&format!("{root}/agent")),
+        "agent"
+    );
+    assert_eq!(
+        strip_vap_scheme_keep_anchor(&format!("/{root}agent")),
+        "agent"
+    );
+    // 物理地址（相对 / POSIX 绝对 / UNC / 盘符）一字不动——首 `/` 是锚点，
+    // 不是可折叠分隔符；否则 Linux 的工作区内绝对地址会变成影子树。
+    assert_eq!(strip_vap_scheme_keep_anchor("docs/a.md"), "docs/a.md");
+    assert_eq!(strip_vap_scheme_keep_anchor("/tmp/a.txt"), "/tmp/a.txt");
+    assert_eq!(
+        strip_vap_scheme_keep_anchor("//srv/share/a"),
+        "//srv/share/a"
+    );
+    assert_eq!(
+        strip_vap_scheme_keep_anchor(r"C:\tmp\a.txt"),
+        r"C:\tmp\a.txt"
+    );
+    assert_eq!(strip_vap_scheme_keep_anchor(""), "");
+}
+
 /// 读回包是**入口信封**（path + node + children）：容器就是访问层，
 /// 地址回填与机制动作都在这里完成。测试只关心条目，故取 `children.items`。
 fn items_of(resp: PluginPayload) -> Vec<VdfsItem> {

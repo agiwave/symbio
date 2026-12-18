@@ -122,6 +122,26 @@ pub(crate) fn collect_declined(e: &PluginError) -> bool {
     matches!(e, PluginError::NotFound(_))
 }
 
+/// 只剥方案前缀、**保留物理绝对锚点**（本模块私有，不进 plugin-api 契约面）。
+///
+/// `strip_vap_scheme` 无条件吃掉前导 `/`，那是给「`/vap://…`」带壳方案写法用的；
+/// 对 POSIX 绝对路径却会把文件系统锚点读成工作目录相对路径（`/tmp/a.txt` →
+/// `tmp/a.txt`），在 Linux 上凭空造出一棵影子树。这里先确认方案前缀确实存在再剥，
+/// 非方案地址一字不动。
+fn strip_vap_scheme_keep_anchor(value: &str) -> &str {
+    let probe = value.trim_start_matches('/');
+    let scheme = symbio_plugin_api::VAP_SCHEME;
+    if probe.len() >= scheme.len()
+        && probe
+            .as_bytes()
+            .get(..scheme.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(scheme.as_bytes()))
+    {
+        return probe[scheme.len()..].trim_start_matches('/');
+    }
+    value
+}
+
 #[async_trait::async_trait]
 impl Plugin for Composite {
     fn meta(&self) -> PluginMeta {
@@ -135,7 +155,11 @@ impl Plugin for Composite {
     ) -> PluginInvokeResponse<PluginPayload> {
         // VAP 地址（方案根 + 插件段起的资源路径）按同一地址空间
         // 解析：方案前缀只是命名空间，容器只消费插件段起的相对路径。
-        let path = symbio_plugin_api::strip_vap_scheme(&path);
+        // 必须只在方案前缀确实存在时剥：POSIX 物理绝对路径（`/tmp/a.txt`）
+        // 的首 `/` 是文件系统锚点，无条件 trim 会把它读成工作目录相对路径，
+        // 在 Linux 上撞出一棵影子树（Windows 盘符路径不以此开头，故原先只在
+        // Linux 暴露）。物理半路径原样交给磁盘守卫按工作区边界裁决。
+        let path = strip_vap_scheme_keep_anchor(&path);
 
         // 统一入口：带动作标识的调用交组合视图的动作表按标识分派（`path` 是地址参数）——
         // 根语义、子挂载转发、单段卸载拦截、**磁盘兜底**（实例表未命中的地址落物理层）

@@ -459,9 +459,14 @@ impl Plugin for HomePlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = path.strip_prefix('/').unwrap_or(&path);
+        // 本插件自己的具名路由兼容带 / 与不带 / 两种写法；但**原地址必须留着**
+        // 给下游。POSIX 物理绝对路径（`/tmp/a.txt`）的首 `/` 是文件系统锚点，
+        // 剥掉就会变成工作目录相对地址，在 Linux 上撞出一棵影子树（Windows
+        // 盘符路径不以此开头，所以只有 Linux 暴露）。
+        let original_path = path.clone();
+        let named = path.strip_prefix('/').unwrap_or(&path);
 
-        match path {
+        match named {
             // 热重载：切换 homedir（可选）并重建全部子插件。
             "home/reload" => {
                 let req: home_reload::Request = ctx.payload().unwrap_or_default();
@@ -540,7 +545,14 @@ impl Plugin for HomePlugin {
             _ => {}
         }
 
-        let forward_path = path.trim_start_matches('/');
+        // 首 `/` 只可能是 POSIX 绝对锚点（具名路由已在上面命中并 return）：
+        // 它必须原样带到 worker，由磁盘守卫按工作区边界裁决，不能当成
+        // 可折叠分隔符；UNC（`//srv/share`）同理。
+        let forward_path = if original_path.starts_with('/') {
+            original_path.as_str()
+        } else {
+            original_path.trim_start_matches('/')
+        };
         let (name, rest) = forward_path.split_once('/').unwrap_or((forward_path, ""));
         if !name.is_empty() {
             let plugin_opt = {
@@ -563,11 +575,11 @@ impl Plugin for HomePlugin {
 
         if let Some(worker) = worker_opt {
             // 注意：不剥离路径，直接将原始请求转发给 Agent
-            return worker.route(path.to_string(), ctx).await;
+            return worker.route(original_path.clone(), ctx).await;
         }
 
         Err(PluginError::NotFound(format!(
-            "Home: 路径 '{path}' 无法识别且无工作区运行"
+            "Home: 路径 '{original_path}' 无法识别且无工作区运行"
         )))
     }
 

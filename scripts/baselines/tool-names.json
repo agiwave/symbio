@@ -5,8 +5,5 @@
       "adr": "",
       "reason": "工具名常量与待审批载荷里的 prompt.tool_name 必须同源（`agent/resume` 据此决定重执行哪个工具），收敛为一个字面量是机制要求；名字随工具迁入 agent（ 委托工具归智能体），身份仍归注册表。"
     }
-  },
-  "baseline-allow": [
-    "crates/symbio-plugin-agent/src/transcript/autonomous.rs.heartbeat.count→(none) heartbeat 工具已退场，不再是工具名集合的成员，该 metadata 键不再命中架构面扫描"
-  ]
+  }
 }

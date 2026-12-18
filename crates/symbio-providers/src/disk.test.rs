@@ -178,6 +178,30 @@ fn leading_slash_is_an_absolute_anchor() {
     }
 }
 
+/// 地址里的两种分隔符等价：POSIX 上 `\` 不是 `Path` 分隔符，但 VDFS 地址
+/// 规则认它是（`vdfs_normalize_path` 同样归一）。Windows 写法在 Linux 上
+/// 必须落到同一个物理文件，不能变成名字里带反斜杠的另一个文件。
+#[test]
+fn join_target_treats_backslash_as_separator_on_all_platforms() {
+    let base = Path::new(if cfg!(windows) {
+        r"C:\work\proj"
+    } else {
+        "/work/proj"
+    });
+    assert_eq!(
+        join_target(base, r"notes\t120.txt"),
+        base.join("notes/t120.txt")
+    );
+    assert_eq!(
+        join_target(base, "notes/t120.txt"),
+        base.join("notes/t120.txt")
+    );
+    // 绝对锚点仍原样：反斜杠换成正斜杠，不改变绝对性。
+    let anchored = join_target(base, r"\docs\a.txt");
+    assert!(anchored.has_root());
+    assert!(!anchored.starts_with(base));
+}
+
 #[tokio::test]
 async fn write_creates_missing_parents() {
     let base = temp("parents");
