@@ -32,13 +32,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use symbio_plugin_api::vdfs_delete;
+#[cfg(windows)]
+use symbio_plugin_api::vdfs_normalize_path;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
-    ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginPayload, SymbioKey, VdfsAccess, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
-    VdfsValidationError, WORKDIR,
+    respond, respond_empty, vdfs_has_parent_segment, vdfs_path_within, ActionRequest,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, SymbioKey,
+    VdfsAccess, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, VdfsValidationError,
+    WORKDIR,
 };
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Mutex;

@@ -498,11 +498,11 @@ export function sumInt(output, re) {
 }
 
 /** 执行 cargo test；通过数只作信息展示，不参与质量判定。 */
-export function cargoTestRun(ctx, { label, cwd, args }) {
+export function cargoTestRun(ctx, { label, cwd, args, env }) {
   return {
     label,
     run: async () => {
-      const r = await ctx.run({ label, cmd: 'cargo', args, cwd })
+      const r = await ctx.run({ label, cmd: 'cargo', args, cwd, ...(env ? { env } : {}) })
       if (!r.ok) {
         const note = r.timedOut ? '超时终止' : `exit=${r.code}${r.signal ? `, ${r.signal}` : ''}`
         return { ok: false, note, logFile: r.logFile }

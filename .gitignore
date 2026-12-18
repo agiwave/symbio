@@ -15,6 +15,8 @@ symbio/embedding/
 tmp/
 .tmp/
 .workbuddy-ai/
+.workbuddy/
+target*/
 
 # Build outputs
 dist/

@@ -10,6 +10,19 @@ use url::Url;
 
 use super::{BuildId, WorkerError, WorkerId};
 
+// 本仓锁定的 1.93.1 没有 std::os::unix::process::euid()；直接走 libc ABI，
+// 避免为标准库尚未稳定的 API 提前抬高 MSRV。
+#[cfg(unix)]
+extern "C" {
+    fn geteuid() -> u32;
+}
+
+#[cfg(unix)]
+pub(super) fn current_uid() -> u32 {
+    // SAFETY: geteuid 无参数、只读内核凭证，不存在悬垂指针或别名冲突。
+    unsafe { geteuid() }
+}
+
 pub const BROKER_PORT: u16 = 18791;
 pub(crate) const DEFAULT_BROKER_STREAMS: usize = 32;
 pub(crate) const MAX_BROKER_STREAMS: usize = 256;
@@ -536,7 +549,7 @@ fn container_user(agent_dir: &Path, workdir: Option<&Path>) -> Result<String, Wo
         let agent =
             fs::metadata(agent_dir).map_err(|e| invalid(format!("读取智能体权限失败: {e}")))?;
         let uid = agent.uid();
-        if uid == 0 || uid != std::os::unix::process::euid() {
+        if uid == 0 || uid != current_uid() {
             return Err(invalid("容器 worker 要求智能体由当前非 root 用户所有"));
         }
         if agent.mode() & 0o200 == 0 {
@@ -551,7 +564,7 @@ fn container_user(agent_dir: &Path, workdir: Option<&Path>) -> Result<String, Wo
                 ));
             }
         }
-        return Ok(format!("{uid}:{}", agent.gid()));
+        Ok(format!("{uid}:{}", agent.gid()))
     }
     #[cfg(not(unix))]
     {

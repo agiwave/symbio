@@ -153,7 +153,7 @@ fn workdir_rejects_nested_credentials_and_provider_trees() {
 fn container_identity_rejects_root_or_unwritable_mounts() {
     use std::os::unix::fs::PermissionsExt;
 
-    if std::os::unix::process::euid() == 0 {
+    if super::current_uid() == 0 {
         return;
     }
     let root = tempfile::tempdir().expect("root");
@@ -162,7 +162,7 @@ fn container_identity_rejects_root_or_unwritable_mounts() {
     fs::create_dir_all(&agent).expect("agent");
     fs::create_dir_all(&work).expect("work");
     let identity = container_user(&agent, Some(&work)).expect("identity");
-    assert!(identity.starts_with(&format!("{}:", std::os::unix::process::euid())));
+    assert!(identity.starts_with(&format!("{}:", super::current_uid())));
     fs::set_permissions(&agent, fs::Permissions::from_mode(0o500)).expect("agent mode");
     assert!(container_user(&agent, Some(&work)).is_err());
     fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).expect("agent mode");

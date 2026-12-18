@@ -51,6 +51,7 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { validateFrontendDist } from './release-check.mjs'
+import { fastRustEnv } from './rust-fast-env.mjs'
 
 const EXE = `symbio-cli${process.platform === 'win32' ? '.exe' : ''}`
 
@@ -277,6 +278,7 @@ export function ensureCliBinary(repoRoot, { build = true, log = null } = {}) {
     cwd: path.join(repoRoot, 'apps', 'cli'),
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, ...fastRustEnv({ release: true }) },
   })
   if (r.error) {
     throw new Error(`无法启动 cargo（${r.error.message}）——构建 CLI 需要本机 Rust 工具链`)

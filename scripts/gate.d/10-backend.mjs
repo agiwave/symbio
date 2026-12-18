@@ -8,6 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
 import { cargoTestRun } from './_shared.mjs'
+import { fastRustEnv } from '../rust-fast-env.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
@@ -59,6 +60,7 @@ export default {
         label: 'cargo test --workspace（全量）',
         cwd: backendDir,
         args: ['test', '--workspace'],
+        env: fastRustEnv(),
       }),
     )
 
@@ -71,6 +73,7 @@ export default {
       cmd: 'cargo',
       args: ['clippy', '--all-targets', '--workspace', '--', '-D', 'warnings', '-A', 'dead_code'],
       cwd: backendDir,
+      env: fastRustEnv(),
     })
 
     // B 类死码台账（）：源码里每一条 `dead_code` 都必须在册，台账里每一行也都
@@ -115,6 +118,7 @@ export default {
         cmd: 'cargo',
         args: ['build', '--profile', ctx.profile, '-p', 'symbio', '-p', 'symbio-cli'],
         cwd: backendDir,
+        env: fastRustEnv({ release: ctx.profile === 'release' }),
       })
     }
     return tasks

@@ -160,7 +160,7 @@ mod unix {
         }
     }
 
-    pub async fn spawn(command: Command) -> io::Result<(Child, ProcessTree)> {
+    pub async fn spawn(mut command: Command) -> io::Result<(Child, ProcessTree)> {
         Ok((command.spawn()?, ProcessTree))
     }
 }

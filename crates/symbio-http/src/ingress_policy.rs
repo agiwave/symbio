@@ -5,8 +5,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
+#[cfg(windows)]
+use symbio_platform::kernel::vdfs::vdfs_has_alternate_data_stream;
 use symbio_platform::kernel::vdfs::{
-    vdfs_has_alternate_data_stream, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
+    vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
 };
 use symbio_platform::sdk::keys::{SOURCE_PRINCIPAL, TRACE_ID};
 use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
