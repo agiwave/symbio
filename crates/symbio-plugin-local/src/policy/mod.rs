@@ -602,6 +602,22 @@ fn looks_like_path(word: &str) -> bool {
         && (word.contains(['/', '\\']) || word.starts_with('~') || word.rsplit_once('.').is_some())
 }
 
+/// 标准重定向设备不是宿主数据：读为空/零、写即丢弃、tty 只是控制终端。
+/// 不放行会让 `cmd 2>/dev/null` 这类习用写法整体不可用。
+fn is_benign_device(path: &str) -> bool {
+    matches!(
+        path,
+        "/dev/null"
+            | "/dev/zero"
+            | "/dev/full"
+            | "/dev/stdout"
+            | "/dev/stderr"
+            | "/dev/tty"
+            | "/dev/urandom"
+            | "/dev/random"
+    )
+}
+
 fn command_path_fact(path: &str, workdir: Option<&str>) -> SandboxFact {
     let expanded = symbio_plugin_api::plugin_expand_tilde_path(Path::new(path));
     SandboxFact::new(
@@ -765,6 +781,9 @@ impl SecurityPolicy {
             if symbio_plugin_api::vdfs_path_within(&path_str, expanded.as_ref()) {
                 return false;
             }
+        }
+        if is_benign_device(&path_str) {
+            return true;
         }
         if !r.workspace_only {
             return true;
@@ -986,6 +1005,21 @@ impl SecurityPolicy {
         CapabilityRiskLevel::High
     }
 
+    /// 拒绝原因分三类：只读姿态 / 结构不可解析 / 白名单未命中。
+    /// 智能体拿错误文本决定下一步：把「命令替换不可解析」说成「不在白名单」，
+    /// 模型会反复去找一个并不存在的白名单，白耗轮次。
+    fn command_denial_reason(&self, command: &str) -> String {
+        if self.rules().autonomy == AutonomyLevel::ReadOnly {
+            return "只读姿态：本实例不允许执行任何命令".into();
+        }
+        match split_subcommands(command) {
+            Err(_) => {
+                "命令结构不可解析（含命令替换、引号未闭合等）：请把复杂逻辑先写成工作目录内的脚本文件再执行".into()
+            }
+            Ok(_) => format!("命令不在允许列表中: {command}"),
+        }
+    }
+
     pub fn validate_command_execution(
         &self,
         command: &str,
@@ -993,7 +1027,7 @@ impl SecurityPolicy {
         threshold: CapabilityRiskLevel,
     ) -> Result<CapabilityRiskLevel, String> {
         if !self.is_command_allowed(command, threshold) {
-            return Err(format!("命令不在允许列表中: {command}"));
+            return Err(self.command_denial_reason(command));
         }
         let risk = self.command_risk_level(command);
         // 阈值 High = 用户已确认承担高风险 ⇒ 自动批准，不再逐级要审批。

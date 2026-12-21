@@ -136,6 +136,34 @@ fn windows_caret_escaping_fails_closed() {
     assert!(!policy().is_command_allowed(command, CapabilityRiskLevel::High));
 }
 
+/// 拒绝原因三类可分辨：结构不可解析不再冒充「白名单未命中」，
+/// 智能体据此改走脚本文件，而不是反复找一个不存在的白名单。
+#[test]
+fn denial_reasons_distinguish_structure_whitelist_and_readonly() {
+    let substitution = "for s in a b; do echo $(echo $s); done";
+    assert!(!policy().is_command_allowed(substitution, CapabilityRiskLevel::High));
+    let err = policy()
+        .validate_command_execution(substitution, true, CapabilityRiskLevel::High)
+        .unwrap_err();
+    assert!(err.contains("命令结构不可解析"), "{err}");
+    assert!(!err.contains("允许列表"), "{err}");
+
+    let p = whitelisted(&["ls"]);
+    let err = p
+        .validate_command_execution("cat secret.txt", true, CapabilityRiskLevel::High)
+        .unwrap_err();
+    assert!(err.contains("命令不在允许列表中"), "{err}");
+
+    let readonly = SecurityPolicy::new(PolicyRules {
+        autonomy: AutonomyLevel::ReadOnly,
+        ..PolicyRules::default()
+    });
+    let err = readonly
+        .validate_command_execution("ls", true, CapabilityRiskLevel::High)
+        .unwrap_err();
+    assert!(err.contains("只读姿态"), "{err}");
+}
+
 #[test]
 fn dangerous_flags_are_risk_even_with_global_options_or_spacing() {
     let p = policy();
@@ -597,4 +625,47 @@ async fn test_acquire_action_slot_disabled_never_waits() {
         p.acquire_action_slot(&abort).await.unwrap();
     }
     assert_eq!(p.tracker.count(), 10, "0 = 不限流，动作照常记录");
+}
+
+/// 良性重定向设备在 workspace_only 下放行：`cmd 2>/dev/null` 是习用 shell 写法，
+/// 设备本身不携带信息面，不属于宿主数据；/tmp 等仍拒绝（一致的工作区语义）。
+#[tokio::test]
+async fn benign_devices_allowed_under_workspace_only() {
+    let p = policy();
+    let ws = Path::new("/home/agent/work");
+    for dev in [
+        "/dev/null",
+        "/dev/zero",
+        "/dev/full",
+        "/dev/stdout",
+        "/dev/stderr",
+        "/dev/tty",
+        "/dev/urandom",
+        "/dev/random",
+    ] {
+        assert!(
+            p.is_path_allowed_for_read(dev, ws).await,
+            "{dev} 应放行：标准重定向设备不是宿主数据"
+        );
+    }
+    assert!(!p.is_path_allowed_for_read("/etc/passwd", ws).await);
+    assert!(!p.is_path_allowed_for_read("/tmp/out.log", ws).await);
+    assert!(
+        p.is_path_allowed_for_read("/home/agent/work/a.txt", ws)
+            .await
+    );
+    assert!(!p.is_path_allowed_for_read("../etc/passwd", ws).await);
+}
+
+/// forbidden_paths 优先于良性设备放行：显式禁止即使命中设备清单也拒绝。
+#[tokio::test]
+async fn forbidden_paths_beat_benign_devices() {
+    let p = SecurityPolicy::new(PolicyRules {
+        forbidden_paths: vec!["/dev/null".to_string()],
+        ..PolicyRules::default()
+    });
+    assert!(
+        !p.is_path_allowed_for_read("/dev/null", Path::new("/home/agent/work"))
+            .await
+    );
 }
