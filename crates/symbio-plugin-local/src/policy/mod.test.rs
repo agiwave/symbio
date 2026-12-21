@@ -127,6 +127,31 @@ fn bare_arguments_urls_and_inner_shell_scripts_are_visible_to_sandbox_rules() {
         .any(|fact| fact.value.contains("password")));
 }
 
+#[test]
+fn shell_escape_format_strings_are_not_workspace_paths() {
+    // 生产实测：curl -w "\nHTTP:%{http_code}\n" 的转义串被当路径，
+    // 归一成 /nHTTP:... 后触发「不在允许的工作区内」拒掉整条命令。
+    let cmd =
+        r#"curl -sSL -w "\nHTTP:%{http_code}\n" -o data/raw/spx.csv https://cdn.cboe.com/x.csv"#;
+    let facts = command_intent_facts(cmd, Some("/home/bing/stockResearch"));
+    assert!(
+        !facts
+            .iter()
+            .any(|fact| fact.kind == "vdfs_path" && fact.value.contains("HTTP")),
+        "格式串转义不是路径：{:?}",
+        facts
+            .iter()
+            .filter(|fact| fact.kind == "vdfs_path")
+            .collect::<Vec<_>>()
+    );
+    let win = command_intent_facts(r"dir C:\Windows", Some(r"C:\work"));
+    assert!(
+        win.iter()
+            .any(|fact| fact.kind == "vdfs_path" && fact.value.contains("Windows")),
+        "Windows 盘符风格路径仍要识别"
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_caret_escaping_fails_closed() {

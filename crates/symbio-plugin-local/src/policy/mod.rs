@@ -598,8 +598,20 @@ fn has_write_redirection(segment: &str) -> bool {
 
 fn looks_like_path(word: &str) -> bool {
     let word = word.rsplit('=').next().unwrap_or(word);
-    !word.contains("://")
-        && (word.contains(['/', '\\']) || word.starts_with('~') || word.rsplit_once('.').is_some())
+    if word.contains("://") {
+        return false;
+    }
+    if word.contains('/') || word.starts_with('~') || word.rsplit_once('.').is_some() {
+        return true;
+    }
+    // 反斜杠首先是 shell 转义符：`curl -w "\nHTTP:%{http_code}"` 这类格式串若被
+    // 当成路径，会解析出「工作区外路径」并把整条命令拒掉（生产实测发生过）。
+    // 只有 Windows 风格前缀里反斜杠才确定是分隔符。
+    if word.starts_with("\\\\") || word.starts_with(".\\") || word.starts_with("..\\") {
+        return true;
+    }
+    let bytes = word.as_bytes();
+    bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\'
 }
 
 /// 标准重定向设备不是宿主数据：读为空/零、写即丢弃、tty 只是控制终端。
