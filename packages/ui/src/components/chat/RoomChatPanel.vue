@@ -158,7 +158,23 @@
                   @{{ mentionName(id) }}
                 </span>
               </div>
-              <p v-if="message.text" class="message-text">{{ message.text }}</p>
+              <!-- 长消息限高（微信式）：缺省钳到固定行数，量出溢出才给展开入口；
+                   点正文或按钮展开，再点收起。展开态是会话内的，换房即重置。 -->
+              <p
+                v-if="message.text"
+                class="message-text"
+                :class="{
+                  'is-clamped': !isExpanded(message.id),
+                  'is-overflowing': isOverflowing(message.id) && !isExpanded(message.id),
+                }"
+                @click="toggleClamp(message.id)"
+              >{{ message.text }}</p>
+              <button
+                v-if="message.text && (isExpanded(message.id) || isOverflowing(message.id))"
+                class="message-clamp-btn"
+                type="button"
+                @click.stop="toggleClamp(message.id)"
+              >{{ isExpanded(message.id) ? '收起 ▲' : '展开 ▼' }}</button>
               <div v-if="message.images.length" class="message-images">
                 <template v-for="image in message.images" :key="image.path">
                   <img
@@ -315,7 +331,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ChatAvatar from './ChatAvatar.vue'
 import ChatInputArea from './ChatInputArea.vue'
 import AdrActions from '@/components/adr/AdrActions.vue'
@@ -439,6 +455,55 @@ function scrollToMessage(id?: string): void {
   target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
 }
 
+// ==================== 长消息限高（微信式：钳行数 + 点击展开） ====================
+
+/** 会话内展开态：换房重置。展开是用户此刻的阅读选择，不跨房间、不落盘。 */
+const expandedIds = ref<Set<string>>(new Set())
+/** 量出「钳行后确实溢出」的消息 id——只有它们才给展开入口，短消息不打扰。 */
+const overflowingIds = ref<Set<string>>(new Set())
+
+const isExpanded = (id: string): boolean => expandedIds.value.has(id)
+const isOverflowing = (id: string): boolean => overflowingIds.value.has(id)
+
+function toggleClamp(id: string): void {
+  // 没溢出又没展开的正文不是开关——点它不该有状态变化
+  if (!isExpanded(id) && !isOverflowing(id)) return
+  const next = new Set(expandedIds.value)
+  if (next.has(id)) {
+    next.delete(id)
+  } else {
+    next.add(id)
+  }
+  expandedIds.value = next
+}
+
+/** 布局指标是运行时事实（happy-dom / SSR 没有布局），只能量不能推：
+ *  钳行态下 scrollHeight 超出 clientHeight 即溢出。窗口变化会改变行数，重量。 */
+function measureOverflow(): void {
+  const root = messagesRef.value
+  if (!root) return
+  const next = new Set<string>()
+  for (const el of root.querySelectorAll<HTMLElement>('.message-text')) {
+    const id = el.closest<HTMLElement>('.message')?.dataset.messageId
+    if (id && el.scrollHeight > el.clientHeight + 1) next.add(id)
+  }
+  overflowingIds.value = next
+}
+
+let measureTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleMeasure(): void {
+  if (measureTimer) clearTimeout(measureTimer)
+  measureTimer = setTimeout(() => {
+    measureTimer = null
+    measureOverflow()
+  }, 100)
+}
+
+function resetClampState(): void {
+  expandedIds.value = new Set()
+  overflowingIds.value = new Set()
+}
+
 /** 被 @ 的成员展示名；成员已退出时退回完整主体地址。 */
 function mentionName(adr: string): string {
   const member = members.value.find((item) => item.principal.principal_adr === adr)
@@ -557,6 +622,8 @@ watch(
     quoteTarget.value = null
     mentionedAdrs.value = []
     mentionPickerOpen.value = false
+    // 展开态同理：消息 id 跨房可重号，展开状态不能带过去。
+    resetClampState()
     unsubscribe?.()
     unsubscribe = path
       ? subscribeAdrChanged({ prefix: path }, queueReload, queueReload)
@@ -579,6 +646,11 @@ watch(
 /** 新读到的消息带着新图片 → 补读它们的字节（已缓存的跳过） */
 watch(messages, () => void loadImages(), { immediate: true })
 
+/** 消息增删改后重量溢出（新消息可能更长 / 换行不同） */
+watch(messages, () => {
+  void nextTick().then(measureOverflow)
+})
+
 // 引用的目标被删 / 被截出当前窗口，或 @ 的成员已退出：草稿里对应项也失效，
 // 不能带着一个后端必然拒绝的 id 去发送。
 watch(messages, (list) => {
@@ -592,10 +664,14 @@ watch(members, (list) => {
   )
 })
 
+onMounted(() => window.addEventListener('resize', scheduleMeasure))
+
 onBeforeUnmount(() => {
   guard.advance()
   unsubscribe?.()
+  window.removeEventListener('resize', scheduleMeasure)
   if (refreshTimer) clearTimeout(refreshTimer)
+  if (measureTimer) clearTimeout(measureTimer)
 })
 
 // ==================== 写（本渲染器自己的数据操作） ====================
@@ -1020,6 +1096,37 @@ function isoTime(value: ChatTimestamp): string | undefined {
   overflow-wrap: anywhere;
   line-height: var(--line-height-normal);
   color: var(--text-primary);
+}
+
+/* 限高钳行：微信式——长消息缺省只露固定行数，避免单条发言刷屏。
+   行数用变量收在一处，调高限只改这里。 */
+.message-text.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: var(--room-clamp-lines, 6);
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 量出溢出才给「可点」的暗示：短消息点了没反应，不该装成开关 */
+.message-text.is-overflowing {
+  cursor: pointer;
+}
+.message-clamp-btn {
+  /* 块级 + fit-content：他人消息下靠左、自己消息下跟随 align-end 靠右，
+     与正文的排布一致（flex 容器里 align-self 会把两侧掰向不同方向） */
+  display: block;
+  width: fit-content;
+  margin-top: 0.1rem;
+  padding: 0.1rem 0.35rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+.message-clamp-btn:hover {
+  color: var(--text-secondary);
+  background: var(--surface-sunken);
 }
 
 /* 图片气泡：并排缩略图，宽度随内容但不撑破气泡（长图 / 宽图都由 max-* 收住） */

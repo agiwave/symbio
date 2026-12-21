@@ -480,3 +480,41 @@ describe('RoomChatPanel 重命名', () => {
     expect(hoisted.postToRoom).not.toHaveBeenCalled()
   })
 })
+
+describe('RoomChatPanel 长消息限高', () => {
+  /** 布局指标只能量不能推：happy-dom 没有布局，这里直接钉 scrollHeight/clientHeight */
+  function stubOverflow(el: Element, scrollHeight: number, clientHeight: number): void {
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: scrollHeight })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: clientHeight })
+  }
+
+  it('缺省钳行；量出溢出才出现展开按钮，点击展开 / 收起', async () => {
+    const w = await bench()
+    const text = w.get('[data-message-id="m1"] .message-text')
+    expect(text.classes()).toContain('is-clamped')
+    // 没有布局溢出事实时不打扰：短消息没有展开入口
+    expect(w.find('[data-message-id="m1"] .message-clamp-btn').exists()).toBe(false)
+
+    stubOverflow(text.element, 240, 100)
+    window.dispatchEvent(new Event('resize'))
+    await new Promise((resolve) => setTimeout(resolve, 150))
+
+    const btn = w.get('[data-message-id="m1"] .message-clamp-btn')
+    expect(btn.text()).toContain('展开')
+    await btn.trigger('click')
+    expect(text.classes()).not.toContain('is-clamped')
+    expect(btn.text()).toContain('收起')
+    await btn.trigger('click')
+    expect(text.classes()).toContain('is-clamped')
+    expect(btn.text()).toContain('展开')
+  })
+
+  it('没溢出的正文不是开关：点击不产生状态', async () => {
+    const w = await bench()
+    const text = w.get('[data-message-id="m2"] .message-text')
+    expect(text.classes()).toContain('is-clamped')
+    await text.trigger('click')
+    expect(text.classes()).toContain('is-clamped')
+    expect(w.find('[data-message-id="m2"] .message-clamp-btn').exists()).toBe(false)
+  })
+})
