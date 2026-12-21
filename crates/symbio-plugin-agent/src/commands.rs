@@ -232,6 +232,18 @@ impl AgentPlugin {
         // 覆盖：只接受 metadata / title 两类字段（其余字段无写入语义，明确拒绝，
         // 不静默丢弃使用方的意图）。系统提示词不走这里——它住智能体目录的
         // `AGENTS.md`，由定义页的写口直接落文件（见 `plugin/vdfs_catalog.rs`）。
+        //
+        // 顶层多余键必须在这里拒掉：静默丢弃曾让「title 与 description /
+        // instructions 平铺」写成回执成功但只有 title 落盘（实测生产），
+        // 使用方以为写进去了。角色字段的正确形状是嵌在 metadata 对象里。
+        if let Some(bad) = obj
+            .keys()
+            .find(|k| !matches!(k.as_str(), "title" | "metadata"))
+        {
+            return Err(VdfsError::invalid(format!(
+                "智能体写入只接受 title / metadata 字段（{bad} 不是写入字段）；角色字段（title / description / instructions）请放进 metadata 对象"
+            )));
+        }
         let has_title = obj.contains_key("title");
         let has_meta = obj.contains_key("metadata");
         if !has_title && !has_meta {

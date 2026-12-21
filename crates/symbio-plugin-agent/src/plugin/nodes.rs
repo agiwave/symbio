@@ -167,7 +167,7 @@ fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -
     n = n.with_schema_contract(json!({
         "own": {
             "type": "object",
-            "description": "写入是 upsert 元数据；转写正文只读，消息投递走 message.post"
+            "description": "写入只收 title / metadata 两键（upsert 语义；description / instructions 等角色字段放进 metadata 对象）；转写正文只读，消息投递走 message.post"
         },
         "children": {
             "type": "array",

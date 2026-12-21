@@ -888,6 +888,71 @@ async fn tool_face_update_touches_role_fields_only() {
     );
 }
 
+/// 平铺角色字段必须被显式拒：title 与 description / instructions 平铺时，
+/// 多余顶层键曾被静默丢弃——回执成功、只有 title 落盘（生产实测发现）。
+/// 正确形状是嵌在 metadata 对象里，报错要把这一点讲给调用方。
+#[tokio::test]
+async fn flat_role_fields_are_rejected_not_silently_dropped() {
+    let (_dir, p) = fixture();
+    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
+    ctx.set(VDFS_CALLER, VdfsCaller::Model);
+    ctx.set(symbio_platform::sdk::keys::TOOL_VDFS_WRITE, ());
+
+    vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-role",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"title":"原职","description":"旧职责"}}"#)
+                .with_create(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let err = vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-role",
+        Req::Write {
+            content: VdfsContent::text(
+                r#"{"title":"红队评审","description":"新职责","instructions":"新指令"}"#,
+            ),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, VdfsError::Invalid(_)), "{err:?}");
+    assert!(
+        format!("{err:?}").contains("metadata"),
+        "报错要指路正确形状：{err:?}"
+    );
+    let after = p.agent_of("member-role").await.unwrap();
+    assert_eq!(
+        after.metadata["title"],
+        serde_json::json!("原职"),
+        "被拒的平铺写不留痕"
+    );
+    assert_eq!(after.metadata["description"], serde_json::json!("旧职责"));
+
+    // 嵌套形状照常通过。
+    vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-role",
+        Req::Write {
+            content: VdfsContent::text(
+                r#"{"metadata":{"title":"红队评审","description":"新职责","instructions":"新指令"}}"#,
+            ),
+        },
+    )
+    .await
+    .unwrap();
+    let after = p.agent_of("member-role").await.unwrap();
+    assert_eq!(after.metadata["title"], serde_json::json!("红队评审"));
+    assert_eq!(after.metadata["instructions"], serde_json::json!("新指令"));
+}
+
 /// 匿名新建每次都建立独立 Agent；同一工作目录可以有多名成员。
 #[tokio::test]
 async fn anonymous_create_does_not_reuse_a_workspace_agent() {
