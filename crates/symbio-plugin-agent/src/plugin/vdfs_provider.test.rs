@@ -710,7 +710,9 @@ async fn participants_collection_projects_live_agents_and_is_read_only() {
 }
 
 /// 工具面创建（`TOOL_VDFS_WRITE`）只收角色字段：沙箱 / 模型等姿态键是提权，
-/// 必须被拒且不留智能体；角色字段则照常落，启用 / 自动回复 / 工作目录由属主补齐。
+/// 必须被拒且不留智能体；角色字段则照常落，启用 / 自动回复 / 工作目录由属主补齐，
+/// 运行姿态（沙箱 / 模式 / 风险档 / 模型）由框架从创建者 ctx 继承——与 agent_run
+/// 登记子智能体同一契约，新成员不得回落到与创建者不同的默认姿态。
 #[tokio::test]
 async fn tool_face_create_accepts_role_fields_only() {
     let (_dir, p) = fixture();
@@ -720,6 +722,16 @@ async fn tool_face_create_accepts_role_fields_only() {
     ctx.set(
         symbio_platform::sdk::keys::WORKDIR,
         "/workspace/toolface".to_string(),
+    );
+    ctx.set(
+        symbio_platform::sdk::keys::SANDBOX_ADR,
+        symbio_platform::vap_addr!("sandbox/toolface").to_string(),
+    );
+    ctx.set(symbio_platform::sdk::keys::MODE, "auto".to_string());
+    ctx.set(symbio_platform::sdk::keys::RISK_LEVEL, "high".to_string());
+    ctx.set(
+        symbio_platform::sdk::keys::MODEL_ADR,
+        symbio_platform::vap_addr!("model/strata").to_string(),
     );
 
     let err = vdfs_dispatch(
@@ -762,6 +774,17 @@ async fn tool_face_create_accepts_role_fields_only() {
     assert_eq!(
         agent.metadata["workdir"],
         serde_json::json!("/workspace/toolface")
+    );
+    assert_eq!(
+        agent.metadata["sandbox_adr"],
+        serde_json::json!(symbio_platform::vap_addr!("sandbox/toolface")),
+        "运行姿态继承自创建者 ctx"
+    );
+    assert_eq!(agent.metadata["mode"], serde_json::json!("auto"));
+    assert_eq!(agent.metadata["risk_level"], serde_json::json!("high"));
+    assert_eq!(
+        agent.metadata["model_adr"],
+        serde_json::json!(symbio_platform::vap_addr!("model/strata"))
     );
 }
 

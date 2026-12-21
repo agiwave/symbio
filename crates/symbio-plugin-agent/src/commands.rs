@@ -41,7 +41,9 @@ use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequest, PluginIn
 use symbio_plugin_api::clock_now_ms;
 
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsResult};
-use symbio_platform::sdk::keys::{TOOL_VDFS_WRITE, TRUSTED_VDFS_WRITE, WORKDIR};
+use symbio_platform::sdk::keys::{
+    MODE, MODEL_ADR, RISK_LEVEL, SANDBOX_ADR, TOOL_VDFS_WRITE, TRUSTED_VDFS_WRITE, WORKDIR,
+};
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{plugin_error_as_vdfs, VdfsCaller, VDFS_CALLER};
 
@@ -173,6 +175,21 @@ impl AgentPlugin {
                 meta.insert("auto_reply".to_string(), Value::Bool(true));
                 if let Some(workdir) = ctx.get(WORKDIR).filter(|w| !w.trim().is_empty()) {
                     meta.insert("workdir".to_string(), Value::String(workdir.to_string()));
+                }
+                // 运行姿态同 agent_run 登记子智能体的契约（subagent.rs）：由框架从
+                // 创建者 ctx 补齐——模型侧白名单（ROLE_KEYS）锁死了这些键写不进来，
+                // 不存在提权面。不补的后果：新成员唤醒轮回落默认风险档与默认模型，
+                // 撞上创建者从未遇过的审批墙，或在默认模型故障时直接失声。
+                for (key, value) in [
+                    ("sandbox_adr", ctx.get(SANDBOX_ADR)),
+                    ("mode", ctx.get(MODE)),
+                    ("risk_level", ctx.get(RISK_LEVEL)),
+                    ("model_adr", ctx.get(MODEL_ADR)),
+                ] {
+                    if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
+                        meta.entry(key.to_string())
+                            .or_insert_with(|| Value::String(value));
+                    }
                 }
             } else if internal_create {
                 meta.entry("enabled".to_string())

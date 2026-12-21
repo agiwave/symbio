@@ -78,8 +78,11 @@ pub(crate) const CHAT_MEMBER_ADR: ChatMemberAdrKey = ChatMemberAdrKey;
 const STAMP_KEY: &str = "stamp";
 const STAMP_ROLE: &str = "role";
 
-const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
-const MAX_MODEL_ROUNDS: u32 = 32;
+// 轮级预算要容下「改多文件 → 构建 → 修复」的完整编码循环：实测一个五后端 GEMM
+// 任务在 31 个模型步 / 900s 处被切而全程有进展——那是误杀。挂死防护在更细的执行体层
+// （模型流 180s 空闲、工具 600s 看护），轮级总超时只兜底；步数上限防无进展空转。
+const ROUND_TIMEOUT: Duration = Duration::from_secs(3600);
+const MAX_MODEL_ROUNDS: u32 = 64;
 const WRITE_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Default)]

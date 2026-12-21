@@ -511,3 +511,149 @@ fn member_projected_progress_is_read_without_a_second_tool_round_trip() {
         Some(state_ref.as_str())
     );
 }
+
+// ==================== 启动恢复就绪闸 ====================
+// 恢复任务在插件树装配窗口期就被 spawn：模型插件尚未挂载时排恢复轮，会以
+// 「模型端口未装配」硬失败并把一次装配时序竞态记成永久结论。闸门必须等到
+// 端口可装配再放行；到期不可装配则照常放行，由轮的失败通报暴露真实缺失。
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use symbio_plugin_api::port::{
+    PortExecContext, PortExecutor, PortInput, PortOutcome, PortProvider,
+};
+use symbio_plugin_api::{
+    register_ports, PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest,
+};
+
+struct GateExecutor;
+
+#[async_trait::async_trait]
+impl PortExecutor for GateExecutor {
+    async fn execute(&self, _ctx: PortExecContext, _input: PortInput) -> PortOutcome {
+        PortOutcome::ok()
+    }
+}
+
+struct GateProvider;
+
+impl PortProvider for GateProvider {
+    fn ports(&self) -> Vec<String> {
+        vec![
+            symbio_plugin_api::vocab::PORT_MODEL.to_string(),
+            symbio_plugin_api::vocab::PORT_TOOL.to_string(),
+        ]
+    }
+
+    fn provider_id(&self) -> &str {
+        "gate-fixture"
+    }
+
+    fn executor(&self) -> Option<Arc<dyn PortExecutor>> {
+        Some(Arc::new(GateExecutor))
+    }
+}
+
+/// 伪路由容器：旗标置位时遍历登记模型 + 工具端口（模拟「模型插件已挂载」）。
+struct GateRouter {
+    ready: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl Plugin for GateRouter {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new("gate-fixture", "Gate")
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        Err(PluginError::NotFound("gate-fixture".into()))
+    }
+
+    async fn traverse(
+        self: Arc<Self>,
+        _path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        if self.ready.load(Ordering::SeqCst) {
+            register_ports(&ctx, &GateProvider).await;
+        }
+        Ok(PluginPayload::Empty)
+    }
+}
+
+fn gate_ctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
+}
+
+#[tokio::test]
+async fn gate_passes_immediately_when_ports_already_assembled() {
+    let router: Arc<dyn Plugin> = Arc::new(GateRouter {
+        ready: Arc::new(AtomicBool::new(true)),
+    });
+    let started = Instant::now();
+    assert!(
+        wait_group_ports_ready(
+            &router,
+            &gate_ctx(),
+            Duration::from_secs(5),
+            Duration::from_millis(10)
+        )
+        .await
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "已就绪时闸门不应等待"
+    );
+}
+
+#[tokio::test]
+async fn gate_waits_until_ports_become_assembled() {
+    let ready = Arc::new(AtomicBool::new(false));
+    let router: Arc<dyn Plugin> = Arc::new(GateRouter {
+        ready: ready.clone(),
+    });
+    let flipper = {
+        let ready = ready.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            ready.store(true, Ordering::SeqCst);
+        })
+    };
+    assert!(
+        wait_group_ports_ready(
+            &router,
+            &gate_ctx(),
+            Duration::from_secs(5),
+            Duration::from_millis(10)
+        )
+        .await,
+        "端口迟到挂载时闸门应等到就绪再放行"
+    );
+    flipper.await.unwrap();
+}
+
+#[tokio::test]
+async fn gate_gives_up_after_deadline_when_ports_never_assemble() {
+    let router: Arc<dyn Plugin> = Arc::new(GateRouter {
+        ready: Arc::new(AtomicBool::new(false)),
+    });
+    let started = Instant::now();
+    assert!(
+        !wait_group_ports_ready(
+            &router,
+            &gate_ctx(),
+            Duration::from_millis(120),
+            Duration::from_millis(10)
+        )
+        .await,
+        "始终未就绪时闸门应到期放行（由轮的失败通报兜底）"
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(120),
+        "闸门必须等满期限"
+    );
+}

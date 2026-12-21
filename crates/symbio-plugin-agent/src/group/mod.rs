@@ -683,43 +683,80 @@ impl AgentPlugin {
                 "群聊 {room_adr} 中的 {} 失败：{error}",
                 agent.id
             );
+            // 失败必须产生事实（DE-067 §3）：框架以失败成员为作者发一条无点名消息，
+            // 按回执规则自动回到派活人。
+            self.post_failure_fact(&ctx, &room_adr, &agent, error).await;
         }
         // 运行期间插入过的新消息会把进度推到更后面；进度只记「已经处理到哪」。
+        // 失败也推进到本轮尝试点并落盘：水位若停在派活之后，通报本身与房间里
+        // 任何一条新消息的通知都会把同一条旧派活重新判成未读、把失败成员再叫
+        // 起来——那正是自重试环。任务未完成由通报记录，再处理只走派活人的新消息。
         let final_seq = match &result {
             Ok(seq) => *seq,
             Err(_) => round_seq,
         };
-        let mut succeeded = result.is_ok();
-        if succeeded {
-            if let Ok(router) = self.group_router() {
-                let written = match member_state_ref(&snapshot, &member_adr(&agent.id)) {
-                    Some(state_ref) => {
-                        self.write_progress(&router, &ctx, &state_ref, final_seq)
-                            .await
-                    }
-                    None => Err("房间快照缺少成员状态地址".to_string()),
-                };
-                if let Err(error) = written {
-                    symbio_plugin_api::plugin_warn!("agent", "写入成员处理进度失败：{error}");
-                    succeeded = false;
+        if let Ok(router) = self.group_router() {
+            let written = match member_state_ref(&snapshot, &member_adr(&agent.id)) {
+                Some(state_ref) => {
+                    self.write_progress(&router, &ctx, &state_ref, final_seq)
+                        .await
                 }
-            } else {
-                succeeded = false;
+                None => Err("房间快照缺少成员状态地址".to_string()),
+            };
+            if let Err(error) = written {
+                symbio_plugin_api::plugin_warn!("agent", "写入成员处理进度失败：{error}");
             }
+        } else {
+            symbio_plugin_api::plugin_warn!("agent", "写入成员处理进度失败：群聊路由不可用");
         }
         {
             let mut states = self.group.states.lock().await;
             if let Some(state) = states.get_mut(&key) {
                 state.running = false;
-                if succeeded {
-                    state.processed_seq = state.processed_seq.max(final_seq);
-                }
+                state.processed_seq = state.processed_seq.max(final_seq);
             }
         }
-        // 收尾前可能又有消息到：只把「还没送进这一轮」的消息再送一次。
-        // 失败则不自动重跑，等下一条群消息触发新的一轮。
-        if succeeded {
-            self.schedule_group(&ctx, &room_adr).await;
+        // 收尾前可能又有消息到：只把「还没送进这一轮」的消息再送一次。失败也
+        // 调度：失败轮期间到达的消息不该因为本轮失败而失去下一次投递；失败成员
+        // 的进度已推进到尝试点，不会被同一条旧派活再叫起来。
+        self.schedule_group(&ctx, &room_adr).await;
+    }
+
+    /// 失败事实（DE-067 §3）：轮失败不是静默死亡。框架以失败成员为作者、无点名
+    /// 发消息进房间——`author_adr` 是 `message.post` 契约里「由可信编排面注入」
+    /// 的合法字段（模型工具面没有这一项，不构成提权面）；无点名 ⇒ 按
+    /// `should_deliver` / `handback_dispatcher` 它成为回执回到派活人，其余成员
+    /// 与失败成员自己都不被唤醒。发送失败只警告：通报是尽力而为的事实投递，
+    /// 不能反过来把失败路径变成第二个失败源。
+    async fn post_failure_fact(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        room_adr: &str,
+        agent: &GroupAgent,
+        error: &str,
+    ) {
+        let router = match self.group_router() {
+            Ok(router) => router,
+            Err(e) => {
+                symbio_plugin_api::plugin_warn!(
+                    "agent",
+                    "群聊 {room_adr} 的失败通报无法送达（群聊路由不可用）：{e}"
+                );
+                return;
+            }
+        };
+        let payload = json!({
+            "text": format!(
+                "【本轮失败】{error}。框架通报：本轮没有产出结论，也不会自动重跑；\
+                 派活人可换一种说法重新派活（重复正文会被查重拒发）、改派或把任务拆小。"
+            ),
+            "author_adr": member_adr(&agent.id),
+            "mentions": [],
+        });
+        if let Err(e) =
+            chat_protocol::call(&router, room_adr, chat_protocol::MESSAGE_POST, payload, ctx).await
+        {
+            symbio_plugin_api::plugin_warn!("agent", "群聊 {room_adr} 的失败通报发送失败：{e}");
         }
     }
 
@@ -818,6 +855,20 @@ impl AgentPlugin {
         let Ok(items) = vdfs_list_items(response) else {
             return;
         };
+        if items.is_empty() {
+            return;
+        }
+        // 恢复任务在插件树装配窗口期就被 spawn（见 `AgentPlugin::build`）：跑到这里时
+        // 模型插件可能尚未挂载，轮次会以「模型端口未装配」硬失败——那是装配未完成，
+        // 不是配置缺失。先等端口就绪再排轮（判据见 [`wait_group_ports_ready`]）；
+        // 到期仍未就绪照常排轮，由轮的失败通报暴露真实缺失。
+        if !wait_group_ports_ready(&router, ctx, PORT_GATE_TIMEOUT, PORT_GATE_INTERVAL).await {
+            symbio_plugin_api::plugin_warn!(
+                "agent",
+                "启动恢复：等待 {}s 后模型/工具端口仍未装配，照常调度恢复轮",
+                PORT_GATE_TIMEOUT.as_secs()
+            );
+        }
         for item in items {
             let room_adr = if item.path.is_empty() {
                 symbio_plugin_api::join_addr(
@@ -834,6 +885,67 @@ impl AgentPlugin {
             });
         }
     }
+}
+
+/// 恢复轮排期前的就绪闸等待上限：装配窗口期恢复与模型插件挂载赛跑，实测秒级内
+/// 完成；30s 到期仍不可装配就按「真实缺失」处理，交给轮的失败通报。
+const PORT_GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const PORT_GATE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// 就绪闸：用与轮次相同的判据探测端口可装配性，有限退避等待。
+///
+/// 恢复轮失败若以「模型端口未装配」落失败事实，等于把一次装配时序竞态记成永久
+/// 结论并消耗派活。闸门等到 PORT_MODEL / PORT_TOOL 都能收集到为止；到期未就绪
+/// 返回 false，调用方照常排轮——此后仍失败就是真的缺配置。
+async fn wait_group_ports_ready(
+    router: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    timeout: std::time::Duration,
+    interval: std::time::Duration,
+) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if group_ports_assembled(router, ctx).await {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(interval).await;
+    }
+}
+
+/// 探测一次：fork ctx 注入收集容器后整树遍历，检查模型与工具端口都有有效绑定。
+/// 遍历本身失败（容器未就绪 / 树还在装配）按未就绪处理——等待无害，到期兜底。
+async fn group_ports_assembled(
+    router: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+) -> bool {
+    let registry: Arc<dyn symbio_plugin_api::Registry> =
+        symbio_plugin_api::collectors::new_registry();
+    let bindings = Arc::new(symbio_plugin_api::port::PortBindings::default());
+    symbio_plugin_api::collectors::approval_policy_init_slot(ctx);
+    symbio_plugin_api::sandbox_init_slot(ctx);
+    let probe = ctx.fork();
+    probe.set(symbio_plugin_api::CAPABILITY_VISITOR, registry);
+    probe.set(symbio_plugin_api::PORT_BINDINGS, bindings.clone());
+    if router
+        .clone()
+        .traverse(
+            symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS.to_string(),
+            probe,
+        )
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    [
+        symbio_plugin_api::vocab::PORT_MODEL,
+        symbio_plugin_api::vocab::PORT_TOOL,
+    ]
+    .iter()
+    .all(|port| matches!(bindings.get(port), Ok(Some(_))))
 }
 
 /// `post_message` 发送前的硬闸：人开口之前，房间里智能体连续发言已经够多就不再接受。

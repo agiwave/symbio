@@ -140,7 +140,7 @@ export const CELLS = [
   { kind: 'llm.status', face: 'dialog', cases: ['t5', 't53', 't101'] },
   { kind: 'llm.failTimes', face: 'dialog', na: '瞬时失败的重试语义由 `llm.status` 的多轮失败用例覆盖；`failTimes` 的独有形态是「同一智能体第 N 轮坏」，落在 agent 面（t47）' },
   { kind: 'llm.rateLimit', face: 'dialog', cases: ['t50'] },
-  { kind: 'llm.latencyMs', face: 'dialog', cases: ['t52'] },
+  { kind: 'llm.latencyMs', face: 'dialog', cases: ['t52', 't130'] },
   { kind: 'llm.chunkJitterMs', face: 'dialog', cases: ['t52'] },
   { kind: 'llm.stallAfter', face: 'dialog', cases: ['t52'] },
   { kind: 'llm.dropAfter', face: 'dialog', cases: ['t49'] },
@@ -191,7 +191,7 @@ export const CELLS = [
   { kind: 'mcp.tool_delay', face: 'compression', na: '压缩面不持有 MCP 连接' },
 
   // ── agent ─────────────────────────────────────────────────────────
-  { kind: 'llm.status', face: 'agent', cases: ['t28'] },
+  { kind: 'llm.status', face: 'agent', cases: ['t28', 't129'] },
   { kind: 'llm.failTimes', face: 'agent', cases: ['t47'] },
   { kind: 'llm.rateLimit', face: 'agent', na: '限流状态不进入智能体账本；t50 已从用户可见面钉「被限又自己缓过来」' },
   { kind: 'llm.latencyMs', face: 'agent', na: '延迟不改变智能体账本；长驻稳定性由 t47 覆盖' },
