@@ -2510,3 +2510,112 @@ async fn malformed_arguments_reach_the_executor_verbatim_and_a_rejection_never_c
         "缺参数就是缺参数（`Null`），不补空对象"
     );
 }
+
+// ==================== 执行窗口分格（DE-048 回归） ====================
+
+/// 夹具工具：进入执行后通知 `entered`，随后持住到 `release`——模拟窗口占用者
+/// （委派里的父智能体 `agent_run`）在窗口内等待的形态。
+struct HoldTool {
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl PortExecutor for HoldTool {
+    async fn execute(&self, _exec: PortExecContext, _input: PortInput) -> PortOutcome {
+        self.entered.notify_one();
+        let _ =
+            tokio::time::timeout(std::time::Duration::from_secs(10), self.release.notified()).await;
+        port_result(Ok(serde_json::json!({ "held": true })))
+    }
+}
+
+/// 带工具行的 ctx，显式给主体与智能体地址（执行窗口的分格依据）。
+async fn ctx_as(
+    parent: &Arc<dyn Plugin>,
+    name: &str,
+    tool: Arc<dyn PortExecutor>,
+    principal: &str,
+    agent_addr: &str,
+) -> Arc<dyn PluginInvokeRequest> {
+    let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
+    let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
+    req.set(CAPABILITY_VISITOR, registry);
+    req.set(PORT_BINDINGS, Arc::new(PortBindings::default()));
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
+    let meta = CapabilityMeta {
+        name: name.to_string(),
+        ..Default::default()
+    };
+    symbio_plugin_api::collectors::register_tool(&ctx, meta, None, tool).await;
+    attach_resume_sandbox(
+        &ctx,
+        symbio_plugin_api::SandboxDecision {
+            permitted: true,
+            ..Default::default()
+        },
+    );
+    ctx.set(AGENT_PRINCIPAL, principal.to_string());
+    ctx.set(
+        symbio_plugin_api::AGENT_KEY,
+        symbio_plugin_api::AgentHome::with_work(agent_addr, None, None),
+    );
+    ctx
+}
+
+/// DE-048 回归：执行窗口按**智能体地址**分格，不按主体。
+///
+/// 修复前缺陷形态：窗口按主体分格，而主体的回落值可能相同（如两个智能体都
+/// 回落 MAIN）——父智能体的 `agent_run` 持写侧窗口等子智能体跑完，子智能体的
+/// 工具调用又来抢同一把锁：死锁，直到空闲看护（600s）强杀才解封。
+/// 本用例让 A、B 同主体、不同智能体地址：A 持窗不放时，B 必须能进入执行。
+#[tokio::test]
+async fn execution_windows_are_keyed_by_agent_addr_not_principal() {
+    let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
+    let entered_a = Arc::new(tokio::sync::Notify::new());
+    let release_a = Arc::new(tokio::sync::Notify::new());
+    let entered_b = Arc::new(tokio::sync::Notify::new());
+    let release_b = Arc::new(tokio::sync::Notify::new());
+
+    let hold = |entered: Arc<tokio::sync::Notify>, release: Arc<tokio::sync::Notify>| {
+        Arc::new(HoldTool { entered, release })
+    };
+    // 同主体（都回落 MAIN 的形态），不同智能体地址。
+    let ctx_a = ctx_as(
+        &parent,
+        "holdA",
+        hold(Arc::clone(&entered_a), Arc::clone(&release_a)),
+        symbio_platform::vap_addr!("agent/main"),
+        symbio_platform::vap_addr!("agent/lead"),
+    )
+    .await;
+    let ctx_b = ctx_as(
+        &parent,
+        "holdB",
+        hold(Arc::clone(&entered_b), Arc::clone(&release_b)),
+        symbio_platform::vap_addr!("agent/main"),
+        symbio_platform::vap_addr!("agent/child"),
+    )
+    .await;
+
+    let (exec_a, input_a) = call("holdA", ctx_a);
+    let (exec_b, input_b) = call("holdB", ctx_b);
+
+    let a_task = tokio::spawn(async move { ToolPort.execute(exec_a, input_a).await });
+    entered_a.notified().await; // A 已持写侧窗口（notify_one 带许可，无竞态）
+
+    let b_task = tokio::spawn(async move { ToolPort.execute(exec_b, input_b).await });
+    let entered =
+        tokio::time::timeout(std::time::Duration::from_secs(5), entered_b.notified()).await;
+    assert!(
+        entered.is_ok(),
+        "B 被窗口挡死：执行窗口必须按智能体地址分格（DE-048）"
+    );
+
+    release_b.notify_one();
+    let out_b = b_task.await.expect("B 任务 panic");
+    assert!(out_b.error.is_none(), "{out_b:?}");
+    release_a.notify_one();
+    let out_a = a_task.await.expect("A 任务 panic");
+    assert!(out_a.error.is_none(), "{out_a:?}");
+}

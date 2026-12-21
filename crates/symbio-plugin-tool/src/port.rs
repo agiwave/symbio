@@ -2235,8 +2235,14 @@ impl ToolPort {
             }
         }
 
-        // 串行窗按**主体**分：同一智能体的连续调用互相让路，跨主体不互堵。
-        let window_key = principal_in(ctx.as_ref()).unwrap_or_default();
+        // 串行窗按**智能体**分格（DE-048，见 [`ExecWindow`] 注释）：同一智能体的连续
+        // 调用互相让路，跨智能体不互堵——委派时父智能体的 `agent_run` 持写侧窗口等子
+        // 智能体跑完，子智能体的工具调用不能来抢同一把锁。无智能体地址（宿主态/通用
+        // 端口调用）回落主体。
+        let window_key = symbio_plugin_api::agent_home_of(ctx.as_ref())
+            .map(|home| home.addr().to_string())
+            .or_else(|| principal_in(ctx.as_ref()))
+            .unwrap_or_default();
         let window = window_for(&window_key);
         let read_only = matches!(risk, Some(CapabilityRiskLevel::Low));
         let _shared = if read_only {
