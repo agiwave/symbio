@@ -118,8 +118,19 @@
  */
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+
+// 本机开发 sysroot：desktop 壳要的 webkit/gtk 系统 dev 包可能不在系统 pkg-config
+// 搜索路径里，而装在 ~/.local/pkgconfig（.so 在 ~/.local/sysroot，运行时库系统里
+// 本来就有）。目录存在且未显式给 PKG_CONFIG_PATH 时注入——与 rust-fast-env 的
+// mold 探测同一意图：门禁不因环境缺件变红；没有这个目录的机器（CI / Windows）
+// 什么都不改。所有 cargo 子进程经 `{ ...process.env, ...env }` 继承这份注入。
+if (process.platform === 'linux' && !process.env.PKG_CONFIG_PATH) {
+  const localPkgConfig = path.join(os.homedir(), '.local', 'pkgconfig')
+  if (fs.existsSync(localPkgConfig)) process.env.PKG_CONFIG_PATH = localPkgConfig
+}
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { red, green, yellow, dim, bold, stripAnsi } from './color.mjs'
 import { machine, describe, budget, recordRun, measuredMs, stageWallMs, setBatchLanes, setTaskKeyScope } from './gate.d/_machine.mjs'
