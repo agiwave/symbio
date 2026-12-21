@@ -151,26 +151,22 @@ impl ToolFs {
         self.call(ctx, path, req.clone(), None).await
     }
 
-    /// 写入内容（`w` 位）。`trusted_create` 为真时给 fork 的 ctx 打上工具面写凭据
-    /// （`TOOL_VDFS_WRITE`），让「具名 + create」的就地创建在属主插件（如 agent 的
-    /// 智能体创建）里过它的权限判定；凭据只表达「这次创建来自 LLM 工具面」，**权限最窄**：
-    /// 属主只放行角色字段，不替代它自持的判定。
+    /// 写入内容（`w` 位）。给 fork 的 ctx 打上工具面写凭据（`TOOL_VDFS_WRITE`），
+    /// 让属主插件（如 agent 的智能体创建 / 改任）知道「这次写来自 LLM 工具面」而不再是
+    /// 匿名模型写；凭据**权限最窄**：属主只放行角色字段这类窄口，不替代它自持的判定。
+    /// 与 `create` 位无关——改任按 schema 缺省走覆盖语义，凭据同样要挂上。
     pub async fn write(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         content: &VdfsContent,
-        trusted_create: bool,
     ) -> VdfsResult<vdfs_write::Response> {
         let req = vdfs_write::Request {
             content: content.clone(),
         };
-        if trusted_create {
-            let fork = ctx.fork();
-            fork.set(TOOL_VDFS_WRITE, ());
-            return self.call(&fork, path, req, Some("write")).await;
-        }
-        self.call(ctx, path, req, Some("write")).await
+        let fork = ctx.fork();
+        fork.set(TOOL_VDFS_WRITE, ());
+        self.call(&fork, path, req, Some("write")).await
     }
 
     /// 删除节点（目录连整棵子树一起删）

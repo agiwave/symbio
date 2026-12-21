@@ -192,9 +192,7 @@ pub static SPECS: &[ToolSpec] = &[
                 super::ensure_required(&args, "path")?;
                 let path = super::path_of(&args);
                 let prepared = write_content_of(&args)?;
-                let data = p
-                    .write(&ctx, &path, &prepared.content, prepared.create)
-                    .await?;
+                let data = p.write(&ctx, &path, &prepared.content).await?;
                 receipt::WriteReceipt::new(&path, data.created, prepared.is_dir).into_value()
             })
         },

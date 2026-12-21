@@ -103,13 +103,13 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     const deniedResult = msgs.find((m) => m.parent_id === calls[1].id && msgRoleOf(m) === 'tool');
     assert(deniedResult, '被拒的策略改写必须回传工具结果');
     assert(
-      textOf(deniedResult).includes('智能体 metadata'),
-      `策略改写应被智能体域拒绝（实际: ${textOf(deniedResult)}）`,
+      textOf(deniedResult).includes('只能给 title / description / instructions'),
+      `策略改写应被智能体域按角色字段白名单拒绝（实际: ${textOf(deniedResult)}）`,
     );
     const deniedCreate = msgs.find((m) => m.parent_id === calls[2].id && msgRoleOf(m) === 'tool');
     assert(deniedCreate, '被拒的伪造新建必须回传工具结果');
     assert(
-      textOf(deniedCreate).includes('智能体 metadata'),
+      textOf(deniedCreate).includes('只能给 title / description / instructions'),
       `Model 不得借 create 新建无限制沙箱智能体（实际: ${textOf(deniedCreate)}）`,
     );
     const deniedInbox = msgs.find((m) => m.parent_id === calls[3].id && msgRoleOf(m) === 'tool');

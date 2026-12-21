@@ -87,11 +87,11 @@ pub(crate) fn content_of(args: &Value) -> Result<VdfsContent, PluginError> {
     }
 }
 
-/// `vdfs_write` 的入参解析结果：已校验的载荷 + 节点类型 + 创建意图位。
+/// `vdfs_write` 的入参解析结果：已校验的载荷 + 节点类型。
+/// 创建意图位已烘进 `content`（`with_create`），不再单列。
 pub(crate) struct WriteContent {
     pub content: VdfsContent,
     pub is_dir: bool,
-    pub create: bool,
 }
 
 /// 把 `vdfs_write` 的参数装配成内容体（与前端协议的写契约同一形状）。
@@ -130,11 +130,7 @@ pub(crate) fn write_content_of(args: &Value) -> Result<WriteContent, PluginError
         }
         content
     };
-    Ok(WriteContent {
-        content,
-        is_dir,
-        create,
-    })
+    Ok(WriteContent { content, is_dir })
 }
 
 /// 校验 schema 声明为 `required` 的**字符串**参数确实存在且非空。

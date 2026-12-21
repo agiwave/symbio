@@ -105,10 +105,10 @@ impl AgentPlugin {
             },
             None => None,
         };
-        // 工具面改任：目标已存在时只开「具名 + create」的窄口，覆盖分支里再按
+        // 工具面改任：目标已存在时只开「具名」的窄口，覆盖分支里再按
         // [`TOOL_ROLE_KEYS`] 收一遍字段——姿态与身份键依旧只有管理面 / 内部编排能写。
-        let tool_role_update =
-            tool_create && content.create && named.is_some() && existing.is_some();
+        // 不要求 `create` 位：改任天然是覆盖语义，schema 缺省就是 create=false。
+        let tool_role_update = tool_create && named.is_some() && existing.is_some();
         if !manager
             && !tool_role_update
             && (existing.is_some() || !content.create || named.is_none())

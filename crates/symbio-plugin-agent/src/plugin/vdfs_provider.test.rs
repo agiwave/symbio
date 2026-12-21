@@ -813,6 +813,7 @@ async fn tool_face_update_touches_role_fields_only() {
     .await
     .unwrap();
 
+    // 改任按 schema 缺省走覆盖语义：不带 create 位也必须通。
     vdfs_dispatch(
         &p,
         &ctx,
@@ -820,8 +821,7 @@ async fn tool_face_update_touches_role_fields_only() {
         Req::Write {
             content: VdfsContent::text(
                 r#"{"metadata":{"title":"红队评审","description":"攻击论证漏洞并核查引用"}}"#,
-            )
-            .with_create(),
+            ),
         },
     )
     .await
@@ -851,8 +851,7 @@ async fn tool_face_update_touches_role_fields_only() {
             content: VdfsContent::text(format!(
                 r#"{{"metadata":{{"sandbox_adr":"{}"}}}}"#,
                 symbio_platform::vap_addr!("sandbox/none")
-            ))
-            .with_create(),
+            )),
         },
     )
     .await
@@ -863,7 +862,19 @@ async fn tool_face_update_touches_role_fields_only() {
         &ctx,
         "member-role",
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":"wipe"}"#).with_create(),
+            content: VdfsContent::text(r#"{"metadata":"wipe"}"#),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    // 目标不存在且不带 create：窄口不开，仍拒。
+    let err = vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-never",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"title":"从未存在"}}"#),
         },
     )
     .await
