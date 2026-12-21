@@ -1,16 +1,14 @@
 import { createLogger, defineConfig, type Logger } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
+import { csp, devCsp } from './csp.mjs'
 
 const uiRoot = import.meta.dirname
 // 唯一产物源：web 静态部署与 CLI 二进制内嵌都读这一个目录；桌面原生窗口加载的
 // CLI serve 提供的就是这份内嵌产物。三端共用一份，不再有 IPC 专用 chunk。
 const dist = path.resolve(uiRoot, 'dist')
-const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: http: https:; connect-src 'self' http: https: ws: wss:; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 const headers = { 'Content-Security-Policy': csp }
-const devHeaders = {
-  'Content-Security-Policy': csp.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'"),
-}
+const devHeaders = { 'Content-Security-Policy': devCsp }
 
 // 关闭 Tauri 窗口时 CLI 子进程被终止，Vite 的 /api WS 代理读到对端 RST，
 // Vite 内部无条件注册的错误处理器会把它打成 "[vite] ws proxy error"。

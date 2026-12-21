@@ -9,7 +9,7 @@ import {
   validateFrontendDist,
   validateReleaseVersion,
 } from './release-check.mjs'
-import viteConfig from '../packages/ui/vite.config.ts'
+import { csp, devCsp } from '../packages/ui/csp.mjs'
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'symbio-release-check-'))
@@ -36,8 +36,9 @@ test('Tauri、CLI 与 Vite 的 CSP 策略不漂移', () => {
   const tauri = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'apps/desktop/tauri.conf.json'), 'utf8'))
   const runtime = fs.readFileSync(path.join(repositoryRoot, 'crates/symbio-runtime/src/server.rs'), 'utf8')
   const runtimeCsp = /const FRONTEND_CSP: &str = "([^"]+)";/.exec(runtime)?.[1]
-  const productionCsp = viteConfig.preview?.headers?.['Content-Security-Policy']
-  const developmentCsp = viteConfig.server?.headers?.['Content-Security-Policy']
+  // CSP 的单一事实源在 packages/ui/csp.mjs（vite.config.ts 与这里读同一份）。
+  const productionCsp = csp
+  const developmentCsp = devCsp
   assert.equal(productionCsp, tauri.app.security.csp)
   assert.equal(runtimeCsp, productionCsp)
   assert.equal(developmentCsp, tauri.app.security.devCsp)
