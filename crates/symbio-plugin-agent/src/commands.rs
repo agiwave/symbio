@@ -47,6 +47,11 @@ use symbio_platform::sdk::keys::{
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{plugin_error_as_vdfs, VdfsCaller, VDFS_CALLER};
 
+/// 工具面凭据（`TOOL_VDFS_WRITE`）唯一可写的字段：角色的身份声明。
+/// 新建与改任共用这一份白名单；沙箱 / 模型 / 风险 / 工作目录 / 主体等姿态与
+/// 身份键不在此列——模型写进来就是提权，运行姿态由框架从创建者 ctx 继承。
+const TOOL_ROLE_KEYS: &[&str] = &["title", "description", "instructions"];
+
 impl AgentPlugin {
     // ==================== 智能体本体：新建 / 覆盖 ====================
 
@@ -65,8 +70,9 @@ impl AgentPlugin {
         let manager = caller == Some(VdfsCaller::Manager);
         let internal_create =
             caller == Some(VdfsCaller::Model) && ctx.get(TRUSTED_VDFS_WRITE).is_some();
-        // 工具面创建：模型的 `vdfs_write(create=true)`（如群聊里增补角色）。
-        // 它只能新建具名智能体且只写角色字段（见下面的白名单），运行姿态仍由本域定。
+        // 工具面创建/改任：模型的 `vdfs_write(create=true)`（如群聊里增补角色、
+        // 编排方调整成员职责）。它只能新建具名智能体或改任既有具名智能体，
+        // 且只写角色字段（[`TOOL_ROLE_KEYS`]），运行姿态仍由本域定。
         let tool_create = caller == Some(VdfsCaller::Model) && ctx.get(TOOL_VDFS_WRITE).is_some();
         if !manager && !internal_create && !tool_create {
             return Err(VdfsError::Forbidden(
@@ -99,9 +105,16 @@ impl AgentPlugin {
             },
             None => None,
         };
-        if !manager && (existing.is_some() || !content.create || named.is_none()) {
+        // 工具面改任：目标已存在时只开「具名 + create」的窄口，覆盖分支里再按
+        // [`TOOL_ROLE_KEYS`] 收一遍字段——姿态与身份键依旧只有管理面 / 内部编排能写。
+        let tool_role_update =
+            tool_create && content.create && named.is_some() && existing.is_some();
+        if !manager
+            && !tool_role_update
+            && (existing.is_some() || !content.create || named.is_none())
+        {
             return Err(VdfsError::Forbidden(
-                "智能体创建凭据只能新建具名智能体，不能覆盖或匿名创建".into(),
+                "智能体创建凭据只能新建或改任具名智能体，不能匿名创建；改任只能给 title / description / instructions".into(),
             ));
         }
 
@@ -140,10 +153,9 @@ impl AgentPlugin {
                 // 工具面创建只收**角色字段**：沙箱 / 模型 / 风险 / 主体 / 工作目录
                 // 这些姿态不属于「加一个角色」的语义，模型写进来就是提权。
                 if tool_create {
-                    const ROLE_KEYS: &[&str] = &["title", "description", "instructions"];
                     if let Some(bad) = incoming
                         .keys()
-                        .find(|key| !ROLE_KEYS.contains(&key.as_str()))
+                        .find(|key| !TOOL_ROLE_KEYS.contains(&key.as_str()))
                     {
                         return Err(VdfsError::Forbidden(format!(
                             "智能体内部创建不能写智能体 metadata 的其他键（{bad}）：\
@@ -177,7 +189,7 @@ impl AgentPlugin {
                     meta.insert("workdir".to_string(), Value::String(workdir.to_string()));
                 }
                 // 运行姿态同 agent_run 登记子智能体的契约（subagent.rs）：由框架从
-                // 创建者 ctx 补齐——模型侧白名单（ROLE_KEYS）锁死了这些键写不进来，
+                // 创建者 ctx 补齐——模型侧白名单（[`TOOL_ROLE_KEYS`]）锁死了这些键写不进来，
                 // 不存在提权面。不补的后果：新成员唤醒轮回落默认风险档与默认模型，
                 // 撞上创建者从未遇过的审批墙，或在默认模型故障时直接失声。
                 for (key, value) in [
@@ -235,6 +247,28 @@ impl AgentPlugin {
             Some(agent) => agent,
             None => self.agent_of(&id).await?,
         };
+        // 改任的字段白名单：工具面凭据只收角色字段，且 metadata 必须是对象
+        // （非对象会走 `merge_metadata_object` 的整体替换分支，等于清掉姿态键）。
+        if tool_create {
+            match value.get("metadata") {
+                Some(Value::Object(meta)) => {
+                    if let Some(bad) = meta
+                        .keys()
+                        .find(|key| !TOOL_ROLE_KEYS.contains(&key.as_str()))
+                    {
+                        return Err(VdfsError::Forbidden(format!(
+                            "智能体改任只能写角色字段（{bad} 不在其中）：只能给 title / description / instructions"
+                        )));
+                    }
+                }
+                Some(_) => {
+                    return Err(VdfsError::Forbidden(
+                        "智能体改任的 metadata 必须是 JSON 对象".into(),
+                    ));
+                }
+                None => {}
+            }
+        }
         // 浅合并 —— `Agent::merge_metadata_object` 是 metadata 写入的**唯一**实现。
         // 身份键（`principal_adr` / `parent_agent_adr`）若被改写，登记行随后换到新主体；
         // 其余键（title / workdir / mode…）不碰绑定面。

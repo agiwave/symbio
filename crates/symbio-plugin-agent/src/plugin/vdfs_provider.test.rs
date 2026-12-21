@@ -788,6 +788,95 @@ async fn tool_face_create_accepts_role_fields_only() {
     );
 }
 
+/// 工具面改任：既有具名智能体的覆盖走同一份角色字段白名单——角色字段落盘，
+/// 姿态与运行前提不碰；被拒的改任（姿态键 / 非对象 metadata）不留痕迹。
+#[tokio::test]
+async fn tool_face_update_touches_role_fields_only() {
+    let (_dir, p) = fixture();
+    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
+    ctx.set(VDFS_CALLER, VdfsCaller::Model);
+    ctx.set(symbio_platform::sdk::keys::TOOL_VDFS_WRITE, ());
+    ctx.set(
+        symbio_platform::sdk::keys::WORKDIR,
+        "/workspace/role".to_string(),
+    );
+
+    vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-role",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"title":"原职","description":"旧职责"}}"#)
+                .with_create(),
+        },
+    )
+    .await
+    .unwrap();
+
+    vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-role",
+        Req::Write {
+            content: VdfsContent::text(
+                r#"{"metadata":{"title":"红队评审","description":"攻击论证漏洞并核查引用"}}"#,
+            )
+            .with_create(),
+        },
+    )
+    .await
+    .unwrap();
+    let agent = p.agent_of("member-role").await.unwrap();
+    assert_eq!(agent.metadata["title"], serde_json::json!("红队评审"));
+    assert_eq!(
+        agent.metadata["description"],
+        serde_json::json!("攻击论证漏洞并核查引用")
+    );
+    assert_eq!(
+        agent.metadata["workdir"],
+        serde_json::json!("/workspace/role"),
+        "改任不碰姿态"
+    );
+    assert_eq!(
+        agent.metadata["auto_reply"],
+        serde_json::json!(true),
+        "改任不碰运行前提"
+    );
+
+    let err = vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-role",
+        Req::Write {
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"sandbox_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("sandbox/none")
+            ))
+            .with_create(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    let err = vdfs_dispatch(
+        &p,
+        &ctx,
+        "member-role",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":"wipe"}"#).with_create(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    let after = p.agent_of("member-role").await.unwrap();
+    assert_eq!(
+        after.metadata["title"],
+        serde_json::json!("红队评审"),
+        "被拒的改任不留痕"
+    );
+}
+
 /// 匿名新建每次都建立独立 Agent；同一工作目录可以有多名成员。
 #[tokio::test]
 async fn anonymous_create_does_not_reuse_a_workspace_agent() {
