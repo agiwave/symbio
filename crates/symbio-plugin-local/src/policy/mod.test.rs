@@ -54,6 +54,50 @@ fn command_facts_expose_subcommands_redirections_and_normalized_paths() {
     assert!(!facts.contains(&SandboxFact::new("vdfs_path", "1")));
 }
 
+/// awk/sed 内联程序位不产生路径事实（`/pat/,$p` 这类地址是程序文本不是文件）；
+/// 数据文件与 `-f` 脚本文件照旧走路径事实，fail-closed 不放宽。
+#[test]
+fn stream_editor_program_slots_are_not_paths() {
+    let facts = command_intent_facts(
+        "awk '/攻击点 1/,$p' reports/debate/bull.md",
+        Some("/workspace"),
+    );
+    assert!(
+        !facts
+            .iter()
+            .any(|f| f.kind == "vdfs_path" && f.value.contains("攻击点")),
+        "程序文本不得成为路径事实：{facts:?}"
+    );
+    assert!(facts.contains(&SandboxFact::new(
+        "vdfs_path",
+        "/workspace/reports/debate/bull.md"
+    )));
+
+    let sed_facts = command_intent_facts("sed -n '/攻击点 1/,$p' data.csv", Some("/workspace"));
+    assert!(!sed_facts
+        .iter()
+        .any(|f| f.kind == "vdfs_path" && f.value.contains("攻击点")));
+    assert!(sed_facts.contains(&SandboxFact::new("vdfs_path", "/workspace/data.csv")));
+
+    // `-f` 脚本文件与其后的数据文件仍是路径事实（程序位收口不碰文件面）
+    let awk_f = command_intent_facts("awk -f /tmp/prog.awk data.csv", Some("/workspace"));
+    assert!(awk_f
+        .iter()
+        .any(|f| f.kind == "vdfs_path" && f.value == "/tmp/prog.awk"));
+    assert!(awk_f
+        .iter()
+        .any(|f| f.kind == "vdfs_path" && f.value == "/workspace/data.csv"));
+    let sed_f = command_intent_facts("sed -f /tmp/prog.sed data.csv", Some("/workspace"));
+    assert!(sed_f
+        .iter()
+        .any(|f| f.kind == "vdfs_path" && f.value == "/tmp/prog.sed"));
+    // 数据文件不受程序位豁免影响：位置错了也不放行
+    let data = command_intent_facts("awk '{print}' /etc/passwd", Some("/workspace"));
+    assert!(data
+        .iter()
+        .any(|f| f.kind == "vdfs_path" && f.value == "/etc/passwd"));
+}
+
 #[test]
 fn unparseable_or_expanding_commands_are_high_risk_and_visible() {
     let p = policy();

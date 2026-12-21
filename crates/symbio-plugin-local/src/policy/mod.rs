@@ -719,12 +719,42 @@ fn collect_command_intents(
             }
         }
         let inner_script = inner_shell_script(&words);
+        // awk/sed 的内联程序位：程序文本（`/pat/,$p` 这类地址、`s///`、`{...}`）
+        // 不是文件操作数，不产生路径事实——否则常规单行脚本被当「工作区外路径」拒。
+        // 收口不放宽 fail-closed：只有程序位（首个非旗标词或 `-e` 脚本）按程序处理；
+        // `-f` 脚本文件与其后的数据文件照旧走路径事实。
+        let stream_editor = words.first().is_some_and(|executable| {
+            matches!(
+                normalize_base_command(executable),
+                "awk" | "gawk" | "mawk" | "sed"
+            )
+        });
+        let mut program_slot_taken = false;
+        let mut script_from_file = false;
+        let mut prev_expr_flag = false;
         for word in words.iter().skip(1) {
             if targets.iter().any(|target| target == word)
                 || is_redirection_syntax(word)
                 || inner_script == Some(word.as_str())
             {
                 continue;
+            }
+            if stream_editor && !script_from_file {
+                match word.as_str() {
+                    "-f" | "--file" => script_from_file = true,
+                    "-e" | "--expression" => prev_expr_flag = true,
+                    w if w.starts_with('-') => {}
+                    _ => {
+                        if prev_expr_flag || !program_slot_taken {
+                            facts.push(SandboxFact::new("shell_unresolved_argument", word.clone()));
+                            program_slot_taken = true;
+                            prev_expr_flag = false;
+                            // 程序位已消化：不再生成路径事实。未消化（槽已用且非 -e）
+                            // 的词落回正常分支——数据文件照旧走路径检查。
+                            continue;
+                        }
+                    }
+                }
             }
             if let Ok(mut url) = url::Url::parse(word) {
                 if matches!(url.scheme(), "http" | "https") {
