@@ -169,7 +169,7 @@ pub use symbio_platform::sdk::projection::vocab::CommitmentVocab;
 pub const TASK_CAP: usize = 1;
 pub use symbio_platform::sdk::round::node_build;
 #[rustfmt::skip] // 沙箱横切句柄：发布方与消费方共用机制形状与 ctx 键，不含工具名、策略或配置项；锁定单行排布（同  口径）
-pub use symbio_platform::sdk::sandbox::{sandbox_init_slot, sandbox_of, sandbox_publish, SandboxDecision, SandboxFace, SandboxFact, SANDBOX};
+pub use symbio_platform::sdk::sandbox::{sandbox_of, sandbox_publish, sandbox_reset_slot, SandboxDecision, SandboxFace, SandboxFact, SANDBOX};
 pub use symbio_platform::kernel::vdfs::{strip_vap_scheme, VAP_SCHEME};
 #[rustfmt::skip] // 单行转出：加名字不新增行（FA-001 口径）
 pub use symbio_platform::sdk::vdfs::{absolute_addr, declared_addr_root, descend_addr, join_addr, vdfs_body_of, vdfs_list_items, vdfs_node_of, AddrRootDecl};

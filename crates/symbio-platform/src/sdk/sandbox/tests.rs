@@ -60,6 +60,19 @@ fn a_second_publish_is_rejected_not_silently_overwritten() {
 }
 
 #[test]
+fn reset_slot_discards_inherited_publish_in_fork() {
+    let c = ctx();
+    sandbox_publish(&c, Arc::new(DenyAll));
+    let child = c.fork();
+    sandbox_reset_slot(&child);
+    assert!(sandbox_publish(&child, Arc::new(AllowAll)));
+    let face = sandbox_of(child.as_ref()).expect("reset 后应能读到句柄");
+    assert!(face.permits(&[]), "重发布的 AllowAll 应生效");
+    let parent = sandbox_of(c.as_ref()).expect("父槽仍在");
+    assert!(!parent.permits(&[]), "父 ctx 的旧句柄不应被改写");
+}
+
+#[test]
 fn default_decision_combines_existing_queries() {
     let face = DenyAll;
     let decision = face.decide(&[], "any_tool", &serde_json::json!({}));

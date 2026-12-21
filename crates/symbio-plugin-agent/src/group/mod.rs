@@ -4,6 +4,7 @@
 //! 成员，并把房间里的新消息**投递**给成员：空闲时作为本轮输入处理，正在处理时
 //! 插入当前轮次。回复通过 `post_message` 工具发出；发言者身份由运行时注入。
 
+use super::convergence::AgentStateChange;
 use super::plugin::{root_addr, AgentPlugin};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -674,8 +675,22 @@ impl AgentPlugin {
             .last()
             .map(|message| message.seq)
             .unwrap_or(snapshot.room.last_seq);
+        // 运行态接上与单聊同一条链路（convergence 是唯一出口）：开轮 Working 进
+        // LIVE_WORKING（stat/list 看得见「在跑」），收轮 Finished 落结局并发终态帧。
+        // 不接这条链路，群聊成员在智能体页面上无状态、无实时流——像从没工作过。
+        let active_state = self.active_mgr.get_or_create(&agent.id).await;
+        self.convergence
+            .emit_agent_state(&active_state, AgentStateChange::Working)
+            .await;
         let result = self
             .run_group_agent_inner(&ctx, &room_adr, &agent, &snapshot, unseen_from)
+            .await;
+        let (outcome, error) = match &result {
+            Ok(_) => (crate::plugin::OUTCOME_COMPLETED, None),
+            Err(error) => (crate::plugin::OUTCOME_FAILED, Some(error.clone())),
+        };
+        self.convergence
+            .emit_agent_state(&active_state, AgentStateChange::Finished { outcome, error })
             .await;
         if let Err(error) = &result {
             symbio_plugin_api::plugin_warn!(
@@ -812,7 +827,14 @@ impl AgentPlugin {
             room_adr: Some(room_adr.to_string()),
             incoming: Some(inbox.clone()),
         };
-        round::run_round(router.clone(), ctx, input, sink).await?;
+        round::run_round(
+            router.clone(),
+            ctx,
+            input,
+            sink,
+            Some(self.active_mgr.clone()),
+        )
+        .await?;
         Ok(inbox.cursor().await)
     }
 
@@ -924,8 +946,8 @@ async fn group_ports_assembled(
     let registry: Arc<dyn symbio_plugin_api::Registry> =
         symbio_plugin_api::collectors::new_registry();
     let bindings = Arc::new(symbio_plugin_api::port::PortBindings::default());
-    symbio_plugin_api::collectors::approval_policy_init_slot(ctx);
-    symbio_plugin_api::sandbox_init_slot(ctx);
+    symbio_plugin_api::collectors::approval_policy_reset_slot(ctx);
+    symbio_plugin_api::sandbox_reset_slot(ctx);
     let probe = ctx.fork();
     probe.set(symbio_plugin_api::CAPABILITY_VISITOR, registry);
     probe.set(symbio_plugin_api::PORT_BINDINGS, bindings.clone());

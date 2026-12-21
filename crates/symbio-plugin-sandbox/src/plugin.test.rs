@@ -111,9 +111,9 @@ static TEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 
 #[tokio::test]
 async fn traverse_publishes_a_handle_into_the_shared_slot() {
-    // 用同一条 ctx lineage：先建槽，traverse 写入，再从同一 ctx 读回。
+    // 用同一条 ctx lineage：先建空槽，traverse 写入，再从同一 ctx 读回。
     let c = ctx();
-    symbio_plugin_api::sandbox_init_slot(&c);
+    symbio_plugin_api::sandbox_reset_slot(&c);
     let plugin = test_plugin();
     let _ = plugin.clone().traverse(String::new(), c.clone()).await;
     assert!(

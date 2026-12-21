@@ -175,10 +175,14 @@ impl PostMessageTool {
             .await
             .map_err(PluginError::InternalError)?;
         if left == 0 {
-            return Err(PluginError::ValidationError(
-                "房间里智能体已经连续发了多条消息、人还没开口：这一轮请结束，等人回一句再继续。"
-                    .to_string(),
-            ));
+            // 与「纯确认不落房间」同一形状：报错会把模型留在同一轮里反复重试，而
+            // post_message 本身就是收轮工具——拒绝之后本轮没有合法的收束路径，只能
+            // 空转到超时（生产里的超时风暴即此）。返回「已跳过」按
+            // END_TURN_AFTER_SUCCESS 正常收轮，等人再开口才会重新排轮。
+            return Ok(json!({
+                "skipped": "speech_budget",
+                "note": "房间里智能体已经连续发言、人还没开口，达到硬上限：本条未发出，本轮由框架直接结束。任务未完时由派活人换一种说法重新派活再继续。"
+            }));
         }
         let reply = post(
             &router,

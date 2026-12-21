@@ -192,6 +192,16 @@ pub fn approval_policy_init_slot(ctx: &Arc<dyn PluginInvokeRequest>) {
     }
 }
 
+/// 无条件换一个新空槽：丢弃继承来的旧发布。
+///
+/// fork 会按 Arc 共享槽值，「先到者胜」于是跨请求泄漏：调度 ctx 在投递路由里被
+/// traverse 过时，沙箱插件已按**无 sandbox_adr 的默认档**发布过策略；群聊轮次若
+/// 只幂等 init，成员的档案选择永远写不进来。收集前需要「本轮自己说了算」的调用方
+/// （如群聊轮次装配）用这个，而不是 init。
+pub fn approval_policy_reset_slot(ctx: &Arc<dyn PluginInvokeRequest>) {
+    ctx.set(APPROVAL_POLICY, Arc::new(OnceLock::new()));
+}
+
 pub fn approval_policy_publish(
     ctx: &Arc<dyn PluginInvokeRequest>,
     policy: Arc<dyn ApprovalPolicy>,

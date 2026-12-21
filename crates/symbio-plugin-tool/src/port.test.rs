@@ -794,7 +794,7 @@ fn attach_resume_sandbox(
         decision,
         decide_calls: AtomicUsize::new(0),
     });
-    symbio_plugin_api::sandbox_init_slot(ctx);
+    symbio_plugin_api::sandbox_reset_slot(ctx);
     assert!(symbio_plugin_api::sandbox_publish(ctx, sandbox.clone()));
     sandbox
 }

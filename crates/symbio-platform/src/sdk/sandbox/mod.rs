@@ -182,6 +182,12 @@ pub fn sandbox_init_slot(ctx: &Arc<dyn PluginInvokeRequest>) {
     }
 }
 
+/// 无条件换一个新空槽：丢弃继承来的旧句柄。与 [`approval_policy_reset_slot`] 同一
+/// 动机——fork 共享槽值，幂等 init 挡不住「祖先 ctx 已按别的智能体档案发布过」。
+pub fn sandbox_reset_slot(ctx: &Arc<dyn PluginInvokeRequest>) {
+    ctx.set(SANDBOX, Arc::new(OnceLock::new()));
+}
+
 /// 发布方（沙箱插件）在能力收集期把自己的实现写进共享槽。
 ///
 /// `OnceLock::set` 只成功一次：第二个发布方会被拒绝（返回 `false`），

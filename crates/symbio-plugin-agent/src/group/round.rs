@@ -106,6 +106,10 @@ struct WorkWriter {
     nodes: Mutex<HashMap<String, ChatNode>>,
     indices: Mutex<HashMap<String, usize>>,
     written: Mutex<HashMap<String, Instant>>,
+    /// 智能体运行态名册：轮内帧同步镜像到成员转写，智能体页面据此显示实时流。
+    /// `None` = 不镜像（没有名册可挂的调用方形态）。
+    active: Option<Arc<crate::active::ActiveAgentManager>>,
+    agent_id: String,
 }
 
 /// 工作消息的**落点**：一轮执行产生的节点写到哪儿。
@@ -127,13 +131,20 @@ pub trait NodeSink: Send + Sync {
 }
 
 impl WorkWriter {
-    fn new(sink: Arc<dyn NodeSink>, principal: String) -> Self {
+    fn new(
+        sink: Arc<dyn NodeSink>,
+        principal: String,
+        active: Option<Arc<crate::active::ActiveAgentManager>>,
+        agent_id: String,
+    ) -> Self {
         Self {
             sink,
             principal,
             nodes: Mutex::new(HashMap::new()),
             indices: Mutex::new(HashMap::new()),
             written: Mutex::new(HashMap::new()),
+            active,
+            agent_id,
         }
     }
 
@@ -262,6 +273,13 @@ impl ExecTranscriptWriter for WorkWriter {
             .unwrap_or_else(|e| e.into_inner())
             .insert(key.clone(), message.clone());
         if terminal || due {
+            // 与落盘同节拍镜像到成员转写（250ms 节流 + 终态帧必镜像）：合并后的
+            // 完整帧走 transcript_apply 的唯一发布口，前端 agentLive 链路零改动复用。
+            if let Some(active) = &self.active {
+                active
+                    .transcript_apply(&self.agent_id, message.clone())
+                    .await;
+            }
             if let Err(error) = self.write_node(&key, &message).await {
                 symbio_plugin_api::plugin_warn!("agent", "写入工作消息失败：{error}");
             }
@@ -359,6 +377,7 @@ pub async fn run_round(
     ctx: &Arc<dyn PluginInvokeRequest>,
     input: RoundInput,
     sink: Arc<dyn NodeSink>,
+    active: Option<Arc<crate::active::ActiveAgentManager>>,
 ) -> Result<String, String> {
     let RoundInput {
         scope,
@@ -396,8 +415,11 @@ pub async fn run_round(
     let registry: Arc<dyn symbio_plugin_api::Registry> =
         symbio_plugin_api::collectors::new_registry();
     let bindings = Arc::new(symbio_plugin_api::port::PortBindings::default());
-    symbio_plugin_api::collectors::approval_policy_init_slot(ctx);
-    symbio_plugin_api::sandbox_init_slot(ctx);
+    // 轮次必须重置而不是幂等建槽：调度 ctx 在投递路由里可能已被沙箱插件按默认档
+    // 发布过策略（OnceLock 先到者胜、fork 共享槽值），成员的 sandbox_adr 就永远
+    // 写不进来——表现为「切了不限制档，高风险命令仍报审批墙」。
+    symbio_plugin_api::collectors::approval_policy_reset_slot(ctx);
+    symbio_plugin_api::sandbox_reset_slot(ctx);
     let traverse = ctx.fork();
     traverse.set(CAPABILITY_VISITOR, registry.clone());
     traverse.set(PORT_BINDINGS, bindings.clone());
@@ -430,7 +452,12 @@ pub async fn run_round(
         .collect();
     let holder = format!("agent:{scope}:{agent_id}:{round_seq}");
     let _authority = PortExecContext::bind_authority(&holder, principal_adr);
-    let writer = Arc::new(WorkWriter::new(sink, member_adr.into()));
+    let writer = Arc::new(WorkWriter::new(
+        sink,
+        member_adr.into(),
+        active,
+        agent_id.clone(),
+    ));
     // 起点节点由调用方给：对话里它是「用户刚发的那条」，群聊里它是提示词快照。
     // 执行体不该自己造这条——它对「这一轮为什么跑」没有答案。
     if let Some(seed) = seed {

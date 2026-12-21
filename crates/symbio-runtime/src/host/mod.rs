@@ -218,10 +218,12 @@ impl Host {
         );
         ctx.set(PORT_BINDINGS, Arc::clone(&bindings));
         symbio_platform::sdk::capability::capability_init_error_bucket(&ctx);
-        // 沙箱句柄共享槽：traverse 前建槽，sandbox 插件在 traverse 里按
-        // `ctx[SANDBOX_ID]` 绑定并发布引擎；traverse 后从同一槽读出，解析审批参数。
-        symbio_plugin_api::sandbox_init_slot(&ctx);
-        symbio_platform::sdk::collectors::approval_policy_init_slot(&ctx);
+        // 沙箱句柄共享槽：traverse 前**重置**槽（入站 base 可能已在路由 traverse 里
+        // 被沙箱插件按默认档发布过，幂等 init 会让本智能体的档案选择写不进来），
+        // sandbox 插件在 traverse 里按 `ctx[SANDBOX_ID]` 绑定并发布引擎；
+        // traverse 后从同一槽读出，解析审批参数。
+        symbio_plugin_api::sandbox_reset_slot(&ctx);
+        symbio_platform::sdk::collectors::approval_policy_reset_slot(&ctx);
 
         Arc::clone(&self.root)
             .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), Arc::clone(&ctx))

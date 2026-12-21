@@ -93,10 +93,13 @@ pub async fn collect_capabilities(
     );
     traverse_ctx.set(symbio_plugin_api::port::PORT_BINDINGS, bindings.clone());
     capability_init_error_bucket(&traverse_ctx);
-    // 沙箱句柄共享槽：sandbox 插件在 traverse 里发布引擎，智能体在这里建槽、
+    // 沙箱句柄共享槽：sandbox 插件在 traverse 里发布引擎，智能体在这里**重置**槽、
     // 收集结束后把同一个 Arc 挂回轮 ctx——工具执行期据此取句柄调 intercept / permits。
     // 容器对每个子插件各 fork 一份，靠共享槽跨 fork 交换句柄。
-    symbio_plugin_api::sandbox_init_slot(&traverse_ctx);
+    // 必须重置而非幂等建槽：入站 ctx 可能已在路由 traverse 里被沙箱插件按默认档
+    // 发布过（OnceLock 先到者胜、fork 共享槽值），本智能体的档案选择就写不进来了。
+    symbio_plugin_api::sandbox_reset_slot(&traverse_ctx);
+    symbio_plugin_api::collectors::approval_policy_reset_slot(&traverse_ctx);
 
     if let Err(e) = parent
         .clone()
@@ -118,6 +121,11 @@ pub async fn collect_capabilities(
     // 沙箱句柄同理（同一个 `Arc`）：没发布 = 本智能体没装沙箱插件，消费方全放行降级。
     if let Some(slot) = traverse_ctx.get(symbio_plugin_api::SANDBOX) {
         ctx.set(symbio_plugin_api::SANDBOX, slot);
+    }
+    // 审批策略槽同样回写：沙箱插件在 traverse 里按本智能体的 sandbox_adr 发布策略，
+    // 不回写则轮 ctx 留着继承的旧槽，审批闸门继续按错误档案求值。
+    if let Some(slot) = traverse_ctx.get(symbio_plugin_api::collectors::APPROVAL_POLICY) {
+        ctx.set(symbio_plugin_api::collectors::APPROVAL_POLICY, slot);
     }
     // 端口绑定同理（同一个 `Arc`，不复制内容）：开轮装配要读「有效绑定」折工具清单，
     // 而容器只写在子 ctx 上。

@@ -20,8 +20,9 @@ pub use approval::{
     FactsOf, RiskOf,
 };
 pub use approval_policy::{
-    approval_policy_init_slot, approval_policy_of, approval_policy_publish, ApprovalEvaluation,
-    ApprovalPolicy, ApprovalScopes, PolicyBinding, APPROVAL_POLICY,
+    approval_policy_init_slot, approval_policy_of, approval_policy_publish,
+    approval_policy_reset_slot, ApprovalEvaluation, ApprovalPolicy, ApprovalScopes, PolicyBinding,
+    APPROVAL_POLICY,
 };
 pub use tool_visitor::{
     register_tool, register_tool_with_async_facts, register_tool_with_facts,

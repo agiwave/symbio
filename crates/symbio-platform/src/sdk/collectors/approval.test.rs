@@ -18,8 +18,8 @@ use crate::sdk::capability::port::{
 };
 use crate::sdk::capability::{ApprovalGrant, PolicyBinding};
 use crate::sdk::collectors::{
-    approval_policy_init_slot, approval_policy_publish, ApprovalEvaluation, ApprovalPolicy,
-    ApprovalScopes,
+    approval_policy_init_slot, approval_policy_of, approval_policy_publish,
+    approval_policy_reset_slot, ApprovalEvaluation, ApprovalPolicy, ApprovalScopes,
 };
 use crate::sdk::keys::{SANDBOX_ADR, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_init_slot, sandbox_publish, SandboxDecision, SandboxFace};
@@ -873,6 +873,61 @@ fn ctx_with_policy(evaluation: ApprovalEvaluation) -> Arc<dyn PluginInvokeReques
         }),
     ));
     c
+}
+
+/// 槽污染的生产形态：祖先 ctx 在路由 traverse 里已按默认档发布过策略，
+/// fork 出来的轮次收集必须 reset 后重发布——OnceLock 先到者胜，幂等 init
+/// 会让脏槽透传，成员的档案选择永远写不进来。
+#[test]
+fn reset_slot_discards_inherited_publish_in_fork() {
+    let c = ctx();
+    approval_policy_init_slot(&c);
+    assert!(approval_policy_publish(
+        &c,
+        Arc::new(StaticPolicy {
+            evaluation: ApprovalEvaluation::allow(),
+            binding: PolicyBinding::new(crate::vap_addr!("sandbox/default"), 3),
+        }),
+    ));
+    let child = c.fork();
+    approval_policy_reset_slot(&child);
+    assert!(approval_policy_publish(
+        &child,
+        Arc::new(StaticPolicy {
+            evaluation: ApprovalEvaluation::require_approval(
+                CapabilityRiskLevel::High,
+                "auto",
+                ApprovalScopes::ONCE,
+                Some("按本智能体档案重发布".into()),
+                None,
+            ),
+            binding: PolicyBinding::new(crate::vap_addr!("sandbox/none"), 3),
+        }),
+    ));
+    let child_policy = approval_policy_of(child.as_ref()).expect("reset 后应有槽");
+    let child_eval = child_policy.evaluate(
+        &[],
+        "sh",
+        &json!({}),
+        CapabilityRiskLevel::High,
+        CapabilityRiskLevel::High,
+    );
+    assert!(
+        child_eval.needs_approval(),
+        "fork 消费方应读到本轮重发布的策略"
+    );
+    let parent_policy = approval_policy_of(c.as_ref()).expect("父槽仍在");
+    let parent_eval = parent_policy.evaluate(
+        &[],
+        "sh",
+        &json!({}),
+        CapabilityRiskLevel::High,
+        CapabilityRiskLevel::High,
+    );
+    assert!(
+        parent_eval.is_allowed(),
+        "父 ctx 的旧槽不应被子的 reset 改写"
+    );
 }
 
 #[tokio::test]
