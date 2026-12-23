@@ -226,12 +226,16 @@ impl ChatPlugin {
             requested
         };
         // 存储键只由 chat owner 生成；调用方只提交标题、成员等资源内容。
-        let id = room_id_of(&title);
-        if !safe_segment(&id) {
+        let base = room_id_of(&title);
+        if !safe_segment(&base) {
             return Err(VdfsError::invalid("群聊标题无法生成安全的存储地址"));
         }
-        if self.store.root().join(&id).exists() {
-            return Err(VdfsError::invalid(format!("群聊「{id}」已存在")));
+        // 同标题同毫秒会撞同一毫秒桶：存在时追加递增序号，而不是把新群聊拒掉。
+        let mut id = base.clone();
+        let mut suffix = 2u32;
+        while self.store.root().join(&id).exists() {
+            id = format!("{base}-{suffix}");
+            suffix += 1;
         }
         let members = self
             .resolve_members(ctx, request.members.as_deref().unwrap_or_default())
