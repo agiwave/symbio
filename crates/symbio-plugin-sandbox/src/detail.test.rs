@@ -17,6 +17,20 @@ fn detail_declares_approval_fields_instead_of_agent_options() {
     assert!(keys.contains(&"approval_mode"));
     assert!(keys.contains(&"risk_threshold"));
     assert!(keys.contains(&"name"));
+    assert!(keys.contains(&"unrestricted"));
+}
+
+#[test]
+fn unrestricted_toggle_is_off_by_default() {
+    let d = sandbox_detail_definition();
+    let toggle = d
+        .sections
+        .iter()
+        .flat_map(|s| s.fields.iter())
+        .find(|f| f.key == "unrestricted")
+        .unwrap();
+    assert_eq!(toggle.widget, "toggle");
+    assert_eq!(toggle.default, Some(serde_json::json!(false)));
 }
 
 #[test]

@@ -49,13 +49,14 @@ fn builtin_profiles() -> Vec<(String, SandboxProfileConfig)> {
             SandboxProfileConfig {
                 name: "不限制".into(),
                 description: Some(
-                    "不设能力约束规则；高风险仍需审批，auto 模式下无人应答则拒绝".into(),
+                    "全放开：不设能力约束规则，本地路径守卫与执行期文件系统限制同步放开".into(),
                 ),
                 builtin: true,
                 approval_mode: Some("auto".into()),
                 risk_threshold: Some("high".into()),
                 allow_agent_approval: Some(false),
                 allow_permanent_approval: Some(false),
+                unrestricted: true,
                 ..Default::default()
             },
         ),

@@ -246,6 +246,10 @@ pub(crate) struct SandboxProfileConfig {
     /// 工具名 → 拦截载荷（不透明 JSON）；只对显式配置的工具名生效。
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub(crate) blocked_tools: HashMap<String, Value>,
+    /// 全放开：不施加任何能力约束（本地路径守卫与执行期文件系统限制也同步放开）。
+    /// 与 `rules` / `blocked_tools` 互斥；内置「不限制」档为 `true`。
+    #[serde(default)]
+    pub(crate) unrestricted: bool,
 }
 
 /// 档案语义校验错误；`field` 直接作为 VDFS 字段路径返回给管理面。
@@ -319,6 +323,12 @@ impl SandboxProfileConfig {
                 });
             }
         }
+        if self.unrestricted && (!self.rules.is_empty() || !self.blocked_tools.is_empty()) {
+            errors.push(SandboxValidationError {
+                field: "unrestricted".into(),
+                message: "全放开档案不能同时配置规则或拦截工具".into(),
+            });
+        }
         // 首个命中生效，因此同一匹配身份（kind/match/value）出现两次时，
         // 后一条永远不可达；动作和风险不同也不能救回它。
         let mut seen = HashSet::new();
@@ -375,6 +385,8 @@ struct SandboxProfile {
     approval_mode: Option<String>,
     risk_threshold: Option<String>,
     approval_scopes: ApprovalScopes,
+    /// 档案声明全放开：消费方同步放开自己的守门。
+    unrestricted: bool,
 }
 
 impl SandboxProfile {
@@ -386,6 +398,7 @@ impl SandboxProfile {
             approval_mode: cfg.approval_mode,
             risk_threshold: cfg.risk_threshold,
             approval_scopes,
+            unrestricted: cfg.unrestricted,
         }
     }
 
@@ -760,6 +773,15 @@ impl SandboxFace for Engine {
             .profile(self.selected.as_deref())
             .map(|p| (p.approval_mode.clone(), p.risk_threshold.clone()))
             .unwrap_or((None, None))
+    }
+
+    fn unrestricted(&self) -> bool {
+        let guard = self.registry.read().unwrap_or_else(|p| p.into_inner());
+        guard
+            .resolved_profile_id(self.selected.as_deref())
+            .ok()
+            .and_then(|id| guard.profile(Some(&id)).map(|p| p.unrestricted))
+            .unwrap_or(false)
     }
 
     fn decide(&self, facts: &[SandboxFact], tool_name: &str, args: &Value) -> SandboxDecision {

@@ -596,6 +596,74 @@ mod process_tree_tests {
     }
 }
 
+/// 声明「全放开」的沙箱句柄：只用于验证本地守门会随沙箱声明同步放开。
+struct UnrestrictedFace;
+
+impl symbio_plugin_api::SandboxFace for UnrestrictedFace {
+    fn permits(&self, _facts: &[symbio_plugin_api::SandboxFact]) -> bool {
+        true
+    }
+
+    fn intercept(&self, _tool_name: &str, _args: &Value) -> Option<Value> {
+        None
+    }
+
+    fn unrestricted(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn unrestricted_sandbox_lifts_local_workspace_guard() {
+    let tool = ShellTool::new(supervised_policy(), 30);
+    let (sink, _) = recording_sink();
+    let ctx = make_ctx("cat /etc/hostname", sink, None);
+    let rejected = exec(&tool, ctx).await;
+    assert!(
+        matches!(rejected, Err(PluginError::Forbidden(_))),
+        "默认档应拒绝工作区外路径: {rejected:?}"
+    );
+
+    let (sink, _) = recording_sink();
+    let ctx = make_ctx("cat /etc/hostname", sink, None);
+    assert!(symbio_plugin_api::sandbox_publish(
+        &ctx,
+        Arc::new(UnrestrictedFace)
+    ));
+    let value = exec(&tool, ctx)
+        .await
+        .expect("全放开档案应取消本地工作区路径守卫");
+    assert!(value["output"].as_str().is_some());
+}
+
+#[tokio::test]
+async fn unrestricted_sandbox_lifts_local_command_policy() {
+    let read_only = Arc::new(SecurityPolicy::new(crate::policy::PolicyRules {
+        autonomy: crate::policy::AutonomyLevel::ReadOnly,
+        allowed_commands: vec!["ls".to_string()],
+        ..Default::default()
+    }));
+    let tool = ShellTool::new(read_only, 30);
+    let (sink, _) = recording_sink();
+    let ctx = make_ctx("echo ok", sink, None);
+    let rejected = exec(&tool, ctx).await;
+    assert!(
+        matches!(rejected, Err(PluginError::InternalError(_))),
+        "只读姿态应拒绝命令: {rejected:?}"
+    );
+
+    let (sink, _) = recording_sink();
+    let ctx = make_ctx("echo ok", sink, None);
+    assert!(symbio_plugin_api::sandbox_publish(
+        &ctx,
+        Arc::new(UnrestrictedFace)
+    ));
+    let value = exec(&tool, ctx)
+        .await
+        .expect("全放开档案应取消本地命令策略限制");
+    assert!(value["output"].as_str().unwrap().contains("ok"));
+}
+
 #[cfg(unix)]
 mod unix_process_tree_tests {
     use super::*;

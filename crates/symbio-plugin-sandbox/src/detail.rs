@@ -273,6 +273,15 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
                         )
                     },
                     DetailField {
+                        default: Some(serde_json::json!(false)),
+                        ..field(
+                            "unrestricted",
+                            "全放开（不限制）",
+                            "开启后不施加任何能力约束，本地路径守卫与执行期文件系统限制同步放开；不能同时配置规则或拦截工具",
+                            "toggle",
+                        )
+                    },
+                    DetailField {
                         default: Some(serde_json::json!(true)),
                         ..field(
                             "allow_agent_approval",

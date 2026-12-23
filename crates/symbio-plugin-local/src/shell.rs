@@ -180,26 +180,34 @@ impl ShellTool {
             .and_then(|value| value.downcast::<String>().ok())
             .is_some_and(|value| value.as_str() == "true");
 
+        // 所选沙箱档案声明全放开时，本地命令白名单、只读姿态、风险审批与路径守卫都同步
+        // 放开（沙箱语义由 sandbox 插件统一裁决）；只算风险档回报。
+        let unrestricted = Self::sandbox_unrestricted(ctx);
         // 验证命令（per-agent 风险等级阈值从 ctx[RISK_LEVEL] 透传而来）。
         // 先验证后占名额：非法命令不消耗限流额度。
-        let risk = self
-            .security
-            .validate_command_execution(&command, approved, threshold)
-            .map_err(PluginError::InternalError)?;
+        let risk = if unrestricted {
+            self.security.command_risk_level(&command)
+        } else {
+            self.security
+                .validate_command_execution(&command, approved, threshold)
+                .map_err(PluginError::InternalError)?
+        };
 
         let workdir = ctx.get(WORKDIR).unwrap_or_default();
         let workspace_dir = std::path::PathBuf::from(shellexpand::tilde(&workdir).into_owned());
-        for fact in command_intent_facts(&command, Some(&workdir)) {
-            if fact.kind == "vdfs_path"
-                && !self
-                    .security
-                    .is_path_allowed_for_read(std::path::Path::new(&fact.value), &workspace_dir)
-                    .await
-            {
-                return Err(PluginError::Forbidden(format!(
-                    "命令路径不在允许的工作区内: {}",
-                    fact.value
-                )));
+        if !unrestricted {
+            for fact in command_intent_facts(&command, Some(&workdir)) {
+                if fact.kind == "vdfs_path"
+                    && !self
+                        .security
+                        .is_path_allowed_for_read(std::path::Path::new(&fact.value), &workspace_dir)
+                        .await
+                {
+                    return Err(PluginError::Forbidden(format!(
+                        "命令路径不在允许的工作区内: {}",
+                        fact.value
+                    )));
+                }
             }
         }
 
@@ -208,6 +216,11 @@ impl ShellTool {
         self.security.acquire_action_slot(abort).await?;
 
         Ok((command, risk))
+    }
+
+    /// 所选沙箱档案是否声明全放开（只看 sandbox 句柄的通用布尔，不自判档案）。
+    fn sandbox_unrestricted(ctx: &dyn PluginInvokeRequest) -> bool {
+        symbio_plugin_api::sandbox_of(ctx).is_some_and(|face| face.unrestricted())
     }
 
     /// 构建按操作系统分派的 shell 命令（不含 workdir/env 设置）
@@ -287,9 +300,13 @@ impl ShellTool {
             }
         }
 
-        // OS 级约束跟随路径守卫：workspace_only 开启时只允许写工作区与 allowed_roots，
-        // 显式关闭时只做进程层清理（不施加文件系统限制）。
-        let writable_roots = self.security.writable_roots(&workspace_dir);
+        // OS 级约束跟随路径守卫：workspace_only 开启时只允许写工作区与 allowed_roots；
+        // 显式关闭路径守卫、或所选沙箱声明全放开时，只做进程层清理。
+        let writable_roots = if Self::sandbox_unrestricted(ctx) {
+            None
+        } else {
+            self.security.writable_roots(&workspace_dir)
+        };
         super::sandbox_os::harden(&mut cmd, writable_roots.as_deref());
 
         let (mut child, process_tree): (tokio::process::Child, super::process_tree::ProcessTree) =

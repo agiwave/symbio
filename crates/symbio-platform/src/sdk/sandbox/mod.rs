@@ -20,6 +20,7 @@
 //! | [`SandboxFace::intercept`] | 执行隔离（where） | 转发式拦截，载荷不透明透传 | `None` 放行 / `Some(载荷)` 拦下 |
 //! | [`SandboxFace::permits`] | 能力约束（what） | 查询式，工具提交意图事实 | `bool` 许可 / 不许可 |
 //! | [`SandboxFace::approval_params`] | 智能体承接（裁决 B） | 只读查询，装配期取一次 | `(模式, 阈值)` 通用字符串 |
+//! | [`SandboxFace::unrestricted`] | 全放开档标记 | 查询式 | `bool`：消费方同步放开自己的守门 |
 //!
 //! `ask`（询问用户）**不在工具侧实现**：工具查询只拿 bool；需要用户确认时，
 //! 由沙箱插件在拦截点统一产出审批载荷。这是用户裁决的精确化（讨论稿 §8.1）。
@@ -133,6 +134,15 @@ pub trait SandboxFace: Send + Sync {
     /// 询问统一由沙箱在拦截点产出（与 [`Self::permits`] 同一裁决）。
     fn approval_params(&self) -> (Option<String>, Option<String>) {
         (None, None)
+    }
+
+    /// 所选档案是否声明**全放开**（如内置「不限制」档）。
+    ///
+    /// 通用布尔查询：`true` 表示该档案不施加任何能力约束，消费方自己的守门
+    /// （如本地路径守卫、执行期文件系统限制）应同步放开，避免在沙箱之外再叠加
+    /// 一层本机限制。缺省 `false`（保守：视为有约束），档案缺失/未加载也为 `false`。
+    fn unrestricted(&self) -> bool {
+        false
     }
 
     /// 一次读取完成本次调用的全部裁决；执行链应优先消费该方法，避免跨快照组合。

@@ -730,3 +730,48 @@ fn empty_rules_are_valid_but_invalid_candidate_never_becomes_unrestricted() {
     );
     assert!(!engine.decide(&[], "tool", &Value::Null).permitted);
 }
+
+#[test]
+fn unrestricted_flag_follows_selected_profile_and_defaults_false() {
+    let registry = SandboxRegistry::try_from_profiles(vec![
+        ("default".into(), SandboxProfileConfig::default()),
+        (
+            "none".into(),
+            SandboxProfileConfig {
+                unrestricted: true,
+                ..Default::default()
+            },
+        ),
+    ])
+    .unwrap();
+    let shared = Arc::new(std::sync::RwLock::new(registry));
+    assert!(!Engine::new(shared.clone(), Some("default".into())).unrestricted());
+    assert!(Engine::new(shared.clone(), Some("none".into())).unrestricted());
+    assert!(!Engine::new(shared.clone(), None).unrestricted());
+    assert!(!Engine::new(shared.clone(), Some("missing".into())).unrestricted());
+    let unloaded = Engine::new(
+        Arc::new(std::sync::RwLock::new(SandboxRegistry::default())),
+        Some("none".into()),
+    );
+    assert!(!unloaded.unrestricted());
+}
+
+#[test]
+fn unrestricted_profile_cannot_also_carry_rules() {
+    let errors = SandboxRegistry::try_from_profiles(vec![(
+        "bad".into(),
+        SandboxProfileConfig {
+            unrestricted: true,
+            rules: vec![rule(
+                "shell_command",
+                RuleMatch::Exact,
+                "rm",
+                RuleAction::Deny,
+                RuleRisk::High,
+            )],
+            ..Default::default()
+        },
+    )])
+    .unwrap_err();
+    assert!(errors.iter().any(|error| error.field == "unrestricted"));
+}
