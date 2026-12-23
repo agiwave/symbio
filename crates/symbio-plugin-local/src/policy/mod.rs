@@ -26,6 +26,32 @@ fn path_starts_with_normalized(base: &Path, prefix: &Path) -> bool {
     normalized_base.starts_with(&normalized_prefix)
 }
 
+/// 把路径解析成真实路径：存在部分用 `canonicalize`，不存在部分逐段拼回。
+/// 末段是悬空符号链接时读取链接目标继续解析，防止写穿到外部目标。
+/// 解析过深或无法解析返回 `None`（调用方按失败关闭处理）。
+fn resolve_with_symlinks(path: &Path, depth: u8) -> Option<PathBuf> {
+    if depth > 32 {
+        return None;
+    }
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return Some(canonical);
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            let target = std::fs::read_link(path).ok()?;
+            let joined = if target.is_absolute() {
+                target
+            } else {
+                path.parent()?.join(target)
+            };
+            return resolve_with_symlinks(&joined, depth + 1);
+        }
+    }
+    let name = path.file_name()?.to_os_string();
+    let resolved_parent = resolve_with_symlinks(path.parent()?, depth + 1)?;
+    Some(resolved_parent.join(name))
+}
+
 /// 检查路径是否是安全的（不含 `..` 段——**两种分隔符都算**）
 ///
 /// 规则本体在 [`symbio_platform::kernel::vdfs::vdfs_has_parent_segment`]：shell 工具的
@@ -833,10 +859,45 @@ impl SecurityPolicy {
         if !path.is_absolute() {
             return true;
         }
-        path_starts_with_normalized(path, workspace_dir)
+        let lexical_allowed = path_starts_with_normalized(path, workspace_dir)
             || r.allowed_roots
                 .iter()
-                .any(|root| path_starts_with_normalized(path, root))
+                .any(|root| path_starts_with_normalized(path, root));
+        if !lexical_allowed {
+            return false;
+        }
+        // 工作区内的符号链接可能指向外部：按真实路径再验一次，覆盖悬空链接。
+        // 工作区不存在时（仅做静态解析的调用方）保留字典序判定。
+        match (
+            resolve_with_symlinks(path, 0),
+            std::fs::canonicalize(workspace_dir).ok(),
+        ) {
+            (Some(resolved), Some(workspace_real)) => {
+                let resolved = normalize_path_for_comparison(&resolved);
+                if resolved.starts_with(normalize_path_for_comparison(&workspace_real)) {
+                    return true;
+                }
+                r.allowed_roots.iter().any(|root| {
+                    std::fs::canonicalize(root)
+                        .map(|real| resolved.starts_with(normalize_path_for_comparison(&real)))
+                        .unwrap_or(false)
+                })
+            }
+            _ => true,
+        }
+    }
+
+    /// OS 级执行约束的写入根：路径守卫生效（`workspace_only`）时返回工作区与
+    /// `allowed_roots`，语义与 `is_path_allowed_for_read` 的允许面一致；
+    /// 显式关闭路径守卫时返回 `None`（不施加文件系统限制）。
+    pub fn writable_roots(&self, workspace: &Path) -> Option<Vec<PathBuf>> {
+        let r = self.rules();
+        if !r.workspace_only {
+            return None;
+        }
+        let mut roots = vec![workspace.to_path_buf()];
+        roots.extend(r.allowed_roots.iter().cloned());
+        Some(roots)
     }
 
     /// 白名单判定：**每一个子命令**的首词都必须命中允许列表；**空白名单 = 不限制**。

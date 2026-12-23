@@ -8,6 +8,7 @@ mod local_config;
 mod plugin;
 mod policy;
 mod process_tree;
+mod sandbox_os;
 mod shell;
 mod system;
 

@@ -596,6 +596,47 @@ mod process_tree_tests {
     }
 }
 
+#[cfg(unix)]
+mod unix_process_tree_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// 超时或取消时整棵进程组被回收：孙进程不会在后台存活。
+    #[tokio::test]
+    async fn timeout_terminates_unix_process_group_descendants() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("child.pid");
+        let command = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
+        let tool = ShellTool::new(developer_policy(), 1);
+        let (sink, _) = recording_sink();
+        let ctx = make_ctx(&command, sink, Some("tc-unix-timeout"));
+        let value = tokio::time::timeout(Duration::from_secs(15), exec(&tool, ctx))
+            .await
+            .expect("超时收尾不应被输出管道阻塞")
+            .unwrap();
+        assert!(value["output"]
+            .as_str()
+            .unwrap()
+            .contains("[terminated: timeout]"));
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let gone = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let alive = unsafe { libc::kill(pid, 0) } == 0;
+                if !alive {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await;
+        assert!(gone.is_ok(), "孙进程 {pid} 在超时后仍存活");
+    }
+}
+
 // ── ctx 读取口径 ──────────────────────────────────────────────────────
 
 /// 只认调用 id：缺它即视为「直连调用」，节点 id 由它派生。

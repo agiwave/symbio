@@ -259,18 +259,38 @@ impl ShellTool {
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
 
-        // Windows 不清理环境变量（需要 PATH 等）
+        // 子进程只继承运行所需的最小环境变量，避免令牌 / API Key 等泄给命令。
+        // Windows 也清理：只保留 PATH、系统目录与临时目录等启动所需项。
         #[cfg(not(target_os = "windows"))]
-        {
-            const SAFE_ENV_VARS: &[&str] =
-                &["PATH", "HOME", "USER", "SHELL", "LANG", "LC_ALL", "TERM"];
-            cmd.env_clear();
-            for var in SAFE_ENV_VARS {
-                if let Ok(val) = std::env::var(var) {
-                    cmd.env(var, val);
-                }
+        const SAFE_ENV_VARS: &[&str] = &["PATH", "HOME", "USER", "SHELL", "LANG", "LC_ALL", "TERM"];
+        #[cfg(target_os = "windows")]
+        const SAFE_ENV_VARS: &[&str] = &[
+            "PATH",
+            "PATHEXT",
+            "COMSPEC",
+            "SYSTEMROOT",
+            "WINDIR",
+            "TEMP",
+            "TMP",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "USERNAME",
+            "HOME",
+            "LANG",
+            "LC_ALL",
+        ];
+        cmd.env_clear();
+        for var in SAFE_ENV_VARS {
+            if let Ok(val) = std::env::var(var) {
+                cmd.env(var, val);
             }
         }
+
+        // OS 级约束跟随路径守卫：workspace_only 开启时只允许写工作区与 allowed_roots，
+        // 显式关闭时只做进程层清理（不施加文件系统限制）。
+        let writable_roots = self.security.writable_roots(&workspace_dir);
+        super::sandbox_os::harden(&mut cmd, writable_roots.as_deref());
 
         let (mut child, process_tree): (tokio::process::Child, super::process_tree::ProcessTree) =
             super::process_tree::spawn(cmd)

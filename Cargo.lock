@@ -4281,6 +4281,7 @@ dependencies = [
  "globset",
  "grep",
  "ignore",
+ "libc",
  "regex",
  "serde",
  "serde_json",

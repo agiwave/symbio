@@ -152,16 +152,39 @@ mod unix {
 
     use tokio::process::{Child, Command};
 
-    pub struct ProcessTree;
+    /// Unix 子进程以独立进程组启动：超时或取消时整组回收，孙进程不会残留。
+    pub struct ProcessTree {
+        #[cfg(unix)]
+        pgid: i32,
+    }
 
     impl ProcessTree {
         pub fn stop(&self, child: &mut Child) {
+            // SAFETY: 只向自己刚创建的进程组发送信号；负 pid 表示整组。
+            #[cfg(unix)]
+            if self.pgid > 0 {
+                unsafe {
+                    libc::kill(-self.pgid, libc::SIGKILL);
+                }
+            }
             let _ = child.start_kill();
         }
     }
 
     pub async fn spawn(mut command: Command) -> io::Result<(Child, ProcessTree)> {
-        Ok((command.spawn()?, ProcessTree))
+        // 0 = 子进程成为新进程组的组长（pgid = 子进程 pid）。
+        #[cfg(unix)]
+        command.process_group(0);
+        let child = command.spawn()?;
+        #[cfg(unix)]
+        let pgid = child.id().map(|pid| pid as i32).unwrap_or(0);
+        Ok((
+            child,
+            ProcessTree {
+                #[cfg(unix)]
+                pgid,
+            },
+        ))
     }
 }
 

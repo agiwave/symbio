@@ -726,6 +726,44 @@ async fn benign_devices_allowed_under_workspace_only() {
     assert!(!p.is_path_allowed_for_read("../etc/passwd", ws).await);
 }
 
+/// 工作区内的符号链接（含悬空链接）指向工作区外时，按真实路径拒绝。
+#[tokio::test]
+async fn symlink_escape_from_workspace_is_rejected() {
+    let p = policy();
+    let ws = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+
+    let link = ws.path().join("escape");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(outside.path(), &link).unwrap();
+
+    assert!(
+        !p.is_path_allowed_for_read(&link.join("secret.txt"), ws.path())
+            .await,
+        "经符号链接访问工作区外应拒绝"
+    );
+    assert!(
+        p.is_path_allowed_for_read(&ws.path().join("inside.txt"), ws.path())
+            .await,
+        "工作区内普通路径仍应放行"
+    );
+
+    // 悬空链接指向工作区外不存在文件：写入时会创建外部目标，同样拒绝。
+    let dangling = ws.path().join("dangling");
+    let target = outside.path().join("created.txt");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &dangling).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(&target, &dangling).unwrap();
+    assert!(
+        !p.is_path_allowed_for_read(&dangling, ws.path()).await,
+        "悬空符号链接指向工作区外应拒绝"
+    );
+}
+
 /// forbidden_paths 优先于良性设备放行：显式禁止即使命中设备清单也拒绝。
 #[tokio::test]
 async fn forbidden_paths_beat_benign_devices() {
